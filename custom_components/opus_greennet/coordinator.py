@@ -30,7 +30,6 @@ import logging
 import math
 import random
 import re
-from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
 from contextlib import aclosing
 from contextvars import ContextVar
@@ -70,7 +69,6 @@ from .api import (
     OpusStreamLimitError,
     OpusTimeoutError,
     OpusTokenExpiredError,
-    PriorityLock,
     RadioHold,
     gateway_uptime_value,
     response_status,
@@ -110,6 +108,8 @@ from .const import (
     ROUTING_ON_SECONDS,
     SETTING_CACHE_GUARD_SECONDS,
     SETTING_GUARD_SAVE_DELAY,
+    SOFT_SMART_ACK_STATUS,
+    TARGET_STATE_STATUS,
     UNLOCK_ALLOWED,
     UNLOCK_NOT_ALLOWED,
     VALUE_UNKNOWN,
@@ -119,10 +119,21 @@ from .const import (
 )
 from .discovery import async_gateway_address
 from .enocean_device import DeviceProfile, EnOceanDevice, RemanSession
+from .gateway.errors import request_error as request_error
 from .gateway.learn_mode import LEARN_MODE_DURATION as LEARN_MODE_DURATION
 from .gateway.learn_mode import RECEIVE_MODE_PATH as RECEIVE_MODE_PATH
 from .gateway.learn_mode import SIGNAL_LEARN_MODE_UPDATE as SIGNAL_LEARN_MODE_UPDATE
 from .gateway.learn_mode import LearnMode
+from .gateway.radio import CHANGING_REQUEST_KINDS as CHANGING_REQUEST_KINDS
+from .gateway.radio import COMMAND_MAX_QUEUE_SECONDS as COMMAND_MAX_QUEUE_SECONDS
+from .gateway.radio import MAX_WAITING_COMMANDS as MAX_WAITING_COMMANDS
+from .gateway.radio import SHORT_REQUEST_KINDS as SHORT_REQUEST_KINDS
+from .gateway.radio import RadioChannel, RequestValidity
+from .gateway.radio_journal import JOURNAL_TEXT_LENGTH as JOURNAL_TEXT_LENGTH
+from .gateway.radio_journal import JOURNAL_VALUE_COUNT as JOURNAL_VALUE_COUNT
+from .gateway.radio_journal import JOURNAL_VALUE_LENGTH as JOURNAL_VALUE_LENGTH
+from .gateway.radio_journal import RADIO_JOURNAL_SIZE as RADIO_JOURNAL_SIZE
+from .gateway.radio_journal import RadioJournal, journal_values
 from .last_change import ChangeSource, ChangeTracker, same_targets
 from .radio_path import Reception
 from .reception_days import ReceptionDays, StoredDays
@@ -141,12 +152,6 @@ _LOGGER = logging.getLogger(__name__)
 # Dispatcher signals
 SIGNAL_DEVICE_REMOVED = f"{DOMAIN}_device_removed"
 SIGNAL_DEVICE_DISCOVERED = f"{DOMAIN}_device_discovered"
-
-# Gateway answer to a state command.
-SOFT_SMART_ACK_STATUS = 201
-# The gateway stored the command as the device's target state; it answers the
-# device's next request with it (HOPPE SecureConnect unlock permission).
-TARGET_STATE_STATUS = 202
 
 
 class CommandDelivery(StrEnum):
@@ -175,12 +180,6 @@ GATEWAY_HEALTH_INTERVAL = timedelta(seconds=60)
 COMMANDED_BY_HAND: ContextVar[bool] = ContextVar(
     "opus_greennet_commanded_by_hand", default=False
 )
-# A command given by hand that had to wait longer than this for something the
-# integration read or wrote is not sent any more: nobody expects it that late.
-COMMAND_MAX_QUEUE_SECONDS = 8.0
-# More waiting commands given by hand than this come from something that runs wild,
-# a program with a login of its own for example. Automations are not counted.
-MAX_WAITING_COMMANDS = 500
 # A gateway of the earlier generation that fails this many health probes in a
 # row is asked whether a WebUI 2026 gateway answers at its address now (it was
 # updated). The question is repeated at most this often; it sends no
@@ -247,40 +246,6 @@ OWN_COMMAND_ECHO_SECONDS = 2.0
 PRODUCT_NAMES_TIMEOUT = 3.0
 # Internal reason for a background status check dropped before sending.
 SUPERSEDED = "superseded"
-# Radio requests (and the feedback that confirmed a command) kept for the
-# diagnostics download, oldest dropped first. Memory only, never persisted.
-RADIO_JOURNAL_SIZE = 300
-# Longest gateway text and string value kept in one journal entry.
-JOURNAL_TEXT_LENGTH = 200
-JOURNAL_VALUE_LENGTH = 64
-JOURNAL_VALUE_COUNT = 20
-_PRIORITY_NAMES = {
-    PRIORITY_COMMAND: "command",
-    PRIORITY_QUERY: "query",
-    PRIORITY_BACKGROUND: "background",
-}
-
-
-def _journal_values(items: object) -> dict[str, object]:
-    """Return ``{key: value}`` of ``[{"key": ..., "value": ...}]`` for the journal.
-
-    Only what the integration sends itself is of interest, so scalars are kept
-    (strings shortened) and any other value is replaced by its type name. A
-    value of a malformed list is skipped.
-    """
-    values: dict[str, object] = {}
-    for item in object_items(items)[:JOURNAL_VALUE_COUNT]:
-        key = item.get("key")
-        if not isinstance(key, str):
-            continue
-        value = item.get("value")
-        if isinstance(value, str):
-            values[key] = value[:JOURNAL_VALUE_LENGTH]
-        elif isinstance(value, bool | int | float) or value is None:
-            values[key] = value
-        else:
-            values[key] = f"<{type(value).__name__}>"
-    return values
 
 
 def stream_retry_delay(failures: int, random_share: float | None = None) -> float:
@@ -334,35 +299,11 @@ def mask_gateway_identifiers(text: str, *identifiers: object) -> str:
     return re.sub(pattern, "<gateway-id>", text, flags=re.IGNORECASE)
 
 
-# Requests that occupy the radio for a moment only. The others talk to the
-# device itself (ReCom) or change the gateway's device list.
-SHORT_REQUEST_KINDS: Final = frozenset({"command", "status_query"})
-# Requests that change what the gateway has stored about its devices.
-CHANGING_REQUEST_KINDS: Final = frozenset(
-    {
-        "configuration_write",
-        "device_adoption",
-        "device_delete",
-        "device_rename",
-        "link_tables_write",
-        "repeater_state_write",
-    }
-)
-
 # A request the gateway rejected: the general message and the messages of the
 # documented error codes. Every one of them is handled as a rejection.
 REQUEST_REJECTED_KEYS: Final = frozenset(
     {"request_rejected", *GATEWAY_ERROR_KEYS.values()}
 )
-
-
-def request_error(key: str, device_id: str, reason: str = "") -> HomeAssistantError:
-    """Create a translated request error without logging sensitive payloads."""
-    return HomeAssistantError(
-        translation_domain=DOMAIN,
-        translation_key=key,
-        translation_placeholders={"device_id": device_id, "reason": reason},
-    )
 
 
 def snap_to_step(value: float, step: float, minimum: float = 0) -> float | int:
@@ -791,23 +732,14 @@ class OpusGreenNetCoordinator:
         self._last_commands: dict[tuple[str, int], tuple[int, str | None]] = {}
         # Never reused, also not after a refused command.
         self._command_numbers = itertools.count(1)
-        # One radio request in flight at a time, dispatched by priority.
-        self._radio_queue = PriorityLock()
-        # Cleared while only commands may be sent, see ``async_commands_only``.
-        self._slow_requests_allowed = asyncio.Event()
-        self._slow_requests_allowed.set()
-        # How long requests other than commands have held it, and since when one
-        # does. A command compares both to tell what it waited for.
-        self._other_radio_seconds = 0.0
-        self._other_radio_since: float | None = None
-        self._waiting_commands = 0
-        # Counts up when a request that changes something stored is sent and again
-        # when it is over: an odd number tells that one is on its way.
-        self.stored_changes = 0
         # What was sent over the radio and how the gateway answered, for the
         # diagnostics download only. Never read to decide anything.
-        self._radio_journal: deque[dict[str, object]] = deque(maxlen=RADIO_JOURNAL_SIZE)
-        self._radio_journal_seq = 0
+        self._radio_journal = RadioJournal(self.mask_gateway_identifiers)
+        self._radio = RadioChannel(
+            self._radio_journal,
+            validity=self._request_validity,
+            translate_error=self._request_error,
+        )
         self._device_generations: dict[str, int] = {}
         # Incremented whenever the gateway becomes unavailable: requests queued
         # before an outage are never sent after the gateway returns.
@@ -999,7 +931,7 @@ class OpusGreenNetCoordinator:
             "Unloading Opus GreenNet coordinator for EAG %s", log_eurid(self.eag_id)
         )
         self._unloaded = True
-        self._slow_requests_allowed.set()
+        self._radio.close()
         self._set_gateway_available(False)
         for device_id in list(self._deleted_devices):
             self._clear_device_deleted(device_id)
@@ -1155,7 +1087,7 @@ class OpusGreenNetCoordinator:
             "connects": self.stream_connects,
             "reconnects": max(self.stream_connects - 1, 0),
             "limit_rejections": self.stream_limit_rejections,
-            "radio_queue_depth": self._radio_queue.queue_depth,
+            "radio_queue_depth": self._radio.queue_depth,
         }
 
     def _is_current_stream(self, generation: int) -> bool:
@@ -1965,7 +1897,7 @@ class OpusGreenNetCoordinator:
                 **self._named_device(device_id, friendly_id, if_unknown=False),
             }
         }
-        answer = await self._async_radio_request(
+        answer = await self._radio.async_request(
             device_id,
             lambda: self.client.async_post(path, body),
             priority=PRIORITY_COMMAND,
@@ -2424,7 +2356,9 @@ class OpusGreenNetCoordinator:
         if device is None:
             return
         outcome = session_end.result or "unknown"
-        self._journal(device_id, "reman_session", outcome=outcome, dbm=session_end.dbm)
+        self._radio_journal.note(
+            device_id, "reman_session", outcome=outcome, dbm=session_end.dbm
+        )
         _LOGGER.debug(
             "OPUS remote management session for %s ended: %s (dbm %s)",
             device_id,
@@ -2710,7 +2644,7 @@ class OpusGreenNetCoordinator:
                 if awaited := sorted(expected & fields):
                     # The device reported what a command of ours was waiting
                     # for: the only evidence beyond the gateway's acknowledgement.
-                    self._journal(
+                    self._radio_journal.note(
                         device_id,
                         "feedback",
                         channel=channel_id,
@@ -3123,39 +3057,38 @@ class OpusGreenNetCoordinator:
         # error (diagnostics): the gateway text may name the gateway.
         return request_error(key, device_id, self.mask_gateway_identifiers(reason))
 
-    def _check_request_valid(self, device_id: str, generation: tuple[int, int]) -> None:
-        outage, device_generation = generation
-        if self._unloaded or device_generation != self._device_generations.get(
-            device_id, 0
-        ):
-            raise request_error("request_cancelled", device_id)
-        if not self.available or outage != self._outage_generation:
-            raise request_error("gateway_unavailable", device_id)
+    def _request_validity(self, device_id: str) -> RequestValidity:
+        """Tie a request to the device and the connection it is queued for."""
+        outage = self._outage_generation
+        generation = self._device_generations.get(device_id, 0)
 
-    def _request_generation(self, device_id: str) -> tuple[int, int]:
-        """Identify the device and connection state a request was queued for."""
-        return (self._outage_generation, self._device_generations.get(device_id, 0))
+        def after_answer() -> None:
+            # The gateway answered: only unload or a removed device make the
+            # result meaningless. An outage declared meanwhile does not undo
+            # an accepted request.
+            if self._unloaded or generation != self._device_generations.get(
+                device_id, 0
+            ):
+                raise request_error("request_cancelled", device_id)
+
+        def before_sending() -> None:
+            after_answer()
+            if not self.available or outage != self._outage_generation:
+                raise request_error("gateway_unavailable", device_id)
+
+        return RequestValidity(before_sending, after_answer)
+
+    @property
+    def stored_changes(self) -> int:
+        """Return a counter that is odd while a change of stored data is on its way."""
+        return self._radio.stored_changes
 
     def radio_journal(self) -> list[dict[str, object]]:
         """Return the recorded radio requests, oldest first (diagnostics).
 
         A copy of memory: reading it sends nothing.
         """
-        return [dict(entry) for entry in self._radio_journal]
-
-    def _journal(
-        self, device_id: str, kind: str, **fields: object
-    ) -> dict[str, object]:
-        self._radio_journal_seq += 1
-        entry: dict[str, object] = {
-            "seq": self._radio_journal_seq,
-            "at": dt_util.utcnow().isoformat(),
-            "device_id": device_id,
-            "request": kind,
-            **fields,
-        }
-        self._radio_journal.append(entry)
-        return entry
+        return self._radio_journal.entries()
 
     def mask_gateway_identifiers(self, text: str) -> str:
         """Hide this gateway's EURID and serial number in a text."""
@@ -3163,224 +3096,10 @@ class OpusGreenNetCoordinator:
             text, self.eag_id, self.gateway_info.get("serialNumber")
         )
 
-    def _journal_radio_request(
-        self,
-        device_id: str,
-        kind: str,
-        priority: int,
-        values: Mapping[str, object] | None,
-        *,
-        waited: float,
-        started: float,
-        result: JsonObject | None = None,
-        error: BaseException | None = None,
-    ) -> None:
-        """Record how one request that reached the radio slot ended.
-
-        The gateway's answer is not the device's state: ``ok`` only says that
-        the gateway accepted the request, ``deferred`` that it stored it for a
-        sleeping device. Gateway texts are untrusted data and kept short.
-        """
-        http_status: int | None = None
-        gateway_status: int | None = None
-        gateway_code: int | None = None
-        message: str | None = None
-        if error is None:
-            outcome = "ok"
-            try:
-                gateway_status = response_status(result) if result else None
-            except ValueError:
-                gateway_status = None
-            if gateway_status in (SOFT_SMART_ACK_STATUS, TARGET_STATE_STATUS):
-                outcome = "deferred"
-        elif isinstance(error, asyncio.CancelledError):
-            outcome = "cancelled"
-        elif isinstance(error, OpusAuthError):
-            outcome = "auth_rejected"
-        elif isinstance(error, OpusTimeoutError):
-            outcome = "timeout"
-        elif isinstance(error, OpusConnectionError):
-            outcome = "connection_error"
-        elif isinstance(error, OpusResponseError):
-            outcome = "rejected"
-            http_status = error.http_status
-            gateway_status = error.gateway_status
-            gateway_code = error.gateway_code
-            message = self.mask_gateway_identifiers(error.reason)[:JOURNAL_TEXT_LENGTH]
-        else:
-            outcome = "error"
-        if message is None and error is not None:
-            message = (
-                self.mask_gateway_identifiers(str(error))[:JOURNAL_TEXT_LENGTH] or None
-            )
-        duration_ms = round((monotonic() - started) * 1000, 1)
-        waited_ms = round(waited * 1000, 1)
-        priority_name = _PRIORITY_NAMES.get(priority, str(priority))
-        entry = self._journal(
-            device_id,
-            kind,
-            priority=priority_name,
-            outcome=outcome,
-            http_status=http_status,
-            gateway_status=gateway_status,
-            gateway_code=gateway_code,
-            message=message,
-            duration_ms=duration_ms,
-            waited_ms=waited_ms,
-        )
-        if values:
-            entry["values"] = dict(values)
-        _LOGGER.debug(
-            "OPUS radio request: device=%s request=%s priority=%s outcome=%s "
-            "http_status=%s gateway_status=%s duration_ms=%s waited_ms=%s "
-            "values=%s message=%r",
-            device_id,
-            kind,
-            priority_name,
-            outcome,
-            http_status,
-            gateway_status,
-            duration_ms,
-            waited_ms,
-            dict(values) if values else None,
-            message,
-        )
-
     @callback
     def async_commands_only(self, active: bool) -> None:
-        """Hold back everything but commands while a blind moves on request.
-
-        Reading or writing the settings of a device can take 45 seconds, and a
-        stop command would have to wait for it. A request that is already on
-        its way is not interrupted.
-        """
-        if active and not self._unloaded:
-            self._slow_requests_allowed.clear()
-        else:
-            self._slow_requests_allowed.set()
-
-    async def _async_take_radio_slot(self, priority: int, *, long: bool) -> None:
-        """Wait for the single in-flight slot."""
-        while True:
-            # Taking over or deleting a device has the priority of a command, but
-            # can take as long as reading its settings.
-            slow = long or priority > PRIORITY_COMMAND
-            if slow:
-                await self._slow_requests_allowed.wait()
-            await self._radio_queue.acquire(priority, long=long)
-            if not slow or self._slow_requests_allowed.is_set():
-                return
-            # Held back while it was queued: let the commands behind it pass.
-            self._radio_queue.release()
-
-    async def _async_radio_request(
-        self,
-        device_id: str,
-        request: Callable[[], Coroutine[object, object, JsonObject]],
-        *,
-        priority: int,
-        kind: str,
-        values: Mapping[str, object] | None = None,
-        before_send: Callable[[], None] | None = None,
-        expires: bool = False,
-    ) -> JsonObject:
-        """Run one radio request while owning the single in-flight slot.
-
-        ``kind`` and ``values`` (what is sent, key and value) are recorded in the
-        diagnostics journal and the debug log; ``kind`` also tells a command from
-        everything else. ``expires`` drops a command that waited too long behind
-        something else than other commands.
-        """
-        generation = self._request_generation(device_id)
-        self._check_request_valid(device_id, generation)
-        if expires and self._waiting_commands >= MAX_WAITING_COMMANDS:
-            raise request_error("gateway_busy", device_id)
-        others = self._seconds_of_others()
-        queued_at = monotonic()
-        self._waiting_commands += expires
-        try:
-            await self._async_take_radio_slot(
-                priority, long=kind not in SHORT_REQUEST_KINDS
-            )
-        finally:
-            self._waiting_commands -= expires
-        try:
-            waited = monotonic() - queued_at
-            if waited > 1.0:
-                _LOGGER.debug(
-                    "OPUS request for %s waited %.2fs in the queue "
-                    "(priority %d, %d still queued)",
-                    device_id,
-                    waited,
-                    priority,
-                    self._radio_queue.queue_depth,
-                )
-            self._check_request_valid(device_id, generation)
-            if (
-                expires
-                and self._seconds_of_others() - others > COMMAND_MAX_QUEUE_SECONDS
-            ):
-                raise request_error("command_expired", device_id)
-            if before_send is not None:
-                before_send()
-            if kind != "command":
-                self._other_radio_since = monotonic()
-            self.stored_changes += kind in CHANGING_REQUEST_KINDS
-            started = monotonic()
-            try:
-                result = await request()
-            except OpusApiError as err:
-                self._journal_radio_request(
-                    device_id,
-                    kind,
-                    priority,
-                    values,
-                    waited=waited,
-                    started=started,
-                    error=err,
-                )
-                raise self._request_error(err, device_id) from err
-            except asyncio.CancelledError as err:
-                # The request may have reached the gateway: recorded, not undone.
-                self._journal_radio_request(
-                    device_id,
-                    kind,
-                    priority,
-                    values,
-                    waited=waited,
-                    started=started,
-                    error=err,
-                )
-                raise
-            self._journal_radio_request(
-                device_id,
-                kind,
-                priority,
-                values,
-                waited=waited,
-                started=started,
-                result=result,
-            )
-            # The gateway answered: only unload or a removed device make the
-            # result meaningless. An outage declared meanwhile does not undo
-            # an accepted request.
-            if self._unloaded or generation[1] != self._device_generations.get(
-                device_id, 0
-            ):
-                raise request_error("request_cancelled", device_id)
-            return result
-        finally:
-            # Only whoever holds the slot sets these.
-            self.stored_changes += self.stored_changes % 2
-            self._other_radio_seconds = self._seconds_of_others()
-            self._other_radio_since = None
-            self._radio_queue.release()
-
-    def _seconds_of_others(self) -> float:
-        """Return how long the slot was held by anything but commands so far."""
-        if self._other_radio_since is None:
-            return self._other_radio_seconds
-        return self._other_radio_seconds + monotonic() - self._other_radio_since
+        """Hold back everything but commands while a blind moves on request."""
+        self._radio.commands_only(active)
 
     async def async_send_command(
         self,
@@ -3473,14 +3192,14 @@ class OpusGreenNetCoordinator:
 
         try:
             try:
-                response = await self._async_radio_request(
+                response = await self._radio.async_request(
                     device_id,
                     lambda: self.client.async_put(
                         OpusGatewayClient.device_path(device_id, "state"), body
                     ),
                     priority=priority,
                     kind="status_query" if is_query else "command",
-                    values=_journal_values(functions),
+                    values=journal_values(functions),
                     before_send=snapshot_feedback,
                     expires=COMMANDED_BY_HAND.get()
                     and not any(
@@ -3611,11 +3330,8 @@ class OpusGreenNetCoordinator:
         return self._with_channel_if_needed(device_id, functions, channel)
 
     def set_radio_hold(self, hold: RadioHold) -> None:
-        """Hold back requests that would delay a command that must follow soon.
-
-        A settings read or write can occupy the radio for 45 seconds.
-        """
-        self._radio_queue.set_hold(hold)
+        """Hold back requests that would delay a command that must follow soon."""
+        self._radio.set_hold(hold)
 
     def feedback_revision(self, device_id: str, channel: int, field: str) -> int:
         """Return a counter that changes with every device report of a field."""
@@ -3800,7 +3516,7 @@ class OpusGreenNetCoordinator:
     ) -> JsonObject:
         """Read the configuration stored on a device."""
         path = OpusGatewayClient.device_path(device_id, "configuration")
-        return await self._async_radio_request(
+        return await self._radio.async_request(
             device_id,
             lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
             priority=priority,
@@ -3832,7 +3548,7 @@ class OpusGreenNetCoordinator:
             path = f"{path}?forceDelete=true"
         # Not while its settings are written, for example by a restore.
         async with self.setting_lock(device_id):
-            await self._async_radio_request(
+            await self._radio.async_request(
                 device_id,
                 lambda: self.client.async_delete(path),
                 priority=PRIORITY_COMMAND,
@@ -3911,13 +3627,13 @@ class OpusGreenNetCoordinator:
         configuration = as_object(config.get("configuration")) or {}
         self._note_setting_write(device_id)
         try:
-            await self._async_radio_request(
+            await self._radio.async_request(
                 device_id,
                 lambda: self.client.async_put(path, config, timeout=RECOM_TIMEOUT),
                 priority=PRIORITY_QUERY,
                 kind="configuration_write",
                 before_send=lambda: self._require_write_access(device_id),
-                values=_journal_values(configuration.get("parameters")),
+                values=journal_values(configuration.get("parameters")),
             )
         finally:
             self._note_setting_write(device_id)
@@ -4393,7 +4109,7 @@ class OpusGreenNetCoordinator:
     ) -> JsonObject:
         """Read the repeater mode of a device (``GET .../repeaterState``)."""
         path = OpusGatewayClient.device_path(device_id, "repeaterState")
-        return await self._async_radio_request(
+        return await self._radio.async_request(
             device_id,
             lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
             priority=priority,
@@ -4407,7 +4123,7 @@ class OpusGreenNetCoordinator:
         waits for its turn like a radio request.
         """
         path = OpusGatewayClient.device_path(device_id, "calendar")
-        return await self._async_radio_request(
+        return await self._radio.async_request(
             device_id,
             lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
             priority=PRIORITY_QUERY,
@@ -4430,7 +4146,7 @@ class OpusGreenNetCoordinator:
         self._note_setting_write(device_id)
         try:
             try:
-                await self._async_radio_request(
+                await self._radio.async_request(
                     device_id,
                     lambda: self.client.async_put(path, body, timeout=RECOM_TIMEOUT),
                     priority=PRIORITY_QUERY,
@@ -4467,7 +4183,7 @@ class OpusGreenNetCoordinator:
     async def async_get_device_parameters(self, device_id: str) -> JsonObject:
         """Read the configurable parameters a device supports."""
         path = OpusGatewayClient.device_path(device_id, "parameters")
-        return await self._async_radio_request(
+        return await self._radio.async_request(
             device_id,
             lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
             priority=PRIORITY_QUERY,
@@ -4490,7 +4206,7 @@ class OpusGreenNetCoordinator:
         path = OpusGatewayClient.device_path(device_id, "keyOverrides")
         # Queued like a radio request: the documentation does not say whether
         # the gateway asks the device, so this read never overlaps one.
-        document = await self._async_radio_request(
+        document = await self._radio.async_request(
             device_id,
             lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
             priority=PRIORITY_QUERY,
@@ -4508,7 +4224,7 @@ class OpusGreenNetCoordinator:
         self._require_write_access(device_id)
         path = OpusGatewayClient.device_path(device_id)
         body: JsonObject = {"device": self._named_device(device_id, friendly_id)}
-        await self._async_radio_request(
+        await self._radio.async_request(
             device_id,
             lambda: self.client.async_post(path, body),
             priority=PRIORITY_QUERY,
@@ -4535,7 +4251,7 @@ class OpusGreenNetCoordinator:
             )
         path = OpusGatewayClient.device_path(device_id, "linkTables")
         body = {"linkTables": tables}
-        await self._async_radio_request(
+        await self._radio.async_request(
             device_id,
             lambda: self.client.async_put(path, body, timeout=RECOM_TIMEOUT),
             priority=PRIORITY_QUERY,
@@ -4553,7 +4269,7 @@ class OpusGreenNetCoordinator:
         which only the gateway restore needs.
         """
         path = OpusGatewayClient.device_path(device_id, "linkTables")
-        document = await self._async_radio_request(
+        document = await self._radio.async_request(
             device_id,
             lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
             priority=PRIORITY_QUERY,
@@ -4585,7 +4301,7 @@ class OpusGreenNetCoordinator:
         switch, a dimmer and a blind. Older firmware refuses the request.
         """
         path = OpusGatewayClient.device_path(device_id, "linkTablesMetadata")
-        return await self._async_radio_request(
+        return await self._radio.async_request(
             device_id,
             lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
             priority=PRIORITY_QUERY,
@@ -4607,7 +4323,7 @@ class OpusGreenNetCoordinator:
         path = OpusGatewayClient.device_path(device_id, "linkTablesMetadata")
         # Queued like a radio request: the documentation does not say whether
         # the gateway asks the device, so this read never overlaps one.
-        document = await self._async_radio_request(
+        document = await self._radio.async_request(
             device_id,
             lambda: self.client.async_get(path, timeout=RECOM_TIMEOUT),
             priority=PRIORITY_QUERY,

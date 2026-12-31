@@ -194,7 +194,7 @@ async def test_the_report_in_german(
     coordinator.reception_days.add(
         SWITCH, {"dbm": -66, "status": "1"}, dt_util.now().date()
     )
-    coordinator._journal(
+    coordinator._radio_journal.note(
         SWITCH,
         "command",
         outcome="rejected",
@@ -205,10 +205,10 @@ async def test_the_report_in_german(
         duration_ms=812.0,
         values={"code": "87654321"},
     )
-    coordinator._journal(SWITCH, "command", outcome="timeout", message=None)
+    coordinator._radio_journal.note(SWITCH, "command", outcome="timeout", message=None)
     # What devices report on their own is no request, however it ends.
-    coordinator._journal(BLIND, "feedback", outcome="confirmed")
-    coordinator._journal(BLIND, "reman_session", outcome="aborted")
+    coordinator._radio_journal.note(BLIND, "feedback", outcome="confirmed")
+    coordinator._radio_journal.note(BLIND, "reman_session", outcome="aborted")
     requests = len(installation.requests)
 
     report = await _report(
@@ -307,7 +307,7 @@ async def test_a_short_report_in_english(
     assert report["data"]["affected"] == []
 
     coordinator = entry.runtime_data.coordinator
-    coordinator._journal(SWITCH, "command", outcome="ok")
+    coordinator._radio_journal.note(SWITCH, "command", outcome="ok")
     report = await _report(page, entry.entry_id)
     failures = _section(report, "Failed radio operations")
     assert failures[0]["text"] == "None of the last 1 radio operations failed."
@@ -452,13 +452,13 @@ async def test_what_support_asks_first(
     )
     entry = await setup_bridge(hass, installation)
     coordinator = entry.runtime_data.coordinator
-    coordinator._journal(SWITCH, "command", outcome="ok")
+    coordinator._radio_journal.note(SWITCH, "command", outcome="ok")
     for code in (4001, 4001):
-        coordinator._journal(
+        coordinator._radio_journal.note(
             SWITCH, "command", outcome="rejected", gateway_status=504, gateway_code=code
         )
-    coordinator._journal(SWITCH, "command", outcome="timeout")
-    coordinator._journal("0511A0FF", "command", outcome="timeout")
+    coordinator._radio_journal.note(SWITCH, "command", outcome="timeout")
+    coordinator._radio_journal.note("0511A0FF", "command", outcome="timeout")
     report = await _report(
         page,
         entry.entry_id,
@@ -782,8 +782,10 @@ async def test_no_part_of_an_address_is_left_in_a_message(
         "192.168.178.45:8080 ssl:default [Connect call failed "
         "('192.168.178.45', 8080)] " + "x" * 80
     )
-    coordinator._journal(SWITCH, "command", outcome="failed", message=message)
-    coordinator._journal(
+    coordinator._radio_journal.note(
+        SWITCH, "command", outcome="failed", message=message
+    )
+    coordinator._radio_journal.note(
         SWITCH,
         "command",
         outcome="failed",

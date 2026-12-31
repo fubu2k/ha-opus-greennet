@@ -109,7 +109,7 @@ async def test_rejected_stop_has_no_position_change_or_reconciliation(
     assert len(radio.sent) == 1
     assert not reconciliation_timers
     assert device.last_command_error == f"status {status}"
-    assert not stop_coordinator._radio_queue.locked()
+    assert not stop_coordinator._radio._queue.locked()
 
 
 async def test_offline_stop_is_not_sent(radio, stop_coordinator, reconciliation_timers):

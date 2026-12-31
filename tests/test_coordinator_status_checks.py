@@ -22,6 +22,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.opus_greennet import coordinator
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.coordinator import OpusGreenNetCoordinator
+from custom_components.opus_greennet.gateway import radio
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge, wait_until
 
@@ -82,7 +83,7 @@ async def test_command_timeout_is_never_repeated(
     assert bridge.available
     await asyncio.sleep(0.5)
     assert gateway.requests_to("PUT", STATE) == [SWITCH_ON]
-    await wait_until(lambda: not bridge._radio_queue.locked())  # noqa: SLF001
+    await wait_until(lambda: not bridge._radio._queue.locked())  # noqa: SLF001
 
 
 async def test_health_probe_rejects_http_error_with_json_success(
@@ -132,7 +133,7 @@ async def _behind_a_read(
         device_object("DEV2", "D2-01-01", states=[{"key": "switch", "value": "off"}])
     )
     bridge.devices["DEV2"] = bridge.devices["DEV1"]
-    monkeypatch.setattr(coordinator, "COMMAND_MAX_QUEUE_SECONDS", 0.1)
+    monkeypatch.setattr(radio, "COMMAND_MAX_QUEUE_SECONDS", 0.1)
     gateway.delays[CONFIGURATION] = 0.4
     read = asyncio.ensure_future(bridge.async_get_device_configuration("DEV2"))
     await wait_until(lambda: bool(gateway.requests_to("GET", CONFIGURATION)))
@@ -212,7 +213,7 @@ async def test_commands_wait_for_each_other_without_expiring(
 ) -> None:
     """Many lamps at once take their time, and all of them are switched."""
     monkeypatch.setattr(coordinator, "COMMANDED_BY_HAND", ContextVar("t", default=True))
-    monkeypatch.setattr(coordinator, "COMMAND_MAX_QUEUE_SECONDS", 0.05)
+    monkeypatch.setattr(radio, "COMMAND_MAX_QUEUE_SECONDS", 0.05)
     gateway.delays[STATE] = 0.1
     await asyncio.gather(*(bridge.async_turn_on("DEV1") for _ in range(3)))
     assert gateway.requests_to("PUT", STATE) == [SWITCH_ON] * 3
@@ -225,7 +226,7 @@ async def test_a_flood_of_commands_is_refused(
 ) -> None:
     """Somebody who presses without end cannot fill the queue without end."""
     monkeypatch.setattr(coordinator, "COMMANDED_BY_HAND", ContextVar("t", default=True))
-    monkeypatch.setattr(coordinator, "MAX_WAITING_COMMANDS", 2)
+    monkeypatch.setattr(radio, "MAX_WAITING_COMMANDS", 2)
     gateway.delays[STATE] = 0.1
     results = await asyncio.gather(
         *(bridge.async_turn_on("DEV1") for _ in range(5)), return_exceptions=True

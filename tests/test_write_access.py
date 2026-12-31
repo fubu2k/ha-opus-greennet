@@ -378,7 +378,7 @@ async def test_access_switched_off_while_a_write_waits(
     entry = await setup_bridge(hass, gateway)
     coordinator = entry.runtime_data.coordinator
     device = coordinator.devices["AABB1122"]
-    await coordinator._radio_queue.acquire(PRIORITY_COMMAND)
+    await coordinator._radio._queue.acquire(PRIORITY_COMMAND)
     task = asyncio.create_task(
         coordinator._async_set_repeater_state(device, "level1")
         if write == "repeater"
@@ -388,7 +388,7 @@ async def test_access_switched_off_while_a_write_waits(
     hass.config_entries.async_update_entry(
         entry, options={**entry.options, CONF_ALLOW_SETTING_WRITES: False}
     )
-    coordinator._radio_queue.release()
+    coordinator._radio._queue.release()
     with pytest.raises(ServiceValidationError):
         await task
     assert [r for r in gateway.requests if r[0] == "PUT"] == []

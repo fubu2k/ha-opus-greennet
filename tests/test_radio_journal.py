@@ -26,12 +26,12 @@ from custom_components.opus_greennet.coordinator import (
     JOURNAL_VALUE_COUNT,
     JOURNAL_VALUE_LENGTH,
     RADIO_JOURNAL_SIZE,
-    _journal_values,
 )
 from custom_components.opus_greennet.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.opus_greennet.enocean_device import EnOceanDevice
+from custom_components.opus_greennet.gateway.radio_journal import journal_values
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
 from tests.test_coordinator_commands import (
@@ -46,7 +46,7 @@ CONFIG_PATH = "/devices/DEV1/configuration"
 NO_RESPONSE = {
     "header": {"httpStatus": 504, "message": "no response from device"},
 }
-MODULE = "custom_components.opus_greennet.coordinator"
+MODULE = "custom_components.opus_greennet.gateway.radio_journal"
 
 
 def _blind() -> EnOceanDevice:
@@ -77,7 +77,7 @@ def test_values_keep_scalars_and_shorten_text() -> None:
         {"key": "nested", "value": {"a": 1}},
         {"key": "list", "value": [1]},
     ]
-    assert _journal_values(items) == {
+    assert journal_values(items) == {
         "position": "40",
         "verticalMovementTime": 25.42,
         "flag": True,
@@ -92,12 +92,12 @@ def test_values_keep_scalars_and_shorten_text() -> None:
     "items", [None, "x", 3, {"key": "a"}, ["x", None, {"value": 1}, {"key": 5}]]
 )
 def test_malformed_values_are_skipped(items: object) -> None:
-    assert _journal_values(items) == {}
+    assert journal_values(items) == {}
 
 
 def test_the_number_of_values_is_bounded() -> None:
     items = [{"key": f"k{index}", "value": index} for index in range(100)]
-    assert len(_journal_values(items)) == JOURNAL_VALUE_COUNT
+    assert len(journal_values(items)) == JOURNAL_VALUE_COUNT
 
 
 # ── configuration write and read-back ──────────────────────────────────────
@@ -354,7 +354,7 @@ async def test_the_journal_drops_the_oldest_entries(connected_coordinator) -> No
     coord = connected_coordinator
 
     for index in range(RADIO_JOURNAL_SIZE + 5):
-        coord._journal("DEV1", "command", index=index)
+        coord._radio_journal.note("DEV1", "command", index=index)
 
     journal = coord.radio_journal()
     assert len(journal) == RADIO_JOURNAL_SIZE

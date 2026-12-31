@@ -77,12 +77,12 @@ async def test_feedback_drops_check_still_waiting_for_the_send_slot(
     """A queued, unpublished check is dropped once feedback confirms the field."""
     await coord.async_turn_on("DEV1")
     pending = query_timers(timers)
-    send_lock = coord._radio_queue
+    send_lock = coord._radio._queue
     await send_lock.acquire()  # another request is in flight
     try:
         pending[0][1](None)
         await asyncio.sleep(0)
-        assert coord._radio_queue.queue_depth == 1
+        assert coord._radio._queue.queue_depth == 1
         receive_feedback(coord, [{"key": "switch", "value": "on"}])
         assert all(cancel.called for _, _, cancel in pending)
     finally:
@@ -90,14 +90,14 @@ async def test_feedback_drops_check_still_waiting_for_the_send_slot(
     await drain(coord)
     assert status_queries(radio) == 0
     assert not coord._reconciling
-    assert not coord._radio_queue.queue_depth
+    assert not coord._radio._queue.queue_depth
 
 
 async def test_partial_feedback_keeps_queued_check(radio, coord, timers):
     """Feedback for a different field does not drop a still-needed check."""
     await coord.async_turn_on("DEV1")
     pending = query_timers(timers)
-    send_lock = coord._radio_queue
+    send_lock = coord._radio._queue
     await send_lock.acquire()
     try:
         pending[0][1](None)
@@ -118,7 +118,7 @@ async def test_new_command_supersedes_own_queued_check(radio, coord, timers):
     await radio.wait_sent(1)
     first[0][1](None)  # 5 s check of the first command fires during the second
     await asyncio.sleep(0)
-    assert coord._radio_queue.queue_depth == 1
+    assert coord._radio._queue.queue_depth == 1
     radio.respond()
     await second
     radio.auto_respond = True
@@ -134,7 +134,7 @@ async def test_superseded_check_is_revived_by_the_next_timer(radio, coord, timer
     """A timer firing while the old check is still queued is never lost."""
     await coord.async_turn_on("DEV1")
     first = query_timers(timers)
-    send_lock = coord._radio_queue
+    send_lock = coord._radio._queue
     await send_lock.acquire()
     try:
         first[0][1](None)
@@ -168,7 +168,7 @@ async def test_stop_and_user_commands_are_never_deduplicated(
 async def test_unload_with_queued_check_leaves_no_waiters(radio, coord, timers):
     await coord.async_turn_on("DEV1")
     pending = query_timers(timers)
-    send_lock = coord._radio_queue
+    send_lock = coord._radio._queue
     await send_lock.acquire()
     pending[0][1](None)
     await asyncio.sleep(0)
@@ -176,7 +176,7 @@ async def test_unload_with_queued_check_leaves_no_waiters(radio, coord, timers):
     send_lock.release()
     await drain(coord)
     assert status_queries(radio) == 0
-    assert not coord._radio_queue.queue_depth
+    assert not coord._radio._queue.queue_depth
     assert not coord._reconciling
     assert not coord._reconcile_needed
     assert not coord._tasks
@@ -192,8 +192,8 @@ async def test_per_device_request_bookkeeping_does_not_accumulate(
     for index in range(25):
         await coord.async_turn_on(f"DEV{index}")
     assert coord._command_waiters == {}
-    assert not coord._radio_queue.locked()
-    assert coord._radio_queue.queue_depth == 0
+    assert not coord._radio._queue.locked()
+    assert coord._radio._queue.queue_depth == 0
 
 
 # ── D. Entity state writes ────────────────────────────────────────────────

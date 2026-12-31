@@ -252,7 +252,7 @@ async def test_pending_entity_command_is_cancelled_on_outage_or_reload(
     )
     stopping: asyncio.Task[None] | None = None
     try:
-        await wait_until(lambda: coordinator._radio_queue.queue_depth == 1)  # noqa: SLF001
+        await wait_until(lambda: coordinator._radio._queue.queue_depth == 1)  # noqa: SLF001
         if interruption == "outage":
             # The gateway stops listening; its in-flight answer is still sent.
             stopping = asyncio.create_task(gateway.stop())

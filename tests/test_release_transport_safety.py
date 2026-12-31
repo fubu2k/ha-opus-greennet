@@ -50,8 +50,8 @@ async def test_outage_discards_commands_queued_for_any_device(
             "gateway_unavailable"
         ] * 4
         assert len(radio.sent) == 1
-        assert not coord._radio_queue.locked()
-        assert coord._radio_queue.queue_depth == 0
+        assert not coord._radio._queue.locked()
+        assert coord._radio._queue.queue_depth == 0
         assert not coord._command_waiters
     finally:
         for task in tasks:
@@ -74,8 +74,8 @@ async def test_timeout_releases_radio_slot_for_next_device(
     assert gateway.requests_to("PUT", state_path("DEV2")) == [
         {"state": {"functions": [{"key": "switch", "value": "on"}]}}
     ]
-    assert not bridge._radio_queue.locked()
-    assert bridge._radio_queue.queue_depth == 0
+    assert not bridge._radio._queue.locked()
+    assert bridge._radio._queue.queue_depth == 0
 
 
 async def test_gateway_outage_cancels_cover_estimate_and_status_checks(hass, gateway):

@@ -703,7 +703,7 @@ async def test_a_command_in_the_queue_hides_no_other_controller(
         await release.wait()
         raise HomeAssistantError("cancelled")
 
-    with patch.object(coordinator, "_async_radio_request", queued):
+    with patch.object(coordinator._radio, "async_request", queued):
         command = hass.async_create_task(
             hass.services.async_call(
                 "switch", "turn_on", {"entity_id": switch}, blocking=True

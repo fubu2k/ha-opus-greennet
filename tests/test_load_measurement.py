@@ -73,7 +73,7 @@ async def _watch(meter: Meter, coordinator: Any) -> None:
         before = time.perf_counter()
         await asyncio.sleep(interval)
         meter.lag_max = max(meter.lag_max, time.perf_counter() - before - interval)
-        meter.queue_max = max(meter.queue_max, coordinator._radio_queue.queue_depth)
+        meter.queue_max = max(meter.queue_max, coordinator._radio._queue.queue_depth)
 
 
 @pytest.fixture
@@ -255,5 +255,5 @@ async def test_unload_leaves_no_task(
     await hass.async_block_till_done()
 
     assert not coordinator._tasks
-    assert coordinator._radio_queue.queue_depth == 0
+    assert coordinator._radio._queue.queue_depth == 0
     assert not coordinator._pending_reconciliation_queries

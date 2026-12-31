@@ -45,7 +45,7 @@ async def test_journal_records_an_answer_with_an_unusable_status(
 ) -> None:
     coord = connected_coordinator
 
-    coord._journal_radio_request(  # noqa: SLF001
+    coord._radio_journal.record(  # noqa: SLF001
         "DEV1",
         "configuration_read",
         0,

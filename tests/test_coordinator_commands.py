@@ -192,7 +192,7 @@ async def test_command_requires_accepted_gateway_ack(
             {"state": {"functions": [{"key": "switch", "value": "on"}]}},
         )
     ]
-    assert not connected_coordinator._radio_queue.locked()
+    assert not connected_coordinator._radio._queue.locked()
 
 
 @pytest.mark.parametrize(
@@ -215,7 +215,7 @@ async def test_rejected_or_malformed_ack_fails_action(hass, gateway, bridge, res
     assert raised.value.translation_key == "request_rejected"
     assert bridge.devices["DEV1"].last_command_error
     assert bridge.available
-    assert not bridge._radio_queue.locked()
+    assert not bridge._radio._queue.locked()
 
 
 async def test_configuration_write_requires_ack(radio, connected_coordinator):
@@ -234,7 +234,7 @@ async def test_unexpected_client_error_is_propagated_and_releases_queue(
     radio.response = RuntimeError("client failed")
     with pytest.raises(RuntimeError, match="client failed"):
         await connected_coordinator.async_turn_on("DEV1")
-    assert not connected_coordinator._radio_queue.locked()
+    assert not connected_coordinator._radio._queue.locked()
     assert not connected_coordinator._command_waiters
 
     radio.response = OK
@@ -284,7 +284,7 @@ async def test_unload_cancels_queued_request(radio, connected_coordinator, opera
             await pending
         assert raised.value.translation_key == "request_cancelled"
     assert len(radio.sent) == 1
-    assert not connected_coordinator._radio_queue.locked()
+    assert not connected_coordinator._radio._queue.locked()
 
 
 async def test_unload_cancels_request_in_flight(
@@ -372,7 +372,7 @@ async def test_global_send_queue_keeps_one_request_in_flight(
         assert radio.waiting == 1
         radio.respond()
     await asyncio.gather(*tasks)
-    assert not connected_coordinator._radio_queue.locked()
+    assert not connected_coordinator._radio._queue.locked()
 
 
 async def test_request_timeout_starts_when_sent_not_when_queued(
@@ -402,7 +402,7 @@ async def test_command_timeout_keeps_gateway_available(gateway, bridge, monkeypa
     assert gateway.requests_to("PUT", state_path("DEV2")) == [
         {"state": {"functions": [{"key": "switch", "value": "on"}]}}
     ]
-    await wait_until(lambda: not bridge._radio_queue.locked())
+    await wait_until(lambda: not bridge._radio._queue.locked())
 
 
 async def test_priority_lock_skips_already_cancelled_waiters() -> None:
@@ -493,7 +493,7 @@ async def test_timed_out_command_still_records_echo_signature(
         telegram("DEV1", [{"key": "switch", "value": "on"}], direction="to")["telegram"]
     )
     assert device.channels[0].is_on is False
-    await wait_until(lambda: not bridge._radio_queue.locked())
+    await wait_until(lambda: not bridge._radio._queue.locked())
 
 
 async def test_queued_command_does_not_suppress_foreign_outbound_telegram(

@@ -226,7 +226,7 @@ async def test_write_access_turned_off_stops_waiting_requests(
     _, coordinator, _ = checked
     (entry,) = hass.config_entries.async_entries("opus_greennet")
     row = {"key": TRAVEL_TIME, "value": 1.0}
-    await coordinator._radio_queue.acquire(0)
+    await coordinator._radio._queue.acquire(0)
     waiting = [
         asyncio.create_task(request)
         for request in (
@@ -241,7 +241,7 @@ async def test_write_access_turned_off_stops_waiting_requests(
     hass.config_entries.async_update_entry(
         entry, options={**entry.options, CONF_ALLOW_SETTING_WRITES: False}
     )
-    coordinator._radio_queue.release()
+    coordinator._radio._queue.release()
     results = await asyncio.gather(*waiting, return_exceptions=True)
     assert all(isinstance(result, HomeAssistantError) for result in results)
     assert _writes(gateway) == []

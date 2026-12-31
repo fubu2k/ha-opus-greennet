@@ -25,6 +25,9 @@ custom_components/opus_greennet/
 ├── coordinator.py        # Event stream, health check, device state and commands
 ├── gateway/              # The parts of the coordinator, see below
 │                         # learn_mode.py starts and ends the learn mode
+│                         # radio.py sends one radio request at a time, commands first,
+│                         # radio_journal.py remembers the last ones for diagnostics
+│                         # errors.py creates the translated errors
 ├── const.py              # Constants and EEP mappings
 ├── readings.py           # Read-only readings of profiles without a dedicated model (from the gateway catalog)
 ├── wire.py               # Typed JSON boundary helpers

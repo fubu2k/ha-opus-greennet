@@ -36,11 +36,12 @@ from custom_components.opus_greennet.coordinator import (
     COMMANDED_BY_HAND,
     OpusGreenNetCoordinator,
 )
+from custom_components.opus_greennet.gateway import radio as radio_module
 from tests.fake_gateway import FakeGateway, device_object, telegram
 from tests.ha_helpers import setup_bridge, wait_for_entity, wait_until
 
 USED_IN: dict[str, ModuleType] = {
-    "COMMAND_MAX_QUEUE_SECONDS": coordinator_module,
+    "COMMAND_MAX_QUEUE_SECONDS": radio_module,
     "COVER_END_STOP_GRACE_SECONDS": coordinator_module,
     "COVER_ESTIMATE_TIMEOUT": coordinator_module,
     "COVER_RECONCILIATION_DELAYS": coordinator_module,

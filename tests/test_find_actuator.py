@@ -297,7 +297,7 @@ async def test_a_rejected_query_prevents_switching(
 async def test_a_busy_radio_prevents_switching(
     entry: ConfigEntry, actuators: Actuators
 ) -> None:
-    queue = entry.runtime_data.coordinator._radio_queue
+    queue = entry.runtime_data.coordinator._radio._queue
     await queue.acquire()
     try:
         with patch.object(find_actuator, "REQUEST_SECONDS", 0.05):
@@ -354,7 +354,7 @@ async def test_an_exclusion_made_meanwhile_prevents_switching(
 async def test_a_radio_that_gets_busy_after_the_query_prevents_switching(
     entry: ConfigEntry, actuators: Actuators
 ) -> None:
-    queue = entry.runtime_data.coordinator._radio_queue
+    queue = entry.runtime_data.coordinator._radio._queue
     with (
         _before_switching(entry, queue.acquire),
         patch.object(find_actuator, "REQUEST_SECONDS", 0.1),
@@ -1003,7 +1003,7 @@ async def test_a_command_that_never_got_the_radio_is_no_attempt(
 ) -> None:
     """Another device's request hangs in the radio slot for a while."""
     coordinator = entry.runtime_data.coordinator
-    queue = coordinator._radio_queue
+    queue = coordinator._radio._queue
     tasks: list[asyncio.Task[None]] = []
 
     async def occupy() -> None:
@@ -1294,7 +1294,7 @@ async def test_a_confirmation_while_waiting_for_the_radio_ends_the_restoring(
             actuators.answers_queries = False
 
     actuators.on_command = first
-    queue = coordinator._radio_queue
+    queue = coordinator._radio._queue
     with patch.object(find_actuator, "RESTORE_DELAYS", (0.0, 0.3)):
         caller = asyncio.create_task(_finder(entry).async_find(Output(SWITCH, 0)))
         await wait_until(lambda: len(actuators.sent) == 4)
@@ -1381,7 +1381,7 @@ async def test_a_command_after_a_refused_attempt_counts(
 
     async def refuse(number: int) -> None:
         if number == 0:
-            queue = coordinator._radio_queue
+            queue = coordinator._radio._queue
             release = queue.release
             releases = 0
 
