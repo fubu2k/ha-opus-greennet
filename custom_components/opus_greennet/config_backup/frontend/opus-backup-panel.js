@@ -553,7 +553,7 @@ const STYLE = `
   .chip[aria-pressed=true] { background: var(--tint); border-color: transparent; }
   .chip[aria-pressed=true] ha-icon { color: var(--primary-color); }
   .chip[aria-pressed=false] { color: var(--secondary-text-color); }
-  .switch { display: flex; gap: 16px; align-items: center; justify-content: space-between; cursor: pointer; }
+  .switch { display: flex; min-height: 44px; gap: 16px; align-items: center; justify-content: space-between; cursor: pointer; }
   .switch input { flex: none; appearance: none; margin: 0; width: 44px; height: 26px; border-radius: 13px;
     background: var(--disabled-color, #bdbdbd); position: relative; cursor: pointer; transition: background .15s; }
   .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px;
@@ -652,7 +652,7 @@ const STYLE = `
     background: var(--card-background-color); border: 1px solid var(--divider-color);
     box-shadow: 0 4px 16px rgba(0, 0, 0, .18); }
   dialog { border: 0; border-radius: 24px; padding: 24px; width: min(480px, calc(100vw - 32px));
-    max-height: calc(100vh - 32px); overflow: auto; background: var(--card-background-color);
+    max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow: auto; background: var(--card-background-color);
     color: var(--primary-text-color); }
   dialog:has(iframe) { width: min(860px, calc(100vw - 32px)); }
   dialog::backdrop { background: rgba(0, 0, 0, .5); }
