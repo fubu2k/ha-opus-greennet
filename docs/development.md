@@ -90,6 +90,7 @@ tests/
 ├── ha_helpers.py         # Config flow and waiting helpers
 ├── fixtures/             # Anonymized parameter catalogs and configurations read from a gateway (one device per actuator type; D2-01-03 once per gateway firmware)
 │                         # and the reported functions of the read-only device profiles (checked against readings.py)
+├── test_coordinator_behaviour.py # The coordinator from outside: only requests, states and public names
 └── test_*.py             # One module per area (api, coordinator, platforms, flows, …)
 script/
 ├── check_coverage.py     # Per-module coverage gate used by CI
