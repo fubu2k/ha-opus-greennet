@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterator
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -24,6 +24,7 @@ from custom_components.opus_greennet.api import (
 )
 from custom_components.opus_greennet.coordinator import (
     SIGNAL_AVAILABILITY_UPDATE,
+    SIGNAL_COVER_GOALS,
     SIGNAL_DEVICE_REMOVED,
     SUPERSEDED,
     CoverMovement,
@@ -424,8 +425,11 @@ def test_unavailable_gateway_drops_estimates_and_checks(coord) -> None:
     assert coord._cover_movements == {}
     assert coord._pending_reconciliation_queries == {}
     assert coord._reconcile_needed == set()
-    # Only the availability signal; no per-device state dispatch.
-    dispatch.assert_called_once()
+    # The movement is over and the gateway away; no per-device state dispatch.
+    assert dispatch.call_args_list == [
+        call(coord.hass, SIGNAL_COVER_GOALS, "AABB0011"),
+        call(coord.hass, f"{SIGNAL_AVAILABILITY_UPDATE}_AABB0011"),
+    ]
 
 
 # ── Devices ──────────────────────────────────────────────────────────────────
@@ -463,9 +467,10 @@ def test_forgetting_a_device_drops_its_feedback_movement_and_checks(coord) -> No
     other_movement.assert_not_called()
     assert list(coord._cover_movements) == [("OTHER", 0)]
     assert coord._device_generations["DEV1"] == 1
-    dispatch.assert_called_once_with(
-        coord.hass, f"{SIGNAL_DEVICE_REMOVED}_AABB0011", "DEV1"
-    )
+    assert dispatch.call_args_list == [
+        call(coord.hass, SIGNAL_COVER_GOALS, "AABB0011"),
+        call(coord.hass, f"{SIGNAL_DEVICE_REMOVED}_AABB0011", "DEV1"),
+    ]
 
 
 # ── Reconciliation queries ───────────────────────────────────────────────────
