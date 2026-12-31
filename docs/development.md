@@ -30,6 +30,7 @@ custom_components/opus_greennet/
 ├── start_page/           # Start tab: state, what waits, tasks (six in sight, the rest in groups of _tasks())
 ├── config_backup/        # Backup tab (see docs/backup-page.md)
 │                         # English texts are in the code, German ones in german.py and at the top of each JS file in frontend/
+│                         # ha/ holds the parts of ha_engine.py
 ├── rooms.py              # Suggests the gateway's rooms as areas (options dialog)
 ├── system_check/         # Devices tab with the system check (see docs/system-check.md);
 │                         # accepted.py keeps the findings the user ticked off
