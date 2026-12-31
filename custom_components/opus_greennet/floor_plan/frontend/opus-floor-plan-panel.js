@@ -264,7 +264,7 @@ const TEXTS = {
       access: "Turn on write access first: Settings > Devices & services > Opus GreenNet Bridge > Configure > Write access to device settings.", to_access: "Open settings",
       password: "Set a password for the backups first, in the tab Backup. The links are saved before anything is written.", to_password: "Set a password",
       test: "Now test it: use the button or sensor once and see whether every device does what it should.",
-      written: "Written and read back.", partly: "Not everything worked.", undo: "Undo", missing: "The gateway does not know “{name}” any more.",
+      written: "Written and read back.", by_hand: "Something is left for you to do.", partly: "Not everything worked.", undo: "Undo", missing: "The gateway does not know “{name}” any more.",
       lost: "The connection was lost. Please look at the links before you try again.", loading: "Reading the links …", gone: "This device can no longer be linked.",
     },
     tune: {
@@ -437,7 +437,7 @@ const TEXTS = {
       access: "Schalte zuerst den Schreibzugriff ein: Einstellungen > Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren > Schreibzugriff auf Geräteeinstellungen.", to_access: "Einstellungen öffnen",
       password: "Lege zuerst im Reiter Sicherung ein Passwort fest. Vor dem Schreiben werden die Verknüpfungen gesichert.", to_password: "Passwort festlegen",
       test: "Jetzt prüfen: Betätige den Taster oder Sensor einmal und sieh nach, ob jedes Gerät tut, was es soll.",
-      written: "Geschrieben und zurückgelesen.", partly: "Nicht alles hat geklappt.", undo: "Rückgängig machen", missing: "Das Gateway kennt „{name}“ nicht mehr.",
+      written: "Geschrieben und zurückgelesen.", by_hand: "Etwas bleibt für dich zu tun.", partly: "Nicht alles hat geklappt.", undo: "Rückgängig machen", missing: "Das Gateway kennt „{name}“ nicht mehr.",
       lost: "Die Verbindung war weg. Sieh dir bitte die Verknüpfungen an, bevor du es noch einmal versuchst.", loading: "Verknüpfungen werden gelesen …", gone: "Dieses Gerät lässt sich nicht mehr verknüpfen.",
     },
     tune: {
@@ -5612,7 +5612,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const { result } = tune.job;
     const wrong = result.missing.length || result.devices.some((device) => device.errors.length || device.open?.length);
     const undo = result.undo_id && this._url("backup", `/${encodeURIComponent(result.undo_id)}`);
-    return [wrong ? this._warn(texts.partly) : el("div", { className: "good", role: "status" }, icon("mdi:check-circle"), texts.written),
+    return [wrong ? this._warn(texts.partly) : this._writtenNote(result),
       ...this._results(tune.job, this._texts.tune.same), !wrong && this._warn(this._texts.tune.test),
       el("div", { className: "row" }, this._button("run", "mdi:check", this._texts.done, () => { this._stopTuning(); this._render(); }),
         undo && this._anchor(undo, { className: "btn" }, texts.undo))];
@@ -6086,13 +6086,20 @@ class OpusFloorPlanPanel extends HTMLElement {
         this._button("btn", null, texts.back, () => { this._link.step = "pick"; this._link.job = null; this._render(); }))];
   }
 
+  /** What was written is there, unless something is left to do by hand. */
+  _writtenNote(result) {
+    const texts = this._texts.links;
+    if (result.devices.some((device) => device.manual?.length)) return this._warn(texts.by_hand);
+    return el("div", { className: "good", role: "status" }, icon("mdi:check-circle"), texts.written);
+  }
+
   _doneParts() {
     const texts = this._texts.links;
     const { result } = this._link.job;
     const wrong = result.missing.length || result.devices.some((device) => device.errors.length || device.open?.length);
     const undo = result.undo_id && this._url("backup", `/${encodeURIComponent(result.undo_id)}`);
     const again = this._button("run", "mdi:check", this._texts.done, () => { this._stopLinking(); this._render(); });
-    return [wrong ? this._warn(texts.partly) : el("div", { className: "good", role: "status" }, icon("mdi:check-circle"), texts.written),
+    return [wrong ? this._warn(texts.partly) : this._writtenNote(result),
       ...this._results(this._link.job), !wrong && this._warn(texts.test),
       el("div", { className: "row" }, again, undo && this._anchor(undo, { className: "btn" }, texts.undo))];
   }
