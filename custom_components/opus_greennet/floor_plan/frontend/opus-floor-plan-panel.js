@@ -1523,8 +1523,10 @@ class OpusFloorPlanPanel extends HTMLElement {
 
   connectedCallback() {
     // Back from setting the password: everything is as it was left.
-    if (leftFor && Date.now() - leftFor.time < 15 * 60000) Object.assign(this, leftFor.state);
-    leftFor = null;
+    if (leftFor?.page === this.localName) {
+      if (Date.now() - leftFor.time < 15 * 60000) Object.assign(this, leftFor.state);
+      leftFor = null;
+    }
     this._start();
   }
 
@@ -5525,7 +5527,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       const button = this._anchor(link, { className: "btn" }, this._texts.links.to_password);
       button.addEventListener("click", () => {
         const { _entry, _floorId, _open, _selected, _link, _house } = this;
-        leftFor = { time: Date.now(), state: { _entry, _floorId, _open, _selected, _link, _house } };
+        leftFor = { page: this.localName, time: Date.now(), state: { _entry, _floorId, _open, _selected, _link, _house } };
       });
       note.lastElementChild.append(button);
     }
