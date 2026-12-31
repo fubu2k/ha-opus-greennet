@@ -127,6 +127,11 @@ Useful fields:
 
 - `first_device_list_seconds` (gateway): time from opening the event stream to
   its first device list at startup.
+- `parts` (gateway): what each part of the integration holds right now, as
+  counts only: waiting radio requests, known devices, running blind
+  movements, open status checks, estimates that wait for a report. It helps
+  to tell whether a device that does not react is held up at the connection,
+  in the radio queue or at the feedback. Reading it sends nothing.
 - `versions` (gateway): `firmware`, `app` and `api` version from the gateway's
   `/system/info` (also written to the log at startup as
   `OPUS gateway versions: firmware=… app=… api=…`, and again when a version

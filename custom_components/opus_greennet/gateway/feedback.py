@@ -158,6 +158,18 @@ class CommandFeedback:
         self._reconcile_needed: set[tuple[str, int]] = set()
         self._tasks: set[asyncio.Task[None]] = set()
 
+    def diagnostics(self) -> dict[str, object]:
+        """Return counts of what this part holds: no identifier, no request."""
+        return {
+            "cover_movements": len(self._cover_movements),
+            "switch_estimates": len(self._switch_estimate_timeouts),
+            "dim_estimates": len(self._dim_estimate_timeouts),
+            "cover_estimates": len(self._cover_estimate_timeouts),
+            "channels_with_checks": len(self._pending_reconciliation_queries),
+            "checks_waiting_for_the_radio": len(self._reconcile_needed),
+            "checks_running": len(self._reconciling),
+        }
+
     def close(self) -> None:
         """Drop every estimate and check, for unloading."""
         self.drop_estimates()

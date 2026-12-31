@@ -169,6 +169,10 @@ class DeviceCommands:
         # Never reused, also not after a refused command.
         self._command_numbers = itertools.count(1)
 
+    def diagnostics(self) -> dict[str, object]:
+        """Return counts of what this part holds: no identifier, no request."""
+        return {"outputs_commanded": len(self._last_commands)}
+
     async def async_send_command(
         self,
         device_id: str,

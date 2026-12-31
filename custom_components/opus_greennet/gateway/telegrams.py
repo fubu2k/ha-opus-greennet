@@ -80,6 +80,10 @@ class TelegramReader:
         # Whoever wants every received telegram, in the order they came.
         self._listeners: dict[Callable[[JsonObject], None], None] = {}
 
+    def diagnostics(self) -> dict[str, object]:
+        """Return counts of what this part holds: no identifier, no request."""
+        return {"listeners": len(self._listeners)}
+
     @callback
     def handle_device(self, data: JsonObject) -> None:
         """Apply the document of a single changed device.

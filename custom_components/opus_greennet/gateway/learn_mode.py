@@ -66,6 +66,10 @@ class LearnMode:
         self._lock = asyncio.Lock()
         self._closed = False
 
+    def diagnostics(self) -> dict[str, object]:
+        """Return counts of what this part holds: no identifier, no request."""
+        return {"active": self._ends_at is not None}
+
     def close(self) -> None:
         """Stop showing anything, for unloading.
 

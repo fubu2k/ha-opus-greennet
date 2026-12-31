@@ -26,6 +26,13 @@ class UsageFeed:
         # profiles are read during setup.
         self._waiting: list[tuple[str, Sequence[WireFunction], bool, bool]] | None = []
 
+    def diagnostics(self) -> dict[str, object]:
+        """Return counts of what this part holds: no identifier, no request."""
+        return {
+            "counting": self._waiting is None,
+            "reports_kept": len(self._waiting or ()),
+        }
+
     @callback
     def count_waiting(self) -> None:
         """Count what waited until the profiles were read."""

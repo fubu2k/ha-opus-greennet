@@ -27,6 +27,14 @@ class SentCommands:
         self._last: dict[str, tuple[Sequence[WireFunction], float]] = {}
         self._echoes: dict[str, list[tuple[float, frozenset[object]]]] = {}
 
+    def diagnostics(self) -> dict[str, object]:
+        """Return counts of what this part holds: no identifier, no request."""
+        return {
+            "requests_on_their_way": len(self._waiting),
+            "last_commands": len(self._last),
+            "devices_with_echoes": len(self._echoes),
+        }
+
     def is_waiting(self, device_id: str) -> bool:
         """Return whether a request to the device has no answer yet."""
         return device_id in self._waiting

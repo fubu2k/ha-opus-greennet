@@ -168,6 +168,14 @@ class SettingGuards:
         self._store: Store[StoredSettingGuards] | None = None
         self._changed = False
 
+    def diagnostics(self) -> dict[str, object]:
+        """Return counts of what this part holds: no identifier, no request."""
+        return {
+            "devices": len(self._guards),
+            "guards": sum(len(guards) for guards in self._guards.values()),
+            "unsaved": self._changed,
+        }
+
     async def async_restore(self, store: Store[StoredSettingGuards]) -> None:
         """Take the protection saved before the last restart, and keep it saved.
 

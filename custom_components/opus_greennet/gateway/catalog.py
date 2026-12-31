@@ -54,6 +54,15 @@ class DeviceCatalog:
         # Names of the gateway's product catalog by product ID, None until read.
         self._product_names: dict[str, str] | None = None
 
+    def diagnostics(self) -> dict[str, object]:
+        """Return counts of what this part holds: no identifier, no request."""
+        return {
+            "profiles": len(self._profiles),
+            "product_names": (
+                None if self._product_names is None else len(self._product_names)
+            ),
+        }
+
     @property
     def profiles(self) -> dict[tuple[str, ...], DeviceProfile | None]:
         """Return the profiles by announced EEP combination."""
