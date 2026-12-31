@@ -499,6 +499,11 @@ GERMAN: dict[str, str] = {
         "{label}: Diese Geräte anderer Hersteller gibt es in Home Assistant nicht mehr. "
         "Sie bekommen keinen Platz: {names}"
     ),
+    "{label}: these devices of other brands are on a floor plan of another gateway "
+    "and stay there: {names}": (
+        "{label}: Diese Geräte anderer Hersteller stehen auf dem Plan eines anderen "
+        "Gateways und bleiben dort: {names}"
+    ),
     "{label}: the gateway does not have these devices any more. They get no place on "
     "the floor plans: {names}": (
         "{label}: Diese Geräte hat das Gateway nicht mehr. Sie bekommen auf den "

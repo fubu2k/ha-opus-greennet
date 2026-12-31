@@ -33,6 +33,7 @@ from ..floor_plan.store import (
     Place,
     SavedFloor,
     async_export,
+    async_floor_ids,
     async_floors,
     async_import,
     placeable,
@@ -335,6 +336,28 @@ class InternalClient:
                 key
                 for key in keys
                 if valid_key(key) and async_is_other(self._hass, key)
+            }
+
+        return await self._on_hass_loop(read())
+
+    async def others_elsewhere(self, entry_id: str, keys: Iterable[str]) -> set[str]:
+        """Return which of these are on a floor plan of another gateway."""
+
+        async def read() -> set[str]:
+            house = self._hass.data.get(DATA_HOUSE)
+            if house is None:
+                return set()
+            try:
+                here = {f["id"] for f in await async_floors(self._hass, entry_id)}
+            except FloorPlanError:
+                return set()
+            # The places of a plan that was deleted can still be stored.
+            there = await async_floor_ids(self._hass)
+            return {
+                key
+                for floor, places in house.places.items()
+                if floor not in here and (there is None or floor in there)
+                for key in places.keys() & {*keys}
             }
 
         return await self._on_hass_loop(read())
