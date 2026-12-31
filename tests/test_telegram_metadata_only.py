@@ -53,7 +53,7 @@ def test_signal_and_time_of_a_telegram_without_function_are_not_taken(
     coord.devices["DEV1"] = device
 
     with patch(f"{MODULE}.async_dispatcher_send") as dispatch:
-        coord._handle_telegram(_telegram(functions))
+        coord._telegrams.handle(_telegram(functions))
 
     assert device.dbm == -70
     assert device.last_seen == "2026-10-26T07:00:00.000+0100"
@@ -67,7 +67,7 @@ def test_the_same_telegram_with_a_function_updates_signal_and_time(coord) -> Non
     coord.devices["DEV1"] = device
 
     with patch(f"{MODULE}.async_dispatcher_send"):
-        coord._handle_telegram(_telegram([{"key": "switch", "value": "on"}]))
+        coord._telegrams.handle(_telegram([{"key": "switch", "value": "on"}]))
 
     assert device.dbm == -48
     assert device.last_seen == TIMESTAMP

@@ -12,20 +12,26 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from custom_components.opus_greennet.api import OpusAuthError, OpusConnectionError
+from custom_components.opus_greennet.api import (
+    PRIORITY_BACKGROUND,
+    OpusAuthError,
+    OpusConnectionError,
+)
 from custom_components.opus_greennet.coordinator import (
     SIGNAL_DEVICE_STATE_UPDATE,
     CoverRun,
     OpusGreenNetCoordinator,
 )
 from custom_components.opus_greennet.gateway import connection
-from custom_components.opus_greennet.last_change import ChangeTracker
+from custom_components.opus_greennet.last_change import ChangeSource, ChangeTracker
+from custom_components.opus_greennet.usage import UsageCounter
 from tests.fake_gateway import EURID, FakeGateway, device_object, telegram
 from tests.ha_helpers import setup_bridge, wait_until
 
 DEVICE = "DEV1"
 CONFIGURATION = f"/devices/{DEVICE}/configuration"
 LINKS = f"/devices/{DEVICE}/linkTables"
+STATE = f"/devices/{DEVICE}/state"
 
 
 async def _coordinator(
@@ -103,13 +109,43 @@ async def test_a_new_stream_counts_as_a_gap(
     """A report may have been missed: a run is not timed, no press remembered."""
     coordinator = await _coordinator(hass, gateway)
     run = CoverRun(0, 100, None, 0.0)
-    coordinator._cover_runs[(DEVICE, 0)] = run
+    coordinator._cover_runs._running[(DEVICE, 0)] = run
     with patch.object(ChangeTracker, "connected") as connected:
         await gateway.close_streams()
         await wait_until(lambda: coordinator.stream_connects == 2)
     assert run.queried
     assert coordinator.stream_limit_rejections == 0
     connected.assert_called_once()
+
+
+async def test_an_own_status_query_makes_the_run_time_unusable(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """A moving motor may answer with its target long before it arrives."""
+    coordinator = await _coordinator(hass, gateway)
+    run = CoverRun(0, 100, None, 0.0)
+    coordinator._cover_runs._running[(DEVICE, 0)] = run
+    await coordinator.async_query_device_status(DEVICE)
+    assert run.queried
+
+
+async def test_a_report_in_a_device_document_is_counted(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Such a report is no telegram, and it is no state out of a list either."""
+    coordinator = await _coordinator(hass, gateway)
+    states = [{"key": "switch", "value": "on"}]
+    document = {
+        "header": {"content": "device"},
+        "device": device_object(DEVICE, "D2-01-01", states=states),
+    }
+    with patch.object(UsageCounter, "reported") as reported:
+        await gateway.push(document)
+        await wait_until(lambda: coordinator.devices[DEVICE].channels[0].is_on)
+    counted = [call.kwargs for call in reported.call_args_list]
+    assert {"telegram": False, "listed": False} in [
+        {key: kwargs[key] for key in ("telegram", "listed")} for kwargs in counted
+    ]
 
 
 async def test_the_gateway_is_asked_again_and_again(
@@ -201,3 +237,55 @@ async def test_a_login_refused_while_adding_is_asked_for_again(
     await hass.async_block_till_done()
     flows = hass.config_entries.flow.async_progress()
     assert [flow["context"]["source"] for flow in flows] == ["reauth"]
+
+
+async def test_a_check_after_a_command_waits_behind_everything_else(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    coordinator = await _coordinator(hass, gateway)
+    answer = {"header": {"httpStatus": 200}}
+    with patch.object(
+        coordinator._radio, "async_request", return_value=answer
+    ) as request:
+        await coordinator._feedback._query_status(DEVICE, 0, lambda: True)
+    assert request.call_args.kwargs["priority"] == PRIORITY_BACKGROUND
+
+
+async def test_a_query_from_elsewhere_is_counted_for_the_usage(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    coordinator = await _coordinator(hass, gateway)
+    query = [{"key": "query", "value": "status"}]
+    with patch.object(coordinator.usage, "queried") as queried:
+        await gateway.push(telegram(DEVICE, query, direction="to"))
+        await wait_until(lambda: queried.called)
+    queried.assert_called_once_with(DEVICE, 0)
+
+
+async def test_the_echo_of_a_command_that_has_no_answer_yet_is_ours(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    coordinator = await _coordinator(hass, gateway)
+    release = asyncio.Event()
+    on = [{"key": "switch", "value": "on"}]
+
+    async def hold(method: str, path: str, body: Any) -> None:
+        if method == "PUT":
+            await release.wait()
+
+    gateway.on_request = hold
+    with patch.object(
+        ChangeTracker, "commanded", wraps=coordinator.last_changes.commanded
+    ) as commanded:
+        turning_on = asyncio.ensure_future(coordinator.async_turn_on(DEVICE))
+        await wait_until(
+            lambda: bool(gateway.requests_to("PUT", f"/devices/{DEVICE}/state"))
+        )
+        await gateway.push(telegram(DEVICE, on, direction="to"))
+        await gateway.push(telegram("OTHER", on))
+        await wait_until(lambda: "OTHER" in coordinator._inventory._unknown)
+        release.set()
+        await turning_on
+    assert [call.args[2] for call in commanded.call_args_list] == [
+        ChangeSource.HOME_ASSISTANT
+    ]

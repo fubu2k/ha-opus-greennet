@@ -244,7 +244,7 @@ async def test_diagnostics_show_the_last_run_duration(
 
 
 def _report(coord, value: object, *, direction: str = "from") -> None:
-    coord._handle_telegram(  # noqa: SLF001
+    coord._telegrams.handle(  # noqa: SLF001
         telegram(COVER, [{"key": "position", "value": value}], direction=direction)[
             "telegram"
         ]
@@ -269,7 +269,7 @@ def test_position_origin_follows_the_source(coord) -> None:
 
 def test_foreign_command_and_entity_estimate_are_estimated(coord) -> None:
     coord._inventory.apply_list(_list(_cover()), authoritative=True)  # noqa: SLF001
-    with patch.object(coord, "_schedule_reconciliation_queries"):
+    with patch.object(coord._feedback, "expect"):
         _report(coord, 30, direction="to")
     assert coord.devices[COVER].channels[0].position == 30
     assert coord.position_origin(COVER, 0) == "estimated"
@@ -283,12 +283,12 @@ def test_foreign_command_and_entity_estimate_are_estimated(coord) -> None:
 def test_elapsed_movement_is_assumed_and_forget_clears(coord) -> None:
     coord._inventory.apply_list(_list(_cover()), authoritative=True)  # noqa: SLF001
     movement = CoverMovement(100, 20, 0.0, 1.0)
-    coord._cover_movements[(COVER, 0)] = movement  # noqa: SLF001
-    coord._finish_cover_movement(COVER, 0, movement)  # noqa: SLF001
+    coord._feedback._cover_movements[(COVER, 0)] = movement  # noqa: SLF001
+    coord._feedback._finish_movement(COVER, 0, movement)  # noqa: SLF001
     assert coord.devices[COVER].channels[0].position == 20
     assert coord.position_origin(COVER, 0) == "assumed"
     coord.async_forget_device(COVER)
-    assert coord._position_origins == {}  # noqa: SLF001
+    assert coord._feedback._position_origins == {}  # noqa: SLF001
 
 
 def test_device_document_is_reported(coord) -> None:

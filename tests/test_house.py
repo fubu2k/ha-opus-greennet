@@ -336,7 +336,7 @@ async def test_the_page_hears_whether_a_device_answered(
         await call(type=f"{COMMAND}/answers")
         await hass.services.async_call("switch", "turn_off", target, blocking=True)
         coordinator = entry.runtime_data.coordinator
-        coordinator._clear_switch_estimate((DEVICE, 0), notify=True)
+        coordinator._feedback._clear_switch_estimate((DEVICE, 0), notify=True)
         told = await call(type="ping")
         assert told["event"] == {"entities": want, "answered": False}
 

@@ -12,7 +12,7 @@ from custom_components.opus_greennet.api import OpusTimeoutError
 from custom_components.opus_greennet.coordinator import CoverMovement
 from custom_components.opus_greennet.cover import OpusGreenNetCover
 from tests.fake_gateway import device_object, telegram
-from tests.ha_helpers import setup_bridge, wait_for_entity, wait_until
+from tests.ha_helpers import replace_clock, setup_bridge, wait_for_entity, wait_until
 from tests.test_coordinator_commands import (
     connected_coordinator as connected_coordinator,
 )
@@ -36,9 +36,7 @@ def command_echo(coord, functions):
 @pytest.fixture
 def motion(feedback_coordinator, monkeypatch):
     clock = [100.0]
-    monkeypatch.setattr(
-        "custom_components.opus_greennet.coordinator.monotonic", lambda: clock[0]
-    )
+    replace_clock(monkeypatch, lambda: clock[0])
     channel = feedback_coordinator.devices["DEV1"].get_or_create_channel()
     channel.vertical_movement_time = 25
     channel.position = 100
@@ -63,7 +61,7 @@ async def test_full_travel_keeps_reported_position_until_fallback(motion, timers
     assert entity.is_opening is False
     assert entity.state == "open"
     assert channel.position == 0
-    assert coord._pending_reconciliation_fields["DEV1", 0] == {"position"}
+    assert coord._feedback._pending_reconciliation_fields["DEV1", 0] == {"position"}
     assert not timers[1][2].called
     assert not timers[2][2].called
 
@@ -72,12 +70,12 @@ async def test_repeated_target_keeps_reported_position_and_original_deadline(mot
     coord, channel, clock = motion
     entity = entity_for(coord)
     await entity.async_open_cover()
-    original = coord._cover_movements["DEV1", 0]
+    original = coord._feedback._cover_movements["DEV1", 0]
     clock[0] += 5
     await entity.async_open_cover()
     assert channel.position == 100
     assert entity.state == "opening"
-    assert coord._cover_movements["DEV1", 0] is original
+    assert coord._feedback._cover_movements["DEV1", 0] is original
     assert original.ends_at == 132
 
 
@@ -112,7 +110,7 @@ async def test_end_stop_runs_wait_longer_than_partial_runs(
     channel.position = 60
     await coord.async_set_cover_position("DEV1", target)
     travel = abs(60 - target) / 100 * 25
-    movement = coord._cover_movements["DEV1", 0]
+    movement = coord._feedback._cover_movements["DEV1", 0]
     assert movement.ends_at == pytest.approx(100 + travel + grace)
     assert timers[0][0] == pytest.approx(travel + grace)
 
@@ -126,20 +124,20 @@ async def test_retarget_uses_elapsed_estimate_and_cancels_old_timer(motion, time
     assert channel.movement == "closing"
     assert all(cancel.called for _, _, cancel in old)
     assert [delay for delay, _, _ in timers[4:]] == [19.5, 29.5, 39.5, 49.5]
-    replacement = coord._cover_movements["DEV1", 0]
+    replacement = coord._feedback._cover_movements["DEV1", 0]
     old[0][1](None)
-    assert coord._cover_movements["DEV1", 0] is replacement
+    assert coord._feedback._cover_movements["DEV1", 0] is replacement
     assert channel.movement == "closing"
 
 
 async def test_late_outbound_echo_does_not_finish_or_extend_movement(motion, timers):
     coord, channel, clock = motion
     await coord.async_set_cover_position("DEV1", 0)
-    movement = coord._cover_movements["DEV1", 0]
+    movement = coord._feedback._cover_movements["DEV1", 0]
     clock[0] += 3
     command_echo(coord, [{"key": "position", "value": 0}])
     assert channel.position == 100
-    assert coord._cover_movements["DEV1", 0] is movement
+    assert coord._feedback._cover_movements["DEV1", 0] is movement
     assert movement.ends_at == 132
     assert [delay for delay, _, _ in timers[-3:]] == [39, 49, 59]
 
@@ -151,8 +149,8 @@ async def test_numeric_feedback_ends_estimate_and_reconciliation(motion, timers)
     receive_feedback(coord, [{"key": "position", "value": 40}])
     assert channel.position == 40
     assert channel.movement is None
-    assert not coord._cover_movements
-    assert not coord._pending_reconciliation_queries
+    assert not coord._feedback._cover_movements
+    assert not coord._feedback._pending_reconciliation_queries
     assert all(cancel.called for _, _, cancel in pending)
 
 
@@ -234,12 +232,12 @@ async def test_the_estimate_ends_even_if_no_command_was_acknowledged(
     assert all(isinstance(result, HomeAssistantError) for result in results)
     assert channel.position == 80
 
-    [cancel] = coord._cover_estimate_timeouts.values()
+    [cancel] = coord._feedback._cover_estimate_timeouts.values()
     [timer] = [timer for timer in timers if timer[2] is cancel]
     assert timer[0] == 120
     await fire_timer(coord, timer)
     assert channel.position == 100
-    assert not coord._cover_estimate_timeouts
+    assert not coord._feedback._cover_estimate_timeouts
 
 
 @pytest.mark.parametrize(
@@ -275,9 +273,9 @@ async def test_no_run_time_between_a_stop_and_the_next_report(
 
     await coord.async_set_cover_position("DEV1", 100)
     await coord.async_stop_cover("DEV1")
-    assert coord._unreported_stops == {("DEV1", 0)}
+    assert coord._cover_runs._stopped == {("DEV1", 0)}
     coord.async_forget_device("DEV1")
-    assert coord._unreported_stops == set()
+    assert coord._cover_runs._stopped == set()
 
 
 async def test_a_stop_command_of_another_controller_shows_the_estimate(motion):
@@ -356,9 +354,9 @@ async def test_rejected_command_does_not_clear_another_channels_motion(
         await coord.async_set_cover_position("DEV1", 0, 0)
     assert channel.movement is None
     assert other.movement == "opening"
-    assert ("DEV1", 0) not in coord._cover_movements
-    assert ("DEV1", 1) in coord._cover_movements
-    assert ("DEV1", 1) in coord._pending_reconciliation_queries
+    assert ("DEV1", 0) not in coord._feedback._cover_movements
+    assert ("DEV1", 1) in coord._feedback._cover_movements
+    assert ("DEV1", 1) in coord._feedback._pending_reconciliation_queries
     assert timers[-1][2].called
 
 
@@ -372,8 +370,8 @@ async def test_cleanup_cancels_motion_and_queries(motion, timers, operation):
         coord.async_forget_device("DEV1")
     else:
         await coord.async_unload()
-    assert not coord._cover_movements
-    assert not coord._pending_reconciliation_queries
+    assert not coord._feedback._cover_movements
+    assert not coord._feedback._pending_reconciliation_queries
     assert channel.movement is None
     assert all(cancel.called for _, _, cancel in timers)
 
@@ -469,7 +467,7 @@ async def test_queued_target_starts_only_when_sent(motion, radio, timers):
     await first
     await radio.wait_sent(2)
     assert channel.movement == "closing"
-    assert coord._cover_movements["DEV1", 0].started_at == 110
+    assert coord._feedback._cover_movements["DEV1", 0].started_at == 110
     radio.respond()
     await second
 
@@ -487,11 +485,11 @@ async def test_failed_request_clears_estimate(motion, radio, timers, failure):
     with pytest.raises((asyncio.CancelledError, HomeAssistantError)):
         await task
     assert channel.movement is None
-    assert not coord._cover_movements
-    assert not coord._pending_reconciliation_queries
+    assert not coord._feedback._cover_movements
+    assert not coord._feedback._pending_reconciliation_queries
     assert timers[0][2].called
     assert not coord._radio._queue.locked()
-    assert not coord._command_waiters
+    assert not coord._sent_commands._waiting
 
 
 async def test_feedback_and_native_commands_are_channel_scoped(motion, timers):
@@ -515,8 +513,8 @@ async def test_feedback_and_native_commands_are_channel_scoped(motion, timers):
     )
     assert other.movement is None
     assert channel.movement == "opening"
-    assert ("DEV1", 0) in coord._pending_reconciliation_queries
-    assert ("DEV1", 1) not in coord._pending_reconciliation_queries
+    assert ("DEV1", 0) in coord._feedback._pending_reconciliation_queries
+    assert ("DEV1", 1) not in coord._feedback._pending_reconciliation_queries
 
 
 async def test_delayed_queries_are_sent_after_fallback(motion, radio, timers):
@@ -576,13 +574,13 @@ async def test_short_travel_waits_for_ack_before_assuming_target(
         with pytest.raises(HomeAssistantError):
             await task
         assert channel.position == 1
-        assert not coord._pending_reconciliation_queries
+        assert not coord._feedback._pending_reconciliation_queries
     else:
         await task
         assert channel.position == 0
         assert [delay for delay, _, _ in timers[-3:]] == [10, 20, 30]
     assert channel.movement is None
-    assert not coord._cover_movements
+    assert not coord._feedback._cover_movements
 
 
 # ── A newer estimate must survive the end of an older request ──────────────
@@ -591,7 +589,7 @@ async def test_short_travel_waits_for_ack_before_assuming_target(
 def _replace_estimate(coord, target):
     """Replace the running estimate as a newer command would."""
     device = coord.devices["DEV1"]
-    movement = coord._start_cover_movement(device, 0, target)  # noqa: SLF001
+    movement = coord._feedback._start_movement(device, 0, target)  # noqa: SLF001
     assert movement is not None
     return movement
 
@@ -613,7 +611,7 @@ async def test_older_request_leaves_the_newer_estimate_alone(
     else:
         await task
 
-    assert coord._cover_movements["DEV1", 0] is newer
+    assert coord._feedback._cover_movements["DEV1", 0] is newer
 
 
 @pytest.mark.parametrize("status", [201, 400, 500])
@@ -623,7 +621,7 @@ async def test_failed_or_deferred_repeated_command_keeps_active_movement(
     """Repeating an already-accepted target must not wipe out the running move."""
     coord, channel, clock = motion
     await coord.async_set_cover_position("DEV1", 0)
-    running = coord._cover_movements["DEV1", 0]  # noqa: SLF001
+    running = coord._feedback._cover_movements["DEV1", 0]  # noqa: SLF001
     assert running.accepted is True
     assert channel.movement == "opening"
 
@@ -640,10 +638,10 @@ async def test_failed_or_deferred_repeated_command_keeps_active_movement(
         with pytest.raises(HomeAssistantError):
             await repeat
 
-    assert coord._cover_movements["DEV1", 0] is running  # noqa: SLF001
+    assert coord._feedback._cover_movements["DEV1", 0] is running  # noqa: SLF001
     assert running.accepted is True
     assert channel.movement == "opening"
-    assert ("DEV1", 0) in coord._pending_reconciliation_queries
+    assert ("DEV1", 0) in coord._feedback._pending_reconciliation_queries
     # The first move still needs a status read after its original deadline.
     radio.auto_respond = True
     clock[0] = running.ends_at
@@ -658,7 +656,7 @@ async def test_timed_out_repeated_command_keeps_active_movement(motion, radio, t
     """A timeout on a duplicate request keeps the accepted movement and checks."""
     coord, channel, clock = motion
     await coord.async_set_cover_position("DEV1", 0)
-    running = coord._cover_movements["DEV1", 0]  # noqa: SLF001
+    running = coord._feedback._cover_movements["DEV1", 0]  # noqa: SLF001
 
     clock[0] += 5
     radio.auto_respond = False
@@ -668,17 +666,17 @@ async def test_timed_out_repeated_command_keeps_active_movement(motion, radio, t
     with pytest.raises(HomeAssistantError):
         await repeat
 
-    assert coord._cover_movements["DEV1", 0] is running  # noqa: SLF001
+    assert coord._feedback._cover_movements["DEV1", 0] is running  # noqa: SLF001
     assert running.accepted is True
     assert channel.movement == "opening"
-    assert ("DEV1", 0) in coord._pending_reconciliation_queries
+    assert ("DEV1", 0) in coord._feedback._pending_reconciliation_queries
 
 
 async def test_cancelled_repeated_command_keeps_active_movement(motion, radio, timers):
     """Cancelling a duplicate request keeps the accepted movement and checks."""
     coord, channel, clock = motion
     await coord.async_set_cover_position("DEV1", 0)
-    running = coord._cover_movements["DEV1", 0]  # noqa: SLF001
+    running = coord._feedback._cover_movements["DEV1", 0]  # noqa: SLF001
 
     clock[0] += 5
     radio.auto_respond = False
@@ -688,10 +686,10 @@ async def test_cancelled_repeated_command_keeps_active_movement(motion, radio, t
     with pytest.raises(asyncio.CancelledError):
         await repeat
 
-    assert coord._cover_movements["DEV1", 0] is running  # noqa: SLF001
+    assert coord._feedback._cover_movements["DEV1", 0] is running  # noqa: SLF001
     assert running.accepted is True
     assert channel.movement == "opening"
-    assert ("DEV1", 0) in coord._pending_reconciliation_queries
+    assert ("DEV1", 0) in coord._feedback._pending_reconciliation_queries
 
 
 async def test_reference_run_to_same_target_replaces_direct_movement(
@@ -700,7 +698,7 @@ async def test_reference_run_to_same_target_replaces_direct_movement(
     """A reference run (via end stop) must not reuse a shorter direct movement."""
     coord, channel, clock = motion
     await coord.async_set_cover_position("DEV1", 0)
-    direct = coord._cover_movements["DEV1", 0]  # noqa: SLF001
+    direct = coord._feedback._cover_movements["DEV1", 0]  # noqa: SLF001
     assert direct.via is None
 
     clock[0] += 5
@@ -711,7 +709,7 @@ async def test_reference_run_to_same_target_replaces_direct_movement(
             {"key": "repositioning", "value": "firstDown"},
         ],
     )
-    reference = coord._cover_movements["DEV1", 0]  # noqa: SLF001
+    reference = coord._feedback._cover_movements["DEV1", 0]  # noqa: SLF001
     assert reference is not direct
     assert reference.via == 100
     assert reference.target == 0
@@ -721,11 +719,13 @@ async def test_reference_run_to_same_target_replaces_direct_movement(
 async def test_clearing_the_estimate_of_an_unknown_device_is_harmless(motion):
     coord, _, _ = motion
     cancel = MagicMock()
-    coord._cover_movements["GONE", 0] = CoverMovement(None, 0, 100.0, 10.0, cancel)
+    coord._feedback._cover_movements["GONE", 0] = CoverMovement(
+        None, 0, 100.0, 10.0, cancel
+    )
 
-    coord._clear_cover_movement("GONE", 0)
+    coord._feedback.end_movement("GONE", 0)
 
-    assert ("GONE", 0) not in coord._cover_movements
+    assert ("GONE", 0) not in coord._feedback._cover_movements
     cancel.assert_called_once_with()
 
 
@@ -739,7 +739,7 @@ async def test_retarget_without_a_known_start_position(motion):
     second = _replace_estimate(coord, 100)
 
     assert second.target == 100
-    assert coord._cover_movements["DEV1", 0] is second
+    assert coord._feedback._cover_movements["DEV1", 0] is second
 
 
 async def test_a_finished_estimate_of_a_removed_device_is_dropped(motion):
@@ -747,9 +747,9 @@ async def test_a_finished_estimate_of_a_removed_device_is_dropped(motion):
     movement = _replace_estimate(coord, 0)
     del coord.devices["DEV1"]
 
-    coord._finish_cover_movement("DEV1", 0, movement)
+    coord._feedback._finish_movement("DEV1", 0, movement)
 
-    assert ("DEV1", 0) not in coord._cover_movements
+    assert ("DEV1", 0) not in coord._feedback._cover_movements
 
 
 @pytest.mark.parametrize("initial", [100, None])
@@ -773,7 +773,7 @@ async def test_missed_command_restores_the_reported_position(
 
     assert channel.position == initial
     assert "OPUS device DEV1 channel 0 did not confirm its position" in caplog.text
-    assert ("DEV1", 0) not in coord._pending_reconciliation_fields
+    assert ("DEV1", 0) not in coord._feedback._pending_reconciliation_fields
     assert coord.position_origin("DEV1", 0) == (None if initial is None else "restored")
     # The command itself is never sent again.
     assert_status_queries(radio, 2)
@@ -892,7 +892,7 @@ async def test_expired_position_keeps_a_pending_tilt_check(motion, timers):
     expiry = next(t for t in timers if t[0] == 120)
     await fire_timer(coord, expiry)
     assert channel.position == 100
-    assert coord._pending_reconciliation_fields["DEV1", 0] == {"angle"}
+    assert coord._feedback._pending_reconciliation_fields["DEV1", 0] == {"angle"}
 
 
 @pytest.mark.parametrize("operation", ["disconnect", "remove", "deleted", "unload"])
@@ -907,11 +907,11 @@ async def test_cleanup_ends_the_position_estimate(motion, timers, operation):
         coord.async_forget_device("DEV1")
     elif operation == "deleted":
         coord._inventory.mark_deleted({"deviceId": "DEV1"})
-        assert not coord._cover_runs
+        assert not coord._cover_runs._running
     else:
         await coord.async_unload()
     assert all(cancel.called for _, _, cancel in timers)
-    assert not coord._cover_estimate_timeouts
+    assert not coord._feedback._cover_estimate_timeouts
 
 
 def test_position_estimate_of_a_replaced_channel_is_dropped(make_device):
@@ -947,14 +947,14 @@ async def test_expiry_keeps_a_status_check_that_waits_for_the_radio(
     radio.auto_respond = True
     radio.respond()
     await blocker
-    await asyncio.gather(*coord._tasks)
+    await asyncio.gather(*coord._feedback._tasks)
     if early_report == "position":
         assert len(radio.sent) == 2
         assert channel.position == 45
-        assert ("DEV1", 0) not in coord._pending_reconciliation_fields
+        assert ("DEV1", 0) not in coord._feedback._pending_reconciliation_fields
         return
     assert radio.functions()[-1] == [{"key": "query", "value": "status"}]
     assert len(radio.sent) == 3
     receive_feedback(coord, [{"key": "position", "value": 0}])
     assert channel.position == 0
-    assert ("DEV1", 0) not in coord._pending_reconciliation_fields
+    assert ("DEV1", 0) not in coord._feedback._pending_reconciliation_fields

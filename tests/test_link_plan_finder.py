@@ -277,7 +277,7 @@ async def test_a_telegram_while_the_entry_is_not_loaded_is_left_out(
         coordinator = entry.runtime_data.coordinator
         with monkeypatch.context() as patch:
             patch.setitem(entry.__dict__, "state", ConfigEntryState.SETUP_IN_PROGRESS)
-            coordinator._handle_telegram(_press(SWITCH)["telegram"])
+            coordinator._telegrams.handle(_press(SWITCH)["telegram"])
         assert search.presses == []
 
 
@@ -327,7 +327,7 @@ async def _socket(
 def _listeners(entry: ConfigEntry[Any]) -> int:
     """Return how many searches listen to telegrams."""
     # One more remembers the last press of each button all the time.
-    return len(entry.runtime_data.coordinator._telegram_listeners) - 1
+    return len(entry.runtime_data.coordinator._telegrams._listeners) - 1
 
 
 async def test_the_command_reports_until_it_is_stopped_or_the_page_is_closed(

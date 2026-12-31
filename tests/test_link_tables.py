@@ -135,7 +135,10 @@ def coord() -> Iterator[OpusGreenNetCoordinator]:
     coordinator._connection._available = True
     coordinator.client.async_get = AsyncMock(return_value=_document())
     coordinator.client.async_put = AsyncMock()
-    with patch(f"{MODULE}.async_call_later", side_effect=lambda *a: MagicMock()):
+    with patch(
+        "custom_components.opus_greennet.gateway.feedback.async_call_later",
+        side_effect=lambda *a: MagicMock(),
+    ):
         yield coordinator
 
 

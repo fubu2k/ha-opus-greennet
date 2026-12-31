@@ -675,23 +675,23 @@ async def test_what_waits_for_the_profiles(
     gateway.devices = [device_object(DEVICE, "D2-01-14")]
     entry = await setup_bridge(hass, gateway)
     coordinator = entry.runtime_data.coordinator
-    coordinator._uncounted = []
+    coordinator._usage_feed._waiting = []
     # Without a profile nobody knows its type.
     await gateway.push(switch("on"))
-    await wait_until(lambda: len(coordinator._uncounted) == 1)
+    await wait_until(lambda: len(coordinator._usage_feed._waiting) == 1)
     assert coordinator.usage.of(DEVICE) == {}
     # What follows waits as well, so an old state never comes last.
     device = coordinator.devices[DEVICE]
     device.profile = DeviceProfile(to_keys=frozenset({"switch"}))
     await gateway.push(switch("off"))
-    await wait_until(lambda: len(coordinator._uncounted) == 2)
+    await wait_until(lambda: len(coordinator._usage_feed._waiting) == 2)
     # A lost connection and a deletion drop it.
-    waiting = list(coordinator._uncounted)
+    waiting = list(coordinator._usage_feed._waiting)
     coordinator._stream_lost()
-    assert coordinator._uncounted == []
-    coordinator._uncounted = [*waiting, ("other", [], True, False)]
+    assert coordinator._usage_feed._waiting == []
+    coordinator._usage_feed._waiting = [*waiting, ("other", [], True, False)]
     coordinator._inventory.mark_deleted({"deviceId": DEVICE})
-    assert [item[0] for item in coordinator._uncounted] == ["other"]
+    assert [item[0] for item in coordinator._usage_feed._waiting] == ["other"]
 
 
 async def test_the_page_learns_what_a_device_is_and_whether_it_heats(

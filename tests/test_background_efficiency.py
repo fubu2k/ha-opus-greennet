@@ -50,8 +50,8 @@ def status_queries(radio) -> int:
 async def drain(coordinator):
     for _ in range(5):
         await asyncio.sleep(0)
-    if coordinator._tasks:
-        await asyncio.gather(*coordinator._tasks, return_exceptions=True)
+    if coordinator._feedback._tasks:
+        await asyncio.gather(*coordinator._feedback._tasks, return_exceptions=True)
 
 
 # ── A. Reconciliation ─────────────────────────────────────────────────────
@@ -89,7 +89,7 @@ async def test_feedback_drops_check_still_waiting_for_the_send_slot(
         send_lock.release()
     await drain(coord)
     assert status_queries(radio) == 0
-    assert not coord._reconciling
+    assert not coord._feedback._reconciling
     assert not coord._radio._queue.queue_depth
 
 
@@ -140,7 +140,7 @@ async def test_superseded_check_is_revived_by_the_next_timer(radio, coord, timer
         first[0][1](None)
         await asyncio.sleep(0)
         # A new command's checks replace the old ones while the old is queued.
-        coord._schedule_reconciliation_queries("DEV1", 0, fields={"switch"})
+        coord._feedback.expect("DEV1", 0, fields={"switch"})
         new = [timer for timer in query_timers(timers) if timer not in first]
         new[0][1](None)  # coalesced into the queued request
     finally:
@@ -177,9 +177,14 @@ async def test_unload_with_queued_check_leaves_no_waiters(radio, coord, timers):
     await drain(coord)
     assert status_queries(radio) == 0
     assert not coord._radio._queue.queue_depth
-    assert not coord._reconciling
-    assert not coord._reconcile_needed
-    assert not {*coord._tasks, *coord._inventory._tasks, *coord._connection._tasks}
+    assert not coord._feedback._reconciling
+    assert not coord._feedback._reconcile_needed
+    assert not {
+        *coord._tasks,
+        *coord._inventory._tasks,
+        *coord._feedback._tasks,
+        *coord._connection._tasks,
+    }
 
 
 # ── B. Queue ──────────────────────────────────────────────────────────────
@@ -191,7 +196,7 @@ async def test_per_device_request_bookkeeping_does_not_accumulate(
     coord = connected_coordinator
     for index in range(25):
         await coord.async_turn_on(f"DEV{index}")
-    assert coord._command_waiters == {}
+    assert not coord._sent_commands._waiting
     assert not coord._radio._queue.locked()
     assert coord._radio._queue.queue_depth == 0
 

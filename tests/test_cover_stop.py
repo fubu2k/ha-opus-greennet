@@ -35,7 +35,7 @@ def reconciliation_timers(monkeypatch):
         return MagicMock()
 
     monkeypatch.setattr(
-        "custom_components.opus_greennet.coordinator.async_call_later", call_later
+        "custom_components.opus_greennet.gateway.feedback.async_call_later", call_later
     )
     return timers
 
@@ -76,7 +76,7 @@ async def test_stop_wire_command_waits_for_ack_then_queries_same_channel(
         radio.auto_respond = True
         for _, callback in tuple(reconciliation_timers):
             callback(None)
-            await asyncio.gather(*stop_coordinator._tasks)
+            await asyncio.gather(*stop_coordinator._feedback._tasks)
         assert len(radio.sent) == 3
         for method, path, body in radio.sent[1:]:
             assert (method, path) == ("PUT", STATE_PATH)

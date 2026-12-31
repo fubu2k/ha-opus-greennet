@@ -41,7 +41,9 @@ def dispatch() -> Iterator[MagicMock]:
 
 @pytest.fixture
 def call_later() -> Iterator[MagicMock]:
-    with patch(f"{MODULE}.async_call_later") as mock:
+    with patch(
+        "custom_components.opus_greennet.gateway.feedback.async_call_later"
+    ) as mock:
         yield mock
 
 
@@ -385,7 +387,7 @@ def test_device_list_is_not_command_feedback(coord, dispatch, call_later) -> Non
     device = _apply(coord, {"eeps": [{"eep": "D2-01-01"}]})
     device.last_command_error = "status 400: rejected"
     cancel = MagicMock()
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
     device = _apply(
         coord,
         {"eeps": [{"eep": "D2-01-01"}], "states": [{"key": "switch", "value": "on"}]},
@@ -400,8 +402,11 @@ def test_single_device_document_is_live_feedback(coord, dispatch, call_later) ->
     """A streamed ``device`` document confirms the fields it reports."""
     _apply(coord, {"eeps": [{"eep": "D2-01-11"}]})
     zero, one = MagicMock(), MagicMock()
-    coord._pending_reconciliation_queries = {("DEV1", 0): [zero], ("DEV1", 1): [one]}
-    coord._pending_reconciliation_fields = {("DEV1", 0): {"switch"}}
+    coord._feedback._pending_reconciliation_queries = {
+        ("DEV1", 0): [zero],
+        ("DEV1", 1): [one],
+    }
+    coord._feedback._pending_reconciliation_fields = {("DEV1", 0): {"switch"}}
     coord._handle_document(
         {
             "header": {"content": "device"},
@@ -419,7 +424,9 @@ def test_single_device_document_is_live_feedback(coord, dispatch, call_later) ->
 
 @pytest.mark.parametrize("device_id", [None, 7, ["DEV1"]])
 def test_device_document_without_id_is_ignored(coord, dispatch, device_id) -> None:
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [cancel := MagicMock()]
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [
+        cancel := MagicMock()
+    ]
     coord._handle_document(
         {
             "header": {"content": "device"},
@@ -511,7 +518,7 @@ def cover(coord) -> tuple[EnOceanDevice, MagicMock]:
     device.last_command_error = "previous movement failed"
     coord.devices["DEV1"] = device
     cancel = MagicMock()
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
     return device, cancel
 
 
@@ -597,7 +604,7 @@ def test_late_configuration_toggles_tilt_without_movement_effects(
     assert entity.current_cover_tilt_position == 45
     assert entity.current_cover_position == 80
     assert coord.devices["DEV1"].last_command_error == "previous movement failed"
-    assert coord._pending_reconciliation_queries[("DEV1", 0)] == [cancel]
+    assert coord._feedback._pending_reconciliation_queries[("DEV1", 0)] == [cancel]
     assert dispatch.call_count == 2
     assert entity.async_write_ha_state.call_count == 2
     cancel.assert_not_called()
@@ -651,7 +658,7 @@ def test_refresh_updates_existing_cover_preserving_live_position(
     assert not entity.supported_features & CoverEntityFeature.SET_TILT_POSITION
     assert entity.current_cover_tilt_position is None
     assert updated.last_command_error == "previous movement failed"
-    assert coord._pending_reconciliation_queries[("DEV1", 0)] == [cancel]
+    assert coord._feedback._pending_reconciliation_queries[("DEV1", 0)] == [cancel]
     cancel.assert_not_called()
     dispatch.assert_called_once_with(coord.hass, STATE_SIGNAL, updated)
 
@@ -831,7 +838,7 @@ def test_refresh_configuration_changes_tilt_of_one_channel(
     else:
         parameters.insert(0, {"key": "channel", "value": 1})
     cancel = MagicMock()
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
     with patch(f"{MODULE}.async_dispatcher_send") as dispatch:
         updated = _apply(
             coord,

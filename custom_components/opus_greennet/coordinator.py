@@ -27,21 +27,18 @@ from __future__ import annotations
 import asyncio
 import itertools
 import logging
-import math
 import re
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from time import monotonic, time
+from time import monotonic
 from typing import Final
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
-    async_call_later,
     async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
@@ -64,9 +61,6 @@ from .api import (
     response_status,
 )
 from .const import (
-    COVER_END_STOP_GRACE_SECONDS,
-    COVER_MOVEMENT_GRACE_SECONDS,
-    COVER_RECONCILIATION_DELAYS,
     DOMAIN,
     GATEWAY_ERROR_KEYS,
     GATEWAY_SETPOINT_LIMITS,
@@ -74,30 +68,23 @@ from .const import (
     KEY_CHANNEL,
     KEY_DIMMER,
     KEY_LOCKING_MODE,
-    KEY_POSITION,
     KEY_QUERY,
     KEY_RAMPING_MODE,
     KEY_REPOSITIONING,
-    KEY_ROTATION_TIME,
     KEY_STOP,
     KEY_SWITCH,
     KEY_UNLOCK,
-    KEY_VERTICAL_MOVEMENT_TIME,
-    LINKABLE_ENTITY_TYPES,
     RAMPING_MODE_FADE,
     RAMPING_MODE_SWITCH,
-    REPOSITIONING_FIRST_DOWN,
-    REPOSITIONING_FIRST_UP,
     SOFT_SMART_ACK_STATUS,
     TARGET_STATE_STATUS,
     UNLOCK_ALLOWED,
     UNLOCK_NOT_ALLOWED,
-    VALUE_UNKNOWN,
     log_eurid,
     log_text,
 )
 from .discovery import async_gateway_address
-from .enocean_device import DeviceProfile, EnOceanDevice, RemanSession
+from .enocean_device import DeviceProfile, EnOceanDevice
 from .gateway.catalog import PRODUCT_NAMES_TIMEOUT as PRODUCT_NAMES_TIMEOUT
 from .gateway.catalog import DeviceCatalog
 from .gateway.connection import FIRST_DEVICE_LIST_TIMEOUT as FIRST_DEVICE_LIST_TIMEOUT
@@ -117,11 +104,28 @@ from .gateway.connection import STREAM_LIMIT_FAILURES as STREAM_LIMIT_FAILURES
 from .gateway.connection import STREAM_MIN_HEALTHY_SECONDS as STREAM_MIN_HEALTHY_SECONDS
 from .gateway.connection import GatewayConnection
 from .gateway.connection import stream_retry_delay as stream_retry_delay
+from .gateway.cover_runs import COVER_RUN_TARGET_TOLERANCE as COVER_RUN_TARGET_TOLERANCE
+from .gateway.cover_runs import COVER_RUN_TIMEOUT_SECONDS as COVER_RUN_TIMEOUT_SECONDS
+from .gateway.cover_runs import REFERENCE_RUN_ENDS as REFERENCE_RUN_ENDS
+from .gateway.cover_runs import CoverRun as CoverRun
+from .gateway.cover_runs import CoverRunTimer
 from .gateway.device_notices import ISSUE_DEVICE_DELETED as ISSUE_DEVICE_DELETED
 from .gateway.device_notices import ISSUE_DEVICE_MISSING as ISSUE_DEVICE_MISSING
 from .gateway.device_notices import DeviceNotices
 from .gateway.errors import REQUEST_REJECTED_KEYS as REQUEST_REJECTED_KEYS
+from .gateway.errors import SUPERSEDED
 from .gateway.errors import request_error as request_error
+from .gateway.feedback import COVER_ESTIMATE_TIMEOUT as COVER_ESTIMATE_TIMEOUT
+from .gateway.feedback import (
+    COVER_ESTIMATE_TIMEOUT_UNKNOWN_TRAVEL as COVER_ESTIMATE_TIMEOUT_UNKNOWN_TRAVEL,
+)
+from .gateway.feedback import DIM_ESTIMATE_TIMEOUT as DIM_ESTIMATE_TIMEOUT
+from .gateway.feedback import (
+    OUTBOUND_STATE_RECONCILIATION_DELAYS as OUTBOUND_STATE_RECONCILIATION_DELAYS,
+)
+from .gateway.feedback import SWITCH_ESTIMATE_TIMEOUT as SWITCH_ESTIMATE_TIMEOUT
+from .gateway.feedback import CommandFeedback
+from .gateway.feedback import CoverMovement as CoverMovement
 from .gateway.inventory import UNKNOWN_DEVICE_LIMIT as UNKNOWN_DEVICE_LIMIT
 from .gateway.inventory import (
     UNKNOWN_DEVICE_RETRY_SECONDS as UNKNOWN_DEVICE_RETRY_SECONDS,
@@ -144,12 +148,16 @@ from .gateway.radio_journal import JOURNAL_VALUE_COUNT as JOURNAL_VALUE_COUNT
 from .gateway.radio_journal import JOURNAL_VALUE_LENGTH as JOURNAL_VALUE_LENGTH
 from .gateway.radio_journal import RADIO_JOURNAL_SIZE as RADIO_JOURNAL_SIZE
 from .gateway.radio_journal import RadioJournal, journal_values
+from .gateway.sent_commands import OWN_COMMAND_ECHO_SECONDS as OWN_COMMAND_ECHO_SECONDS
+from .gateway.sent_commands import SentCommands
 from .gateway.setting_guards import SettingGuard as SettingGuard
 from .gateway.setting_guards import SettingGuards
 from .gateway.setting_guards import StoredSettingGuards as StoredSettingGuards
 from .gateway.settings import DeviceSettings
 from .gateway.settings import snap_to_step as snap_to_step
-from .last_change import ChangeSource, ChangeTracker, same_targets
+from .gateway.telegrams import TelegramReader
+from .gateway.usage_feed import UsageFeed
+from .last_change import ChangeSource, ChangeTracker
 from .reception_days import ReceptionDays, StoredDays
 from .usage import StoredUsage, UsageCounter
 from .wire import (
@@ -157,7 +165,6 @@ from .wire import (
     WireFunction,
     WireMapping,
     as_object,
-    object_items,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -194,37 +201,6 @@ COMMANDED_BY_HAND: ContextVar[bool] = ContextVar(
 # refreshes slowly changing metadata (battery level, signal, movement times)
 # and picks up newly paired devices.
 DEVICE_LIST_REFRESH_INTERVAL = timedelta(minutes=30)
-OUTBOUND_STATE_RECONCILIATION_DELAYS = (5.0, 20.0)
-# Give the second radio status check time to return before withdrawing an
-# unconfirmed on/off or dimmer estimate.
-SWITCH_ESTIMATE_TIMEOUT = 30.0
-DIM_ESTIMATE_TIMEOUT = 30.0
-# The same for a cover position, counted from the end of the travel estimate.
-COVER_ESTIMATE_TIMEOUT = 30.0
-# Without a configured travel time the end of the run is unknown: a full run
-# must be able to finish and report first.
-COVER_ESTIMATE_TIMEOUT_UNKNOWN_TRAVEL = 120.0
-# The gateway echoes every command it sends as a "to" telegram. The echo of
-# this integration's own command can arrive just after the HTTP
-# acknowledgement; within this time an echo with the same content is not
-# mistaken for a command from another controller.
-OWN_COMMAND_ECHO_SECONDS = 2.0
-# Internal reason for a background status check dropped before sending.
-SUPERSEDED = "superseded"
-
-
-def _is_timed_parameter(function: WireFunction) -> bool:
-    """Return whether a command sets a cover movement or rotation duration.
-
-    The device list reports these times in seconds; the D2-05-00 "Set
-    parameters" command of another controller uses milliseconds. Only a
-    positive number has a unit; zero and ``noRotation`` mean no rotation in
-    both and stay usable.
-    """
-    if function.get("key") not in (KEY_ROTATION_TIME, KEY_VERTICAL_MOVEMENT_TIME):
-        return False
-    number = EnOceanDevice._parse_number(function.get("value"))
-    return number is not None and number > 0
 
 
 def mask_gateway_identifiers(text: str, *identifiers: object) -> str:
@@ -247,98 +223,6 @@ def mask_gateway_identifiers(text: str, *identifiers: object) -> str:
 
 class GatewayMismatchError(OpusApiError):
     """The configured address answers with a different gateway identity."""
-
-
-@dataclass
-class CoverMovement:
-    """One channel's replaceable travel estimate and cancellation handle."""
-
-    start_position: float | None
-    target: int
-    started_at: float
-    travel: float
-    cancel: Callable[[], None] | None = None
-    accepted: bool = True
-    elapsed: bool = False
-    # End position a reference run drives to first.
-    via: int | None = None
-
-    def position_at(self, now: float) -> float | None:
-        """Return the estimated position, None without a known start."""
-        if self.start_position is None:
-            return None
-        via = self.target if self.via is None else self.via
-        first_leg = abs(via - self.start_position)
-        distance = first_leg + abs(self.target - via)
-        progress = min(1.0, max(0.0, (now - self.started_at) / self.travel))
-        covered = progress * distance
-        if covered < first_leg:
-            return self.start_position + (via - self.start_position) * (
-                covered / first_leg
-            )
-        if self.target == via:
-            return self.target
-        return via + (self.target - via) * (
-            (covered - first_leg) / abs(self.target - via)
-        )
-
-    @property
-    def grace(self) -> float:
-        """Return the extra seconds allowed after the estimated travel."""
-        if self.target in (0, 100):
-            return COVER_END_STOP_GRACE_SECONDS
-        return COVER_MOVEMENT_GRACE_SECONDS
-
-    @property
-    def ends_at(self) -> float:
-        """Return the monotonic time at which the movement is over."""
-        return self.started_at + self.travel + self.grace
-
-
-# A run without a matching end report is dropped after this many seconds.
-COVER_RUN_TIMEOUT_SECONDS = 300.0
-# Reported end positions within this distance of the target finish a run.
-COVER_RUN_TARGET_TOLERANCE = 2
-# End position a reference run drives to first (OPUS 0 = top). Every other
-# drive mode is an ordinary run.
-REFERENCE_RUN_ENDS = {REPOSITIONING_FIRST_UP: 0, REPOSITIONING_FIRST_DOWN: 100}
-
-
-@dataclass
-class CoverRun:
-    """Measured travel of one cover command, from sending to the end report.
-
-    ``seconds`` stays None until the device reports a position at the target.
-    A status query sent meanwhile makes the measurement unusable: its answer
-    tells the position, not when the blind arrived.
-    """
-
-    start_position: int | None
-    target: int
-    repositioning: str | None
-    started_at: float
-    seconds: float | None = None
-    finished_at: str | None = None
-    queried: bool = False
-
-    @property
-    def direction(self) -> str:
-        """Return up/down, or the reference run direction (OPUS 0 = top)."""
-        if self.repositioning == REPOSITIONING_FIRST_UP:
-            return "reference_up"
-        if self.repositioning == REPOSITIONING_FIRST_DOWN:
-            return "reference_down"
-        if self.start_position is not None and self.target < self.start_position:
-            return "up"
-        return "down" if self.start_position is not None else "unknown"
-
-    @property
-    def full_travel(self) -> bool:
-        """Return whether the run covered the whole height without detour."""
-        return self.repositioning in (None, "direct") and {
-            self.start_position,
-            self.target,
-        } == {0, 100}
 
 
 # Gateway codes for a device that answered wrongly, not at all or too weakly.
@@ -433,7 +317,7 @@ class OpusGreenNetCoordinator:
             on_document=self._handle_document,
             on_connected=self._stream_opened,
             on_lost=self._stream_lost,
-            on_unavailable=self._cancel_background_work,
+            on_unavailable=lambda: self._feedback.drop_estimates(),
             on_auth_failed=on_auth_failed,
             verified_info=self._verified_system_info,
             generation_check=generation_check,
@@ -483,6 +367,23 @@ class OpusGreenNetCoordinator:
             require_write_access=self._require_write_access,
             show=self._dispatch_state,
         )
+        self.reception_days = ReceptionDays()
+        self.usage = UsageCounter()
+        self._usage_feed = UsageFeed(self.usage, self.get_device)
+        self._sent_commands = SentCommands()
+        self._cover_runs = CoverRunTimer()
+        self._feedback = CommandFeedback(
+            hass,
+            eag_id,
+            self._radio_journal,
+            self._cover_runs,
+            get_device=self.get_device,
+            is_available=lambda: self.available,
+            show=self._dispatch_state,
+            query_status=self._async_check_status,
+            on_goals_changed=self._cover_goals_changed,
+            on_command_answer=self._command_answered,
+        )
         notices = DeviceNotices(hass, eag_id, config_entry_id)
         self._catalog = DeviceCatalog(
             hass,
@@ -511,6 +412,18 @@ class OpusGreenNetCoordinator:
             on_availability_changed=self._availability_changed,
             on_auth_refused=self._connection.auth_refused,
         )
+        self._telegrams = TelegramReader(
+            self._inventory,
+            self._feedback,
+            self._cover_runs,
+            self._sent_commands,
+            self._radio_journal,
+            changes=self.last_changes,
+            usage=self.usage,
+            usage_feed=self._usage_feed,
+            reception_days=self.reception_days,
+            show=self._dispatch_state,
+        )
         self._pairing = DevicePairing(
             client,
             self._radio,
@@ -527,46 +440,6 @@ class OpusGreenNetCoordinator:
         # Findings of the system check the user called fine, by device ID; None
         # until they are loaded.
         self.accepted_findings: dict[str, list[dict[str, object]]] | None = None
-        # Whoever wants every received telegram, in the order they came.
-        self._telegram_listeners: dict[Callable[[JsonObject], None], None] = {}
-        self._command_waiters: dict[str, int] = {}
-        # The last command sent to each device and until when it can have an echo.
-        self._last_sent: dict[str, tuple[Sequence[WireFunction], float]] = {}
-        self._sent_commands: dict[str, list[tuple[float, frozenset[object]]]] = {}
-        self._cover_movements: dict[tuple[str, int], CoverMovement] = {}
-        # Origin and value of each cover position at the moment the integration
-        # set it (diagnostics only). A position that differs from the recorded
-        # value was written by an entity estimate.
-        self._position_origins: dict[tuple[str, int], tuple[str, int]] = {}
-        # Blinds that have not reported their position since the last stop.
-        self._unreported_stops: set[tuple[str, int]] = set()
-        self._pending_reconciliation_queries: dict[
-            tuple[str, int], list[Callable[[], None]]
-        ] = {}
-        self._pending_reconciliation_fields: dict[tuple[str, int], set[str]] = {}
-        # A failed status request can stop further checks while the estimate
-        # still needs to expire.
-        self._switch_estimate_timeouts: dict[tuple[str, int], Callable[[], None]] = {}
-        self._dim_estimate_timeouts: dict[tuple[str, int], Callable[[], None]] = {}
-        self._cover_estimate_timeouts: dict[tuple[str, int], Callable[[], None]] = {}
-        self._feedback_revisions: dict[tuple[str, int, str], int] = {}
-        self._reconciling: set[tuple[str, int]] = set()
-        # Channels whose delayed status check is still wanted. A queued
-        # background check is sent only while its channel is listed here;
-        # feedback or a newer command removes it before the request is sent.
-        self._reconcile_needed: set[tuple[str, int]] = set()
-        # Cover runs being timed and the last completed one per channel.
-        self._cover_runs: dict[tuple[str, int], CoverRun] = {}
-        # When a channel was last asked for its status, by whomever.
-        self._cover_queried_at: dict[tuple[str, int], float] = {}
-        self.reception_days = ReceptionDays()
-        self.usage = UsageCounter()
-        # What devices reported whose type only their profile tells, until the
-        # profiles are read during setup.
-        self._uncounted: (
-            list[tuple[str, Sequence[WireFunction], bool, bool]] | None
-        ) = []
-        self.last_cover_runs: dict[tuple[str, int], CoverRun] = {}
 
     # ──────────────────────────────────────────────────────────────────────
     # Lifecycle
@@ -638,7 +511,7 @@ class OpusGreenNetCoordinator:
         # Entities are created after setup returns, so their type and channel
         # count can follow the gateway profiles read here.
         await self._catalog.async_load_profiles()
-        self._count_waiting()
+        self._usage_feed.count_waiting()
         await self._catalog.async_load_product_names(PRODUCT_NAMES_TIMEOUT)
         # Name resolution can take seconds on a slow network: not part of setup.
         self._create_task(self._async_refresh_gateway_address(), "address lookup")
@@ -678,7 +551,7 @@ class OpusGreenNetCoordinator:
         for cancel in self._timers:
             cancel()
         self._timers.clear()
-        self._cancel_background_work()
+        self._feedback.close()
         for task in self._tasks:
             task.cancel()
         if self._tasks:
@@ -686,6 +559,7 @@ class OpusGreenNetCoordinator:
             self._tasks.clear()
         await self._connection.async_close()
         await self._inventory.async_close()
+        await self._feedback.async_close()
         await self._setting_guards.async_close()
         await self.reception_days.async_close(dt_util.now().date())
         await self.usage.async_close()
@@ -732,21 +606,6 @@ class OpusGreenNetCoordinator:
         task.add_done_callback(self._tasks.discard)
         return task
 
-    @callback
-    def _cancel_background_work(self) -> None:
-        """Drop estimates and delayed checks that assume a working gateway."""
-        for device_id, channel_id in list(self._cover_movements):
-            self._clear_cover_movement(device_id, channel_id, notify=False)
-        for device_id, channel_id in list(self._pending_reconciliation_queries):
-            self._cancel_reconciliation_queries(device_id, channel_id)
-        for key in list(self._switch_estimate_timeouts):
-            self._clear_switch_estimate(key, notify=False)
-        for key in list(self._dim_estimate_timeouts):
-            self._clear_dim_estimate(key, notify=False)
-        for key in list(self._cover_estimate_timeouts):
-            self._clear_cover_estimate(key, notify=False)
-        self._reconcile_needed.clear()
-
     # ──────────────────────────────────────────────────────────────────────
     # Event stream
     # ──────────────────────────────────────────────────────────────────────
@@ -754,17 +613,13 @@ class OpusGreenNetCoordinator:
     @callback
     def _stream_opened(self, connected_at: float) -> None:
         """Note that telegrams arrive again; some may have been missed."""
-        for run in self._cover_runs.values():
-            run.queried = True
+        self._cover_runs.reports_missed()
         self.last_changes.connected(connected_at)
 
     @callback
     def _stream_lost(self) -> None:
         """Note that no telegrams arrive until the stream is open again."""
-        self.usage.interrupted()
-        if self._uncounted is not None:
-            # The next device list tells the state anew.
-            self._uncounted.clear()
+        self._usage_feed.interrupted()
 
     def stream_diagnostics(self) -> dict[str, object]:
         """Return cached stream facts for diagnostics.
@@ -791,20 +646,10 @@ class OpusGreenNetCoordinator:
                     # A deletion carries no current state (REST API 5.7).
                     self._inventory.mark_deleted(data)
                     return
-                # A single changed device is live feedback, unlike a list.
-                if isinstance(device_id := data.get("deviceId"), str):
-                    states = protocol.device_state_functions(data)
-                    self._record_confirmed_feedback(device_id, states)
-                    self.last_changes.reported(
-                        device_id, states, monotonic(), dt_util.utcnow(), telegram=False
-                    )
-                    self._count_usage(device_id, states, telegram=False)
-                self._inventory.apply_device(
-                    data, authoritative=True, position_origin="reported"
-                )
+                self._telegrams.handle_device(data)
         elif content == "telegram":
             if (telegram := as_object(document.get("telegram"))) is not None:
-                self._handle_telegram(telegram)
+                self._telegrams.handle(telegram)
         else:
             _LOGGER.debug("Ignoring OPUS stream document of type %r", content)
 
@@ -955,8 +800,8 @@ class OpusGreenNetCoordinator:
         self.last_changes.listed(
             device.device_id, functions, monotonic(), dt_util.utcnow()
         )
-        self._note_position_origin(device, functions, origin)
-        self._count_usage(device.device_id, functions, telegram=False, listed=True)
+        self._feedback.note_position(device, functions, origin)
+        self._usage_feed.count(device.device_id, functions, telegram=False, listed=True)
 
     @callback
     def _device_deleted(self, device_id: str) -> None:
@@ -966,9 +811,7 @@ class OpusGreenNetCoordinator:
         # from a list keeps its days: that is no deletion.
         self.reception_days.forget(device_id, dt_util.now().date())
         # What was counted stays: it belongs to the hardware, not to its place.
-        self.usage.interrupted(device_id)
-        if self._uncounted is not None:
-            self._uncounted = [i for i in self._uncounted if i[0] != device_id]
+        self._usage_feed.interrupted(device_id)
 
     @callback
     def _availability_changed(self) -> None:
@@ -983,55 +826,9 @@ class OpusGreenNetCoordinator:
         """Return when a device was heard last, on the monotonic clock."""
         return self._inventory.heard_at(device_id)
 
-    @callback
-    def _note_position_origin(
-        self, device: EnOceanDevice, functions: Sequence[WireFunction], origin: str
-    ) -> None:
-        """Record the origin of every position in ``functions``.
-
-        A numeric position records its origin. ``unknown`` keeps the last
-        known position (``EnOceanDevice.update_from_telegram``) and so its
-        origin as well. Diagnostics only.
-        """
-        default = protocol.channel_from_functions(functions)
-        for function in functions:
-            if function.get("key") != KEY_POSITION:
-                continue
-            if (
-                EnOceanDevice._parse_number(
-                    function.get("value"), minimum=0, maximum=100
-                )
-                is None
-            ):
-                continue
-            channel_id = protocol.function_channel(function, default)
-            channel = (
-                device.channels.get(channel_id) if channel_id is not None else None
-            )
-            if channel_id is None or channel is None or channel.position is None:
-                continue
-            self._position_origins[(device.device_id, channel_id)] = (
-                origin,
-                channel.position,
-            )
-
     def position_origin(self, device_id: str, channel_id: int) -> str | None:
-        """Return where a channel's current position came from (diagnostics).
-
-        ``device list`` (a snapshot), ``reported`` (device report),
-        ``assumed`` (end of a travel estimate), ``restored`` (last reported
-        position after an unconfirmed command) or ``estimated``
-        (acknowledged command or a foreign command telegram). None without a
-        position. Never used for state, timers or queries.
-        """
-        device = self.devices.get(device_id)
-        channel = device.channels.get(channel_id) if device is not None else None
-        if channel is None or channel.position is None:
-            return None
-        recorded = self._position_origins.get((device_id, channel_id))
-        if recorded is None or recorded[1] != channel.position:
-            return "estimated"
-        return recorded[0]
+        """Return where a channel's current position came from (diagnostics)."""
+        return self._feedback.position_origin(device_id, channel_id)
 
     @callback
     def async_forget_device(self, device_id: str) -> None:
@@ -1042,45 +839,19 @@ class OpusGreenNetCoordinator:
         self.last_changes.forget(device_id)
         self.reception_days.forget(device_id, dt_util.now().date())
         self.usage.forget(device_id)
-        for key in list(self.last_cover_runs):
-            if key[0] == device_id:
-                del self.last_cover_runs[key]
-        for key in list(self._cover_queried_at):
-            if key[0] == device_id:
-                del self._cover_queried_at[key]
         self._setting_guards.forget(device_id)
         self._settings.forget(device_id)
-        for origin_key in [k for k in self._position_origins if k[0] == device_id]:
-            del self._position_origins[origin_key]
-        self._unreported_stops = {
-            key for key in self._unreported_stops if key[0] != device_id
-        }
+        self._cover_runs.forget(device_id)
+        self._feedback.forget(device_id)
         async_dispatcher_send(
             self.hass, f"{SIGNAL_DEVICE_REMOVED}_{self.eag_id}", device_id
         )
 
     def _cancel_device_commands(self, device_id: str) -> None:
         """Prevent queued commands and estimates from outliving a deletion."""
-        for run_key in list(self._cover_runs):
-            if run_key[0] == device_id:
-                del self._cover_runs[run_key]
-        for did, channel_id in list(self._cover_movements):
-            if did == device_id:
-                self._clear_cover_movement(did, channel_id, notify=False)
-        self._cancel_reconciliation_queries(device_id)
-        for switch_key in list(self._switch_estimate_timeouts):
-            if switch_key[0] == device_id:
-                self._cancel_switch_estimate_timeout(switch_key)
-        for dim_key in list(self._dim_estimate_timeouts):
-            if dim_key[0] == device_id:
-                self._cancel_dim_estimate_timeout(dim_key)
-        for cover_key in list(self._cover_estimate_timeouts):
-            if cover_key[0] == device_id:
-                self._cancel_cover_estimate_timeout(cover_key)
-        for key in list(self._feedback_revisions):
-            if key[0] == device_id:
-                self._feedback_revisions.pop(key)
-        self._sent_commands.pop(device_id, None)
+        self._cover_runs.cancel(device_id)
+        self._feedback.cancel(device_id)
+        self._sent_commands.forget(device_id)
 
     def get_device(self, device_id: str) -> EnOceanDevice | None:
         """Get a device by ID."""
@@ -1106,915 +877,41 @@ class OpusGreenNetCoordinator:
     # Telegrams
     # ──────────────────────────────────────────────────────────────────────
 
+    @property
+    def cover_goals(self) -> dict[tuple[str, int], int]:
+        """Return how far open (100 = fully) each moving blind is to be, by channel."""
+        return self._feedback.goals
+
+    @property
+    def last_cover_runs(self) -> dict[tuple[str, int], CoverRun]:
+        """Return the last timed run of each blind, by device and channel."""
+        return self._cover_runs.last
+
+    @callback
+    def _cover_goals_changed(self) -> None:
+        async_dispatcher_send(self.hass, SIGNAL_COVER_GOALS, self.eag_id)
+
+    @callback
+    def _command_answered(self, device_id: str, channel: int, answered: bool) -> None:
+        """Tell the pages; a report alone does not say the target was reached."""
+        async_dispatcher_send(
+            self.hass, SIGNAL_COMMAND_ANSWER, self.eag_id, device_id, channel, answered
+        )
+
+    async def _async_check_status(
+        self, device_id: str, channel: int, still_needed: Callable[[], bool]
+    ) -> None:
+        """Ask for the status after a command, behind everything else."""
+        await self.async_query_device_status(
+            device_id, channel, background=True, still_needed=still_needed
+        )
+
     @callback
     def async_listen_to_telegrams(
         self, listener: Callable[[JsonObject], None]
     ) -> Callable[[], None]:
-        """Call ``listener`` with every telegram received from now on.
-
-        That includes senders nobody knows, whose address must not be passed on
-        or logged. The result ends it; it may be called more than once.
-        """
-        self._telegram_listeners[listener] = None
-
-        @callback
-        def stop() -> None:
-            self._telegram_listeners.pop(listener, None)
-
-        return stop
-
-    @callback
-    def _report_telegram(self, telegram: JsonObject) -> None:
-        for listener in list(self._telegram_listeners):
-            try:
-                listener(telegram)
-            except Exception:
-                # The stream and the state of the devices matter more.
-                _LOGGER.exception("A listener to OPUS telegrams failed")
-
-    @callback
-    def _handle_telegram(self, telegram: JsonObject) -> None:
-        """Apply one radio telegram.
-
-        ``from`` telegrams are device reports. ``to`` telegrams are commands
-        the gateway sent: from HomeKit, the gateway's own logic or this
-        integration. Commands from elsewhere update state optimistically and
-        are verified by delayed status queries; this integration's own
-        commands are left to the entity, which applies its estimate after
-        the acknowledgement.
-        """
-        received_at = monotonic()
-        device_id = telegram.get("deviceId")
-        direction = telegram.get("direction")
-        if not isinstance(device_id, str) or direction not in ("from", "to"):
-            return
-        if (session_end := protocol.reman_session_end(telegram)) is not None:
-            self._apply_reman_session_end(device_id, session_end)
-            return
-        is_outbound = direction == "to"
-        if not is_outbound:
-            self._report_telegram(telegram)
-        raw_functions = telegram.get("functions")
-        single = as_object(raw_functions)
-        functions: list[WireFunction] = [
-            function
-            for function in ([single] if single else object_items(raw_functions))
-            if isinstance(function.get("key"), str)
-            and function.get("value") is not None
-        ]
-        if is_outbound and self._command_waiters.get(device_id):
-            self._note_foreign_command(device_id, functions, received_at)
-            return
-        if is_outbound:
-            if any(function.get("key") == KEY_QUERY for function in functions):
-                # Whoever asked: the answer is no arrival time.
-                queried = protocol.channel_from_functions(functions)
-                if queried is not None:
-                    self._mark_cover_runs_queried(device_id, queried, received_at)
-                    self.last_changes.queried(device_id, queried, received_at)
-                    self.usage.queried(device_id, queried)
-            functions = protocol.outbound_state_functions(functions)
-            if not protocol.has_target_state(functions):
-                return
-            if self._is_own_echo(device_id, functions, received_at):
-                return
-        if not functions:
-            return
-
-        device = self.devices.get(device_id)
-        if device is None:
-            self._inventory.lookup_unknown(device_id)
-            return
-
-        if device.entity_type in LINKABLE_ENTITY_TYPES:
-            if is_outbound:
-                self._note_other_controller(device_id, functions, received_at)
-            else:
-                self.last_changes.reported(
-                    device_id, functions, received_at, dt_util.utcnow()
-                )
-        if not is_outbound:
-            self._count_usage(device_id, functions)
-            self._record_confirmed_feedback(device_id, functions)
-        applied = functions
-        if is_outbound:
-            self._start_cover_runs(device, functions, received_at)
-            estimated = self._start_cover_commands(device, functions)
-            default = protocol.channel_from_functions(functions)
-            applied = [
-                function
-                for function in functions
-                if not (
-                    function.get("key") == KEY_POSITION
-                    and protocol.function_channel(function, default) in estimated
-                )
-                # The drive mode only shapes the run estimates above.
-                and function.get("key") != KEY_REPOSITIONING
-                # A command target of "unknown" is no report of the device.
-                and not (
-                    function.get("key") in (KEY_POSITION, KEY_ANGLE)
-                    and function.get("value") == VALUE_UNKNOWN
-                )
-                and not _is_timed_parameter(function)
-            ]
-        update: dict[str, object] = {"functions": applied}
-        if not is_outbound:
-            # Only a received telegram tells when the device was last heard
-            # and how strong it was; sent telegrams report dbm 0.
-            update["timestamp"] = telegram.get("timestamp")
-            update["telegramInfo"] = telegram.get("telegramInfo")
-            self._inventory.heard(device_id, received_at)
-            device.reception.add(telegram.get("telegramInfo"), dt_util.utcnow())
-            self.reception_days.add(
-                device_id, telegram.get("telegramInfo"), dt_util.now().date()
-            )
-        device.update_from_telegram(update, outbound=is_outbound)
-        # A foreign command is applied optimistically; a device report is
-        # feedback (diagnostics only).
-        self._note_position_origin(
-            device, applied, "estimated" if is_outbound else "reported"
-        )
-        if not is_outbound and protocol.has_operational_state(functions):
-            device.last_command_error = None
-
-        source = "telegram/to" if is_outbound else "telegram/from"
-        self._mark_and_log_dispatch(device, source, received_at, telegram)
-        self._dispatch_state(device)
-        # Event entities consume button fields synchronously during the
-        # dispatch above. Clear them so later dispatches cannot replay them.
-        device.clear_button_occurrence()
-
-        if is_outbound:
-            for channel_id, fields in protocol.command_fields_by_channel(
-                functions, device
-            ).items():
-                self._schedule_reconciliation_queries(
-                    device_id, channel_id, fields=fields
-                )
-
-    @callback
-    def _count_waiting(self) -> None:
-        """Count what waited until the profiles were read."""
-        uncounted, self._uncounted = self._uncounted or [], None
-        for device_id, functions, telegram, listed in uncounted:
-            self._count_usage(device_id, functions, telegram=telegram, listed=listed)
-
-    @callback
-    def _count_usage(
-        self,
-        device_id: str,
-        functions: Sequence[WireFunction],
-        *,
-        telegram: bool = True,
-        listed: bool = False,
-    ) -> None:
-        """Count what an actuator reports towards its usage."""
-        device = self.devices.get(device_id)
-        if device is None:
-            return
-        waiting = self._uncounted
-        if waiting is not None and (
-            device.entity_type is None or any(item[0] == device_id for item in waiting)
-        ):
-            # Its profile can arrive in between; the order must stay.
-            waiting.append((device_id, functions, telegram, listed))
-            return
-        if device.entity_type in LINKABLE_ENTITY_TYPES:
-            self.usage.reported(
-                device_id,
-                functions,
-                dt_util.utcnow(),
-                telegram=telegram,
-                listed=listed,
-                travel_time=device.travel_time,
-            )
-
-    def _note_foreign_command(
-        self, device_id: str, received: Sequence[WireFunction], now: float
-    ) -> None:
-        """Note a request from elsewhere while one of ours is waiting."""
-        device = self.devices.get(device_id)
-        if device is None or device.entity_type not in LINKABLE_ENTITY_TYPES:
-            return
-        if (
-            any(function.get("key") == KEY_QUERY for function in received)
-            and (channel := protocol.channel_from_functions(received)) is not None
-        ):
-            self._mark_cover_runs_queried(device_id, channel, now)
-            self.last_changes.queried(device_id, channel, now)
-            self.usage.queried(device_id, channel)
-        functions = protocol.outbound_state_functions(received)
-        if protocol.has_target_state(functions) and not self._is_own_echo(
-            device_id, functions, now
-        ):
-            self._note_other_controller(device_id, functions, now)
-
-    def _note_other_controller(
-        self, device_id: str, functions: Sequence[WireFunction], now: float
-    ) -> None:
-        """Note a command of another controller.
-
-        A command of ours was noted when it was sent. A telegram that asks for the
-        same is taken for its echo, also if the gateway writes it in another way.
-        """
-        own, until = self._last_sent.get(device_id, ((), 0.0))
-        if now > until or not same_targets(own, functions):
-            if until != math.inf:
-                # Ours is over; the same once more is no echo of it.
-                self._last_sent.pop(device_id, None)
-            self.last_changes.commanded(
-                device_id, functions, ChangeSource.OTHER_CONTROLLER, now
-            )
-
-    def _apply_reman_session_end(
-        self, device_id: str, session_end: protocol.RemanSessionEnd
-    ) -> None:
-        """Record how a remote management session with a device ended.
-
-        The gateway reports the end once per session. It tells how a settings
-        read or write over the radio ended, for example one whose HTTP answer
-        was unclear; it is no state of the device, so channels, signal and
-        last-seen time stay as they are and nothing is sent again. A device
-        this integration does not know is not looked up for it.
-        """
-        device = self.devices.get(device_id)
-        if device is None:
-            return
-        outcome = session_end.result or "unknown"
-        self._radio_journal.note(
-            device_id, "reman_session", outcome=outcome, dbm=session_end.dbm
-        )
-        _LOGGER.debug(
-            "OPUS remote management session for %s ended: %s (dbm %s)",
-            device_id,
-            outcome,
-            session_end.dbm,
-        )
-        if session_end.result is None:
-            # An unknown status says nothing; the known result stays.
-            return
-        device.reman_session = RemanSession(
-            result=session_end.result,
-            dbm=session_end.dbm,
-            ended_at=dt_util.utcnow(),
-        )
-        self._dispatch_state(device)
-
-    def _record_sent_command(
-        self,
-        device_id: str,
-        functions: Sequence[WireFunction],
-        now: float,
-    ) -> None:
-        """Remember an outbound target command briefly to ignore its echo."""
-        signature = protocol.command_signature(functions)
-        if not signature:
-            return
-        sent = [
-            entry for entry in self._sent_commands.get(device_id, []) if entry[0] > now
-        ]
-        sent.append((now + OWN_COMMAND_ECHO_SECONDS, signature))
-        self._sent_commands[device_id] = sent
-
-    def _is_own_echo(
-        self, device_id: str, functions: Sequence[WireFunction], now: float
-    ) -> bool:
-        """Consume a recent own command whose echo these functions are."""
-        sent = [
-            entry for entry in self._sent_commands.get(device_id, []) if entry[0] > now
-        ]
-        signature = protocol.command_signature(functions)
-        match = next((entry for entry in sent if entry[1] == signature), None)
-        if match is not None:
-            sent.remove(match)
-        if sent:
-            self._sent_commands[device_id] = sent
-        else:
-            self._sent_commands.pop(device_id, None)
-        return match is not None
-
-    def _mark_and_log_dispatch(
-        self,
-        device: EnOceanDevice,
-        source: str,
-        received_at: float,
-        telegram: WireMapping,
-    ) -> None:
-        """Stamp a device update and log the gateway-to-HA latency."""
-        device.last_update_source = source
-        device.last_update_received_monotonic = received_at
-        device.last_update_dispatched_monotonic = monotonic()
-        if not _LOGGER.isEnabledFor(logging.DEBUG):
-            return
-        sent_at = protocol.telegram_timestamp(telegram.get("timestamp"))
-        _LOGGER.debug(
-            "OPUS %s %s (%s): %s gateway_to_ha_ms=%s",
-            source,
-            device.friendly_id,
-            device.device_id,
-            telegram.get("functions"),
-            "unknown" if sent_at is None else f"{(time() - sent_at) * 1000:.0f}",
-        )
-
-    # ──────────────────────────────────────────────────────────────────────
-    # Cover travel estimates
-    # ──────────────────────────────────────────────────────────────────────
-
-    @property
-    def cover_goals(self) -> dict[tuple[str, int], int]:
-        """Return how far open (100 = fully) each moving blind is to be, by channel."""
-        return {
-            key: 100 - movement.target
-            for key, movement in self._cover_movements.items()
-        }
-
-    def _clear_cover_movement(
-        self, device_id: str, channel_id: int, *, notify: bool = True
-    ) -> None:
-        movement = self._cover_movements.pop((device_id, channel_id), None)
-        if movement is None:
-            return
-        async_dispatcher_send(self.hass, SIGNAL_COVER_GOALS, self.eag_id)
-        if movement.cancel is not None:
-            movement.cancel()
-        if (device := self.get_device(device_id)) is not None:
-            device.get_or_create_channel(channel_id).movement = None
-            if notify:
-                self._dispatch_state(device)
-
-    def _stop_cover_movement(self, device_id: str, channel_id: int) -> None:
-        """End a movement at its estimated position until the blind reports.
-
-        The last reported position is where the run started. Showing it again
-        would, for example, report a blind stopped on its way up as closed.
-        """
-        self._unreported_stops.add((device_id, channel_id))
-        movement = self._cover_movements.get((device_id, channel_id))
-        device = self.get_device(device_id)
-        if movement is None or device is None:
-            return
-        position = movement.position_at(monotonic())
-        self._clear_cover_movement(device_id, channel_id, notify=False)
-        if position is not None:
-            channel = device.get_or_create_channel(channel_id)
-            device.set_cover_estimate(channel, round(position))
-            channel.state_revision += 1
-            # Without an acknowledged command nothing else ends the estimate.
-            if (device_id, channel_id) not in self._cover_estimate_timeouts:
-                self._schedule_cover_estimate_timeout((device_id, channel_id))
-        self._dispatch_state(device)
-
-    def _start_cover_movement(
-        self,
-        device: EnOceanDevice,
-        channel_id: int,
-        target: int,
-        via: int | None = None,
-    ) -> CoverMovement | None:
-        # Not created here: the entity's estimate of a blind without a travel
-        # time only applies while the channel is the one it saw before.
-        known = device.channels.get(channel_id)
-        key = (device.device_id, channel_id)
-        previous = self._cover_movements.get(key)
-        if previous is not None and previous.target == target and previous.via == via:
-            # An outbound echo must not extend the same movement's deadline.
-            # A repeated local request must also suppress the entity's target
-            # assignment after its acknowledgement, like the first request.
-            device.get_or_create_channel(channel_id).state_revision += 1
-            return previous
-        current: float | None = known.position if known is not None else None
-        now = monotonic()
-        if previous is not None:
-            current = previous.position_at(now)
-        self._clear_cover_movement(device.device_id, channel_id, notify=False)
-        full_time = device.travel_time(channel_id)
-        if full_time is None:
-            return None
-        channel = device.get_or_create_channel(channel_id)
-        if via is not None:
-            # Reference run: first to the end position ``via``, then back.
-            first_leg = (
-                full_time if current is None else abs(via - current) / 100 * full_time
-            )
-            travel = first_leg + abs(target - via) / 100 * full_time
-        else:
-            travel = (
-                full_time
-                if current is None
-                else abs(target - current) / 100 * full_time
-            )
-        if travel == 0:
-            self._dispatch_state(device)
-            return None
-        # A replacement must stop old status queries before waiting for its
-        # acknowledgement. Keep other unconfirmed fields (e.g. tilt).
-        pending = self._pending_reconciliation_fields.get(key, set())
-        self._cancel_reconciliation_queries(device.device_id, channel_id)
-        if pending:
-            self._pending_reconciliation_fields[key] = pending
-            self._pending_reconciliation_queries[key] = []
-        first_target = target if via is None else via
-        channel.movement = (
-            "closing"
-            if (first_target > 50 if current is None else first_target > current)
-            else "opening"
-        )
-        # Prevent an entity awaiting its acknowledgement from replacing the
-        # last reported position with the target while the cover travels.
-        channel.state_revision += 1
-        movement = CoverMovement(current, target, now, travel, via=via)
-        self._cover_movements[key] = movement
-        async_dispatcher_send(self.hass, SIGNAL_COVER_GOALS, self.eag_id)
-
-        @callback
-        def finished(_now: datetime) -> None:
-            self._finish_cover_movement(device.device_id, channel_id, movement)
-
-        movement.cancel = async_call_later(self.hass, travel + movement.grace, finished)
-        self._dispatch_state(device)
-        return movement
-
-    def _finish_cover_movement(
-        self, device_id: str, channel_id: int, movement: CoverMovement
-    ) -> None:
-        if self._cover_movements.get((device_id, channel_id)) is not movement:
-            return
-        movement.elapsed = True
-        # Very short travel can end before the acknowledgement arrives. Keep
-        # the estimate cancellable and never assume an unaccepted target.
-        if not movement.accepted:
-            return
-        device = self.get_device(device_id)
-        self._clear_cover_movement(device_id, channel_id, notify=False)
-        if device is not None:
-            channel = device.get_or_create_channel(channel_id)
-            # Assumed, not physical feedback.
-            device.set_cover_estimate(channel, movement.target)
-            channel.state_revision += 1
-            self._position_origins[(device_id, channel_id)] = (
-                "assumed",
-                movement.target,
-            )
-            self._dispatch_state(device)
-
-    def _start_cover_commands(
-        self,
-        device: EnOceanDevice | None,
-        functions: Sequence[WireFunction],
-        *,
-        only_new: bool = False,
-    ) -> dict[int, CoverMovement]:
-        started: dict[int, CoverMovement] = {}
-        if device is None or device.entity_type != "cover":
-            return started
-        default = protocol.channel_from_functions(functions)
-        repositioning = next(
-            (
-                function.get("value")
-                for function in functions
-                if function.get("key") == KEY_REPOSITIONING
-            ),
-            None,
-        )
-        via = REFERENCE_RUN_ENDS.get(
-            repositioning if isinstance(repositioning, str) else ""
-        )
-        for function in functions:
-            channel_id = protocol.function_channel(function, default)
-            if channel_id is None:
-                continue
-            if function.get("key") == KEY_STOP and function.get("value") == "true":
-                self._stop_cover_movement(device.device_id, channel_id)
-                self._cancel_reconciliation_queries(device.device_id, channel_id)
-            elif function.get("key") == KEY_POSITION:
-                target = EnOceanDevice._parse_integer(
-                    function.get("value"), minimum=0, maximum=100
-                )
-                if target is not None:
-                    existing = self._cover_movements.get((device.device_id, channel_id))
-                    movement = self._start_cover_movement(
-                        device, channel_id, target, via
-                    )
-                    if movement is not None and (
-                        not only_new or movement is not existing
-                    ):
-                        started[channel_id] = movement
-        return started
-
-    # ──────────────────────────────────────────────────────────────────────
-    # Feedback and delayed status checks
-    # ──────────────────────────────────────────────────────────────────────
-
-    def _record_confirmed_feedback(
-        self, device_id: str, functions: Sequence[WireFunction]
-    ) -> bool:
-        """Confirm only reported fields on their own channel."""
-        self._finish_cover_runs(device_id, functions)
-        confirmed = protocol.confirmed_fields_by_channel(functions)
-        for channel_id, fields in confirmed.items():
-            if KEY_POSITION in fields:
-                self._unreported_stops.discard((device_id, channel_id))
-                self._clear_cover_movement(device_id, channel_id, notify=False)
-                self._cancel_cover_estimate_timeout((device_id, channel_id))
-            for field in fields:
-                key = (device_id, channel_id, field)
-                self._feedback_revisions[key] = self._feedback_revisions.get(key, 0) + 1
-            pending_key = (device_id, channel_id)
-            if KEY_SWITCH in fields:
-                self._cancel_switch_estimate_timeout(pending_key)
-            if KEY_DIMMER in fields:
-                self._cancel_dim_estimate_timeout(pending_key)
-            expected = self._pending_reconciliation_fields.get(pending_key)
-            if expected is not None:
-                if awaited := sorted(expected & fields):
-                    # The device reported what a command of ours was waiting
-                    # for: the only evidence beyond the gateway's acknowledgement.
-                    self._radio_journal.note(
-                        device_id,
-                        "feedback",
-                        channel=channel_id,
-                        outcome="confirmed",
-                        fields=awaited,
-                    )
-                    self._tell_command_answer(pending_key, answered=True)
-                    _LOGGER.debug(
-                        "OPUS device %s channel %s reported %s",
-                        device_id,
-                        channel_id,
-                        awaited,
-                    )
-                expected.difference_update(fields)
-            if not expected:
-                self._cancel_reconciliation_queries(device_id, channel_id)
-        return bool(confirmed)
-
-    # ──────────────────────────────────────────────────────────────────────
-    # Cover run times
-    # ──────────────────────────────────────────────────────────────────────
-
-    def _start_cover_runs(
-        self,
-        device: EnOceanDevice | None,
-        functions: Sequence[WireFunction],
-        started_at: float,
-    ) -> None:
-        """Start timing every cover position command in ``functions``.
-
-        A stop ends the timing without a result; a new target replaces it. A
-        command to the position already shown is no run: the next report, even
-        an unchanged one, would finish it at once with a wrong time. That also
-        drops the timing of a blind sent back to its last position on the way:
-        its start is not known, and neither is it between a stop and the next
-        report. A reference run is timed if it leaves the position on its way.
-        """
-        if device is None or device.entity_type != "cover":
-            return
-        default = protocol.channel_from_functions(functions)
-        repositioning = next(
-            (
-                value
-                for function in functions
-                if function.get("key") == KEY_REPOSITIONING
-                and isinstance(value := function.get("value"), str)
-            ),
-            None,
-        )
-        for function in functions:
-            channel_id = protocol.function_channel(function, default)
-            if channel_id is None:
-                continue
-            key = (device.device_id, channel_id)
-            if function.get("key") == KEY_STOP:
-                self._cover_runs.pop(key, None)
-            elif (
-                function.get("key") == KEY_POSITION
-                and (
-                    target := EnOceanDevice._parse_integer(
-                        function.get("value"), minimum=0, maximum=100
-                    )
-                )
-                is not None
-            ):
-                channel = device.channels.get(channel_id)
-                start = channel.position if channel is not None else None
-                via = REFERENCE_RUN_ENDS.get(repositioning or "", target)
-                if (
-                    start is not None
-                    and all(
-                        abs(end - target) <= COVER_RUN_TARGET_TOLERANCE
-                        for end in (start, via)
-                    )
-                ) or key in self._unreported_stops:
-                    self._cover_runs.pop(key, None)
-                    continue
-                self._cover_runs[key] = CoverRun(
-                    start,
-                    target,
-                    repositioning,
-                    started_at,
-                    # Asked while the command waited for its acknowledgement.
-                    queried=self._cover_queried_at.get(key, -math.inf) >= started_at,
-                )
-
-    def _mark_cover_runs_queried(
-        self, device_id: str, channel_id: int, asked_at: float
-    ) -> None:
-        """Mark a timed run as queried: the answer is no arrival time."""
-        self._cover_queried_at[device_id, channel_id] = asked_at
-        if (run := self._cover_runs.get((device_id, channel_id))) is not None:
-            run.queried = True
-
-    def _finish_cover_runs(
-        self, device_id: str, functions: Sequence[WireFunction]
-    ) -> None:
-        """Finish timed runs with a reported position at their target."""
-        if not self._cover_runs:
-            return
-        now = monotonic()
-        default = protocol.channel_from_functions(functions)
-        for function in functions:
-            if function.get("key") != KEY_POSITION:
-                continue
-            channel_id = protocol.function_channel(function, default)
-            position = EnOceanDevice._parse_integer(
-                function.get("value"), minimum=0, maximum=100
-            )
-            if channel_id is None or position is None:
-                continue
-            key = (device_id, channel_id)
-            run = self._cover_runs.get(key)
-            if run is None:
-                continue
-            seconds = now - run.started_at
-            if seconds > COVER_RUN_TIMEOUT_SECONDS:
-                del self._cover_runs[key]
-                continue
-            if abs(position - run.target) > COVER_RUN_TARGET_TOLERANCE:
-                continue  # an intermediate report, e.g. at a reference end
-            del self._cover_runs[key]
-            if run.queried:
-                _LOGGER.debug(
-                    "OPUS cover %s channel %s reached %s %% after a status "
-                    "query; no run time recorded",
-                    device_id,
-                    key[1],
-                    position,
-                )
-                continue
-            run.seconds = round(seconds, 2)
-            run.finished_at = dt_util.utcnow().isoformat()
-            self.last_cover_runs[key] = run
-            _LOGGER.info(
-                "OPUS cover %s channel %s: %s run from %s %% to %s %% took %.1f s",
-                log_text(device_id),
-                key[1],
-                run.direction,
-                "?" if run.start_position is None else run.start_position,
-                position,
-                run.seconds,
-            )
-
-    def _cancel_reconciliation_queries(
-        self, device_id: str, channel_id: int | None = None
-    ) -> None:
-        """Cancel delayed status queries for one device or channel."""
-        keys = [
-            key
-            for key in self._pending_reconciliation_queries
-            if key[0] == device_id and (channel_id is None or key[1] == channel_id)
-        ]
-        for key in keys:
-            self._pending_reconciliation_fields.pop(key, None)
-            for cancel in self._pending_reconciliation_queries.pop(key, []):
-                cancel()
-        # A check already waiting in the queue is superseded as well; it is
-        # dropped before sending unless a later timer wants it again.
-        self._reconcile_needed.difference_update(
-            {
-                key
-                for key in self._reconcile_needed
-                if key[0] == device_id and (channel_id is None or key[1] == channel_id)
-            }
-        )
-
-    def _tell_command_answer(self, key: tuple[str, int], *, answered: bool) -> None:
-        """Tell the pages; a report alone does not say the target was reached."""
-        async_dispatcher_send(
-            self.hass, SIGNAL_COMMAND_ANSWER, self.eag_id, *key, answered
-        )
-
-    def _cancel_switch_estimate_timeout(self, key: tuple[str, int]) -> None:
-        if (cancel := self._switch_estimate_timeouts.pop(key, None)) is not None:
-            cancel()
-
-    def _expire_reconciliation_field(self, key: tuple[str, int], field: str) -> None:
-        # A check waiting for the radio still needs this field. Otherwise
-        # unrelated feedback (e.g. tilt instead of position) can cancel it.
-        if key in self._reconcile_needed:
-            return
-        if expected := self._pending_reconciliation_fields.get(key):
-            expected.discard(field)
-            if not expected:
-                self._cancel_reconciliation_queries(*key)
-
-    def _clear_switch_estimate(self, key: tuple[str, int], *, notify: bool) -> None:
-        self._cancel_switch_estimate_timeout(key)
-        self._expire_reconciliation_field(key, KEY_SWITCH)
-        device_id, channel_id = key
-        device = self.get_device(device_id)
-        if device is not None and device.expire_switch_estimate(channel_id) and notify:
-            _LOGGER.warning(
-                "OPUS device %s channel %s did not confirm its switch state",
-                log_text(device_id),
-                channel_id,
-            )
-            self._dispatch_state(device)
-            self._tell_command_answer(key, answered=False)
-
-    def _schedule_switch_estimate_timeout(self, key: tuple[str, int]) -> None:
-        self._cancel_switch_estimate_timeout(key)
-
-        @callback
-        def expire(_now: datetime) -> None:
-            if self._switch_estimate_timeouts.get(key) is cancel:
-                self._clear_switch_estimate(key, notify=True)
-
-        cancel = async_call_later(self.hass, SWITCH_ESTIMATE_TIMEOUT, expire)
-        self._switch_estimate_timeouts[key] = cancel
-
-    def _cancel_dim_estimate_timeout(self, key: tuple[str, int]) -> None:
-        if (cancel := self._dim_estimate_timeouts.pop(key, None)) is not None:
-            cancel()
-
-    def _clear_dim_estimate(self, key: tuple[str, int], *, notify: bool) -> None:
-        self._cancel_dim_estimate_timeout(key)
-        self._expire_reconciliation_field(key, KEY_DIMMER)
-        device_id, channel_id = key
-        device = self.get_device(device_id)
-        if device is not None and device.expire_dim_estimate(channel_id) and notify:
-            _LOGGER.warning(
-                "OPUS device %s channel %s did not confirm its dimmer state",
-                log_text(device_id),
-                channel_id,
-            )
-            self._dispatch_state(device)
-            self._tell_command_answer(key, answered=False)
-
-    def _schedule_dim_estimate_timeout(self, key: tuple[str, int]) -> None:
-        self._cancel_dim_estimate_timeout(key)
-
-        @callback
-        def expire(_now: datetime) -> None:
-            if self._dim_estimate_timeouts.get(key) is cancel:
-                self._clear_dim_estimate(key, notify=True)
-
-        cancel = async_call_later(self.hass, DIM_ESTIMATE_TIMEOUT, expire)
-        self._dim_estimate_timeouts[key] = cancel
-
-    def _cancel_cover_estimate_timeout(self, key: tuple[str, int]) -> None:
-        if (cancel := self._cover_estimate_timeouts.pop(key, None)) is not None:
-            cancel()
-
-    def _clear_cover_estimate(self, key: tuple[str, int], *, notify: bool) -> None:
-        """Show the last reported position again; nothing is sent."""
-        self._cancel_cover_estimate_timeout(key)
-        self._expire_reconciliation_field(key, KEY_POSITION)
-        device_id, channel_id = key
-        device = self.get_device(device_id)
-        if device is None or not device.expire_cover_estimate(channel_id):
-            return
-        position = device.channels[channel_id].position
-        if position is not None:
-            self._position_origins[key] = ("restored", position)
-        if notify:
-            _LOGGER.warning(
-                "OPUS device %s channel %s did not confirm its position",
-                log_text(device_id),
-                channel_id,
-            )
-            self._dispatch_state(device)
-            self._tell_command_answer(key, answered=False)
-
-    def _schedule_cover_estimate_timeout(self, key: tuple[str, int]) -> None:
-        self._cancel_cover_estimate_timeout(key)
-        delay = COVER_ESTIMATE_TIMEOUT_UNKNOWN_TRAVEL
-        if (movement := self._cover_movements.get(key)) is not None:
-            remaining = max(0.0, movement.ends_at - monotonic())
-            delay = remaining + COVER_ESTIMATE_TIMEOUT
-
-        @callback
-        def expire(_now: datetime) -> None:
-            if self._cover_estimate_timeouts.get(key) is cancel:
-                self._clear_cover_estimate(key, notify=True)
-
-        cancel = async_call_later(self.hass, delay, expire)
-        self._cover_estimate_timeouts[key] = cancel
-
-    def _schedule_reconciliation_queries(
-        self, device_id: str, channel_id: int, *, fields: set[str] | None = None
-    ) -> None:
-        """Schedule delayed status checks after an optimistic state update."""
-        key = (device_id, channel_id)
-        # Position and tilt commands can overlap. A later command must not
-        # discard an earlier field whose final reading is still unknown.
-        expected = self._pending_reconciliation_fields.get(key, set()).union(
-            fields or ()
-        )
-        self._cancel_reconciliation_queries(device_id, channel_id)
-        self._pending_reconciliation_queries[key] = []
-        if expected:
-            self._pending_reconciliation_fields[key] = expected
-
-        delays: tuple[float, ...] = OUTBOUND_STATE_RECONCILIATION_DELAYS
-        if KEY_POSITION in expected and (movement := self._cover_movements.get(key)):
-            remaining = max(0.0, movement.ends_at - monotonic())
-            delays = tuple(remaining + delay for delay in COVER_RECONCILIATION_DELAYS)
-        for delay in delays:
-
-            @callback
-            def query_callback(
-                _now: datetime,
-                did: str = device_id,
-                channel: int = channel_id,
-                seconds: float = delay,
-            ) -> None:
-                _LOGGER.debug(
-                    "Querying OPUS status for %s channel %s %.0fs after command",
-                    did,
-                    channel,
-                    seconds,
-                )
-                if not self.available:
-                    return
-                self._reconcile_needed.add((did, channel))
-                if (did, channel) in self._reconciling:
-                    # Coalesce: one queued background query per channel.
-                    return
-                self._create_task(
-                    self._async_reconcile_status(did, channel), "status check"
-                )
-
-            self._pending_reconciliation_queries[key].append(
-                async_call_later(self.hass, delay, query_callback)
-            )
-        if fields is not None and KEY_SWITCH in fields:
-            self._schedule_switch_estimate_timeout(key)
-        if fields is not None and KEY_DIMMER in fields:
-            self._schedule_dim_estimate_timeout(key)
-        if fields is not None and KEY_POSITION in fields:
-            self._schedule_cover_estimate_timeout(key)
-
-    async def _async_reconcile_status(self, device_id: str, channel_id: int) -> None:
-        if self.get_device(device_id) is None:
-            return
-        key = (device_id, channel_id)
-        self._reconciling.add(key)
-
-        def still_needed() -> bool:
-            # Evaluated once, immediately before sending. Consuming the flag
-            # lets a timer firing during the in-flight query start a new one.
-            if key not in self._reconcile_needed:
-                return False
-            self._reconcile_needed.discard(key)
-            return True
-
-        try:
-            await self.async_query_device_status(
-                device_id, channel_id, background=True, still_needed=still_needed
-            )
-        except HomeAssistantError as err:
-            if (err.translation_placeholders or {}).get("reason") == SUPERSEDED:
-                _LOGGER.debug(
-                    "Dropped superseded OPUS status check for %s channel %s",
-                    device_id,
-                    channel_id,
-                )
-            else:
-                _LOGGER.debug("Could not reconcile OPUS state for %s", device_id)
-                self._forget_expired_reconciliation_fields(key)
-        finally:
-            self._reconciling.discard(key)
-            if key in self._reconcile_needed and self.available:
-                # A timer fired while this check was in flight and found the
-                # channel busy: its check is sent now instead of being lost.
-                self._create_task(
-                    self._async_reconcile_status(device_id, channel_id),
-                    "status check",
-                )
-
-    def _forget_expired_reconciliation_fields(self, key: tuple[str, int]) -> None:
-        """Stop waiting for feedback whose estimate expired behind a failed check.
-
-        An expiry leaves its field pending while a check waits for the radio.
-        When that check fails, no answer will follow: later, unrelated reports
-        must not be recorded as the feedback of the expired command.
-        """
-        if key not in self._switch_estimate_timeouts:
-            self._expire_reconciliation_field(key, KEY_SWITCH)
-        if key not in self._dim_estimate_timeouts:
-            self._expire_reconciliation_field(key, KEY_DIMMER)
-        if key not in self._cover_estimate_timeouts:
-            self._expire_reconciliation_field(key, KEY_POSITION)
+        """Call ``listener`` with every telegram received from now on."""
+        return self._telegrams.listen(listener)
 
     # ──────────────────────────────────────────────────────────────────────
     # Requests
@@ -2127,7 +1024,7 @@ class OpusGreenNetCoordinator:
             if still_needed is not None and not still_needed():
                 raise request_error("request_cancelled", device_id, SUPERSEDED)
             in_flight = True
-            self._command_waiters[device_id] = 1
+            self._sent_commands.request_started(device_id)
             sent_at.append(monotonic())
             if not is_query:
                 # Recorded before the answer: a command without one may have
@@ -2143,23 +1040,23 @@ class OpusGreenNetCoordinator:
             if is_query:
                 default = protocol.channel_from_functions(functions)
                 if default is not None:
-                    self._mark_cover_runs_queried(device_id, default, sent_at[0])
+                    self._cover_runs.mark_queried(device_id, default, sent_at[0])
                     self.last_changes.queried(device_id, default, sent_at[0])
                     self.usage.queried(device_id, default)
             else:
-                self._last_sent[device_id] = (functions, math.inf)
+                self._sent_commands.sending(device_id, functions)
                 self.last_changes.commanded(
                     device_id, functions, ChangeSource.HOME_ASSISTANT, sent_at[0]
                 )
             started_movements.update(
-                self._start_cover_commands(device, functions, only_new=True)
+                self._feedback.start_movements(device, functions, only_new=True)
             )
             for movement in started_movements.values():
                 movement.accepted = False
             revisions.update(
                 {
-                    (channel_id, field): self._feedback_revisions.get(
-                        (device_id, channel_id, field), 0
+                    (channel_id, field): self._feedback.revision(
+                        device_id, channel_id, field
                     )
                     for channel_id, fields in fields_by_channel.items()
                     for field in fields
@@ -2205,7 +1102,7 @@ class OpusGreenNetCoordinator:
                     # The exception handler below cleans up only moves this
                     # request started. Keep checks for earlier moves intact.
                     if device.entity_type != "cover" or is_query:
-                        self._cancel_reconciliation_queries(device_id)
+                        self._feedback.cancel_checks(device_id)
                     self._dispatch_state(device)
                 elif err.translation_key == "request_timeout":
                     # A missing acknowledgement only fails this entity action.
@@ -2228,13 +1125,12 @@ class OpusGreenNetCoordinator:
                     device_id,
                 )
                 for channel_id, movement in started_movements.items():
-                    if self._cover_movements.get((device_id, channel_id)) is movement:
-                        self._clear_cover_movement(device_id, channel_id)
+                    self._feedback.withdraw_movement(device_id, channel_id, movement)
                 started_movements.clear()
                 fields_by_channel = {}
             if device is not None:
                 if delivery is CommandDelivery.SENT and sent_at:
-                    self._start_cover_runs(device, functions, sent_at[0])
+                    self._cover_runs.start(device, functions, sent_at[0])
                 if device.last_command_error is not None:
                     device.last_command_error = None
                     self._dispatch_state(device)
@@ -2242,37 +1138,27 @@ class OpusGreenNetCoordinator:
                     unconfirmed = {
                         field
                         for field in fields
-                        if self._feedback_revisions.get(
-                            (device_id, channel_id, field), 0
-                        )
+                        if self._feedback.revision(device_id, channel_id, field)
                         == revisions[channel_id, field]
                     }
                     if unconfirmed:
-                        self._schedule_reconciliation_queries(
-                            device_id, channel_id, fields=unconfirmed
-                        )
+                        self._feedback.expect(device_id, channel_id, fields=unconfirmed)
                 for channel_id, movement in started_movements.items():
-                    movement.accepted = True
-                    if movement.elapsed:
-                        self._finish_cover_movement(device_id, channel_id, movement)
+                    self._feedback.accept_movement(device_id, channel_id, movement)
         except BaseException:
             for channel_id, movement in started_movements.items():
-                if self._cover_movements.get((device_id, channel_id)) is movement:
-                    self._clear_cover_movement(device_id, channel_id)
-                    self._cancel_reconciliation_queries(device_id, channel_id)
+                if self._feedback.withdraw_movement(device_id, channel_id, movement):
+                    self._feedback.cancel_checks(device_id, channel_id)
             raise
         else:
             return delivery
         finally:
             if sent_at:
-                self._record_sent_command(device_id, functions, monotonic())
-                if not is_query:
-                    self._last_sent[device_id] = (
-                        functions,
-                        monotonic() + OWN_COMMAND_ECHO_SECONDS,
-                    )
+                self._sent_commands.was_sent(
+                    device_id, functions, monotonic(), is_query=is_query
+                )
             if in_flight:
-                self._command_waiters.pop(device_id, None)
+                self._sent_commands.request_ended(device_id)
 
     def _with_channel_if_needed(
         self,
@@ -2318,7 +1204,7 @@ class OpusGreenNetCoordinator:
 
     def feedback_revision(self, device_id: str, channel: int, field: str) -> int:
         """Return a counter that changes with every device report of a field."""
-        return self._feedback_revisions.get((device_id, channel, field), 0)
+        return self._feedback.revision(device_id, channel, field)
 
     def last_command(self, device_id: str, channel: int) -> tuple[int, str | None]:
         """Return the rising number and the output value of the last command sent."""
@@ -2444,8 +1330,8 @@ class OpusGreenNetCoordinator:
         self, device_id: str, channel: int = 0
     ) -> CommandDelivery:
         """Stop cover movement."""
-        self._stop_cover_movement(device_id, channel)
-        self._cancel_reconciliation_queries(device_id, channel)
+        self._feedback.stop_movement(device_id, channel)
+        self._feedback.cancel_checks(device_id, channel)
         functions: list[WireFunction] = [{"key": KEY_STOP, "value": "true"}]
         return await self.async_send_command(
             device_id, self._with_channel_if_needed(device_id, functions, channel)

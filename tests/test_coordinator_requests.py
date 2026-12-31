@@ -267,7 +267,8 @@ async def test_own_echo_after_the_acknowledgement_is_ignored(
     )
     assert coordinator.devices[SWITCH].channels[0].is_on is False
     monkeypatch.setattr(
-        "custom_components.opus_greennet.coordinator.OWN_COMMAND_ECHO_SECONDS", 0
+        "custom_components.opus_greennet.gateway.sent_commands.OWN_COMMAND_ECHO_SECONDS",
+        0,
     )
     await coordinator.async_turn_off(SWITCH)
     await gateway.push(
