@@ -2624,13 +2624,17 @@ class OpusHousePanel extends HTMLElement {
     if (!address || this._loading || this._view) return;
     this._loading = true;
     try {
-      define(await import(address));
+      // The browser keeps a script whose parts did not all arrive, and gives the
+      // same failure again. A new address has it fetched anew, with its parts.
+      const again = this._tries ? `&try=${this._tries}` : "";
+      define(await import(address + again));
       this._view = document.createElement("opus-house-view");
       this._view.narrow = this._narrow;
       this._view.hass = this._hass;
       this.replaceChildren(this._view);
     } catch (_) {
       // Home Assistant restarts or the network is away.
+      this._tries = (this._tries || 0) + 1;
       setTimeout(() => { this._loading = false; this._load(); }, RETRY_MS);
       return;
     }
