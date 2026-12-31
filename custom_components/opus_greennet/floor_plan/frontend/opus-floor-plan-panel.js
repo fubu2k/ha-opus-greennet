@@ -559,11 +559,13 @@ const CROWD = 4;
 const ROOMY = 2.5;
 
 const STYLE = `
-  :host { display: block; min-height: 100vh; background: var(--primary-background-color);
+  :host { display: block; --steady: 100vh; min-height: 100vh; min-height: 100dvh; background: var(--primary-background-color);
     color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, sans-serif);
     --good: var(--success-color, #43a047); --near: var(--warning-color, #ffa600); --warm: #f4511e; --bad: var(--error-color, #db4437);
     --faint: color-mix(in srgb, var(--secondary-text-color) 55%, transparent);
     --soft: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
+  /* The plan keeps its size while the address bar of a phone comes and goes. */
+  @supports (height: 100svh) { :host { --steady: 100svh; } }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   h2, h3, p, ul { margin: 0; }
@@ -617,7 +619,7 @@ const STYLE = `
   .wide .work.editing, .wide .work.beside { grid-template-columns: minmax(0, 1fr) clamp(250px, 34%, 320px); }
   /* Beside the plan the cards scroll on their own, so that the plan stays in view. */
   .wide .work.editing > .side, .wide .work.beside > .side, .wide .work.beside > .card { position: sticky; top: calc(var(--header-height, 56px) + 60px);
-    max-height: max(300px, 100vh - var(--work-top, 300px) - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+    max-height: max(300px, 100vh - var(--work-top, 300px) - 16px); max-height: max(300px, 100dvh - var(--work-top, 300px) - 16px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   .wide .work.editing .waiting, .wide .work.beside .waiting, .wide .work.editing .choices { max-height: none; overflow: visible; }
   /* The next step stays in reach while the names above it scroll. */
   .wide .work.editing > .side .actions { position: sticky; bottom: -1px; z-index: 1; margin: 0 -4px; padding: 10px 4px 4px; background: var(--card-background-color);
@@ -626,7 +628,7 @@ const STYLE = `
   main.editing .views.main, main.editing .intro, main.editing .units { display: none; }
   main.editing .floors-row { flex-wrap: nowrap; overflow-x: auto; padding: 3px; scrollbar-width: none; } main.editing .floors-row .chip { flex: none; }
   .stage { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
-  .frame { scroll-margin-top: calc(var(--header-height, 56px) + 130px); position: relative; isolation: isolate; overflow: auto; max-height: calc(max(var(--least, 380px), 100vh - var(--away, 350px)) + 14px); border-radius: 16px; border: 1px solid var(--divider-color);
+  .frame { scroll-margin-top: calc(var(--header-height, 56px) + 130px); position: relative; isolation: isolate; overflow: auto; max-height: calc(max(var(--least, 380px), var(--steady) - var(--away, 350px)) + 14px); border-radius: 16px; border: 1px solid var(--divider-color);
     background: var(--card-background-color); }
   /* The value of a device at the lower wall reaches below the plan. */
   .tray { padding-bottom: 10px; overflow: visible clip; }
@@ -1434,6 +1436,7 @@ class OpusFloorPlanPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
+    this.shadowRoot.addEventListener("focusout", () => this._catchUp());
     // By gateway: its devices and its floors.
     this._gateways = null;
     // What was on the screen last, and when something was put onto the plan.
@@ -1505,14 +1508,54 @@ class OpusFloorPlanPanel extends HTMLElement {
       this._build();
     }
     this._start();
-    if (hass.states !== this._states) {
-      const before = this._states;
-      this._states = hass.states;
-      this._showLive();
-      this._showNews(before);
-      // Not under somebody's finger, and not while something is being typed.
-      if (this._frame && !this._dragging && !["input", "select"].includes(this.shadowRoot.activeElement?.localName) && this._heatNow() !== this._heatDrawn) this._render();
-    }
+    const before = this._lastHass;
+    this._lastHass = hass;
+    if (!before || this._changed(before, hass)) this._showSoon(before?.states);
+  }
+
+  /** The entities whose states this page shows. */
+  _watched() {
+    // Before the devices are here nothing is shown, and what belongs to them is not known.
+    if (!this._gateways) return [];
+    const outputs = [...this._outputs().values()].flatMap((found) => found.outputs);
+    return [...outputs, ...[...this._ownOf.values()].flat().map((entity) => entity.entity_id)];
+  }
+
+  /** Whether Home Assistant tells anything new that this page shows; most news is about something else. */
+  _changed(before, now) {
+    return ["entities", "devices", "connected"].some((part) => before[part] !== now[part])
+      || (before.states !== now.states && this._watched().some((entity) => before.states[entity] !== now.states[entity]));
+  }
+
+  /** Several changes at once are drawn together with the next picture on the screen. */
+  _showSoon(before) {
+    this._newsSince ??= before;
+    // A hidden page gets no pictures, but still has to notice what was done.
+    if (document.hidden) this._showChanges();
+    else this._showing ??= requestAnimationFrame(() => this._showChanges());
+  }
+
+  _showChanges() {
+    const before = this._newsSince;
+    this._forgetChanges();
+    this._showLive();
+    this._showNews(before);
+    // Not under somebody's finger, and not while something is being typed.
+    if (!this._frame || this._dragging || this._heatNow() === this._heatDrawn) return;
+    if (!["input", "select"].includes(this.shadowRoot.activeElement?.localName)) this._render();
+  }
+
+  /** What was held back while something was typed; later, so that the tap that ended it still finds its button. */
+  _catchUp() {
+    clearTimeout(this._catching);
+    this._catching = setTimeout(() => {
+      if (this._started && this._lastHass) this._showSoon(this._lastHass.states);
+    }, 500);
+  }
+
+  _forgetChanges() {
+    if (this._showing) cancelAnimationFrame(this._showing);
+    this._showing = this._newsSince = null;
   }
 
   set narrow(narrow) {
@@ -1537,6 +1580,8 @@ class OpusFloorPlanPanel extends HTMLElement {
 
   disconnectedCallback() {
     this._started = false;
+    this._forgetChanges();
+    clearTimeout(this._catching);
     this._resized?.disconnect();
     Promise.resolve(this._following?.stop?.()).catch(() => {});
     this._following = this._job = null;
@@ -2769,7 +2814,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     this._setBox(paper, [-left, -top, 1 - left, 1 - top].map((line, wall) => line / (wall % 2 ? bottom - top : right - left)));
     const sheet = el("div", { className: "sheet", role: "group", "aria-label": this._fill(texts.plan_label, { name: floor.name }) }, paper);
     // A tall picture is not wider than what fits on the screen.
-    sheet.style.width = `calc(min(100%, max(var(--least, 380px), 100vh - var(--away, 350px)) * ${ratio}) * ${ZOOMS[this._zoom] * spread})`;
+    sheet.style.width = `calc(min(100%, max(var(--least, 380px), var(--steady) - var(--away, 350px)) * ${ratio}) * ${ZOOMS[this._zoom] * spread})`;
     sheet.style.aspectRatio = String(ratio);
     if (floor.image && !plain) {
       const picture = this._picture(floor.image);
