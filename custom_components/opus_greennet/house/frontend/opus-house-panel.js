@@ -241,7 +241,7 @@ const HOUSE_STYLE = `
   .frame { border: 0; background: none; max-height: none; border-radius: 0; padding: 10px 6px; overflow: hidden; overflow: clip; }
   /* An open room fits as well, unless its devices are too close for a finger. Then it is wider and can be swiped. */
   .frame.rolls { overflow: auto hidden; }
-  .sheet:not(.open) { overflow: visible; }
+  .tray { display: contents; } .sheet:not(.open) { overflow: visible; }
   .sheet.open .around { fill: var(--card-background-color); fill-rule: evenodd; opacity: .74; }
   .mark.elsewhere:not(.alarm):not(.linked):not(.partner):not([aria-pressed=true]) { display: none; } .sheet.open .tag.covered { visibility: hidden; }
   /* Its name stands above it, beside the way back, and would only lie on the names of the devices here. */
