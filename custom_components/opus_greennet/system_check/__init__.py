@@ -23,7 +23,7 @@ from ..api import OpusApiError
 from ..bridge_page import Tab, async_add_tab, async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN
 from ..find_actuator import supports_finding
-from ..protocol import metadata_text
+from ..protocol import device_name, metadata_text
 from ..wire import JsonObject, sendable
 from .checks import (
     CLOCK_TOLERANCE,
@@ -251,9 +251,7 @@ def _device_result(
     registered = dr.async_get(hass).async_get_device_by_identifier(
         (DOMAIN, f"{coordinator.eag_id}_{device_id}"), entry.entry_id
     )
-    gateway_name = (
-        device.friendly_id if device else metadata_text(data.get("friendlyId"))
-    )
+    gateway_name = device.friendly_id if device else device_name(data)
     name = (registered.name_by_user or registered.name) if registered else None
     area = (
         ar.async_get(hass).async_get_area(registered.area_id)
