@@ -121,6 +121,7 @@ def fast() -> Iterator[None]:
     with patch.multiple(
         find_actuator,
         BLINK_SECONDS=0.05,
+        FADE_SECONDS=0.0,
         OUTAGE_SECONDS=0.0,
         OUTAGE_RETRY_SECONDS=0.02,
         PAUSE_SECONDS=0.0,
@@ -213,9 +214,21 @@ async def test_the_output_is_switched_over_and_restored(
     result = await _finder(entry).async_find(Output(device_id, channel))
 
     assert result is FindResult.FOUND
-    assert [value for *_, value in actuators.sent] == ["query", *commands]
+    # A dimmer is asked twice, whether it is fading.
+    queries = ["query"] * (2 if device_id == DIMMER else 1)
+    assert [value for *_, value in actuators.sent] == [*queries, *commands]
     assert {sent[:2] for sent in actuators.sent} == {(device_id, channel)}
     assert actuators.level == others
+
+
+async def test_a_fading_dimmer_is_left_alone(
+    entry: ConfigEntry, actuators: Actuators
+) -> None:
+    """Its brightness on the way is not the one to go back to."""
+    actuators.fading = [60, 45]
+    result = await _finder(entry).async_find(Output(DIMMER, 0))
+    assert result is FindResult.STATE_CHANGED
+    assert actuators.commands == []
 
 
 async def test_the_entity_shows_the_restored_state(
