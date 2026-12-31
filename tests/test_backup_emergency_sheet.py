@@ -129,7 +129,7 @@ def test_actuators_are_listed_by_room_in_a_natural_order() -> None:
         "Backup of": sheet["facts"][0][1],
         "Gateway firmware": "1.21.30",
         "Gateway ID": "…C3D4",
-        "Actuators": "5",
+        "Devices that switch": "5",
     }
     assert sheet["warnings"] == []
 
@@ -471,3 +471,20 @@ def test_file_names_fit_every_system(
 ) -> None:
     """The day of the backup comes first; the ID of the gateway is cut."""
     assert file_name(created, gateway, "List", ["", "A1B2C3D4"]) == name
+
+
+@pytest.mark.parametrize(
+    ("language", "created", "shown"),
+    [
+        ("de", "2026-12-24T05:30:00+00:00", "24.12.2026, "),
+        ("en", "2026-12-24T05:30:00+00:00", "2026-12-24 "),
+        ("de", None, "unbekannt"),
+    ],
+)
+def test_the_date_is_written_as_usual(
+    language: str, created: str | None, shown: str
+) -> None:
+    set_language(language)
+    sheet = emergency_sheet(_backup(created=created), {}, [])
+    assert sheet["facts"][0][1].startswith(shown)
+    assert sheet["facts"][0][1] in sheet["page_line"]
