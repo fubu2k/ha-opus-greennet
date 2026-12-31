@@ -1723,3 +1723,44 @@ async def test_what_an_automation_leaves_out_is_not_shown(
     # Whether a template is true is only known when it runs.
     assert found["to"] == [["light.a", "light.c"], []]
     assert found["partly"] is True
+
+
+def test_the_page_opens_after_a_part_of_the_script_was_missing(tmp_path: Path) -> None:
+    """The browser keeps a failed script, so another try needs another address."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    plan = tmp_path / "plan.mjs"
+    plan.write_text(
+        'if (!import.meta.url.includes("&try=")) throw new Error("a part is missing");',
+        encoding="utf-8",
+    )
+    script = f"""
+        globalThis.HTMLElement = class {{
+          replaceChildren(view) {{ this.shown = view; }}
+        }};
+        const pages = {{ "opus-house-view": true }};
+        globalThis.customElements = {{
+          get: (name) => pages[name],
+          define: (name, page) => {{ pages[name] = page; }},
+        }};
+        globalThis.document = {{ createElement: () => ({{}}) }};
+        let waits = 0;
+        const wait = globalThis.setTimeout;
+        globalThis.setTimeout = (again) => (waits += 1) < 5 && wait(again, 0);
+        await import({json.dumps(Path(PANEL_FILE).as_uri())});
+        const page = new pages["opus-house-panel"]();
+        page.panel = {{
+          config: {{ plan_module: {json.dumps(plan.as_uri() + "?v=1")} }},
+        }};
+        await new Promise((done) => wait(done, 300));
+        console.log(JSON.stringify([waits, Boolean(page.shown)]));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    assert json.loads(done.stdout) == [1, True]
