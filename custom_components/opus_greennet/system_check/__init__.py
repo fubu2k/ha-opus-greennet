@@ -32,7 +32,7 @@ from ..device_notes import (
 )
 from ..find_actuator import supports_finding
 from ..page_log import error_text, logged, logged_async
-from ..protocol import metadata_text
+from ..protocol import device_name, metadata_text
 from ..wire import JsonObject, sendable
 from .accepted import ACCEPTABLE, async_register_accept, is_accepted
 from .checks import (
@@ -414,7 +414,7 @@ def _device_result(
         (DOMAIN, f"{coordinator.eag_id}_{device_id}"), entry.entry_id
     )
     gateway_name = (
-        device.friendly_id if device else metadata_text(data.get("friendlyId"))
+        device.friendly_id if device else device_name(data)
     )
     name = (registered.name_by_user or registered.name) if registered else None
     area = (
