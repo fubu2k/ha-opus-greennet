@@ -234,7 +234,7 @@ const HOUSE_STYLE = `
   .top .chip { min-height: 44px; border-radius: 22px; }
   .top .chip[aria-pressed=true] { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
   .wide .work.beside { grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; }
-  .wide .work.beside > .side { top: 0; max-height: calc(100vh - 84px); }
+  .wide .work.beside > .side { top: 0; max-height: calc(100vh - 84px); max-height: calc(100dvh - 84px); }
   .side { display: grid; gap: 14px; align-content: start; }
   .side h2 { font-size: 18px; font-weight: 600; } .side .card { display: grid; gap: 10px; border-radius: 18px; }
   /* A whole floor always fits, so nothing is scrolled here: a plan cut to its rooms would only push a bar below it. */
@@ -727,6 +727,17 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         if (SOCKET.test(this._nameOf(id))) return KIND_ICONS.plug;
       }
       return super._iconOf(id);
+    }
+
+    /** Also devices of other integrations and the scenes. */
+    _watched() {
+      const live = Object.values(this._gateways?.[0]?.live || {});
+      return [...super._watched(), ...live.flatMap(({ id: key }) => [key, ...this._entitiesOf(key)]), ...this._scenes, this._sceneFailed].filter(Boolean);
+    }
+
+    _changed(before, now) {
+      // Scenes are chosen from everything there is.
+      return super._changed(before, now) || (this._choosing && before.states !== now.states);
     }
 
     _statesOf(id, domain) {
@@ -2562,6 +2573,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
 
     _tick() {
       if (this._time) this._time.replaceChildren(...this._clock());
+      // A door bell rings for a minute, whether anything else is told or not.
+      if (this._gateways && !document.hidden) this._showLive();
       if (this._looking === "past" && this._gateways && !document.hidden && Date.now() - this._pastAt > 30000) this._loadPast();
       if (!this._night || !this._gateways) return;
       const alarm = this._gateway.floors.some((floor) => Object.keys(floor.places).some((id) => this._liveOf(id)?.alarm));

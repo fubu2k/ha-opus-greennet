@@ -45,6 +45,7 @@ from ..floor_plan.store import (
 )
 from ..floor_plan.symbols import SIREN, UNKNOWN
 from ..link_plan.plan import async_build_plan
+from ..listeners import async_listen_while_set_up
 from ..page_log import logged, logged_async
 from ..wire import sendable
 from .automations import async_automations
@@ -102,7 +103,12 @@ async def async_setup_house(hass: HomeAssistant) -> None:
                 event.data["old_entity_id"], event.data["entity_id"]
             )
 
-    hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, _entity_changed)
+    async_listen_while_set_up(
+        hass,
+        lambda: hass.bus.async_listen(
+            er.EVENT_ENTITY_REGISTRY_UPDATED, _entity_changed
+        ),
+    )
 
     hass.data[DATA_MODULES] = {
         "module_url": await async_serve_module(hass, PANEL_FILE),
