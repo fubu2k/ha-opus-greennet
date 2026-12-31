@@ -8,6 +8,7 @@ import socket
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
+from unittest.mock import patch
 
 import aiohttp
 import pytest
@@ -1178,6 +1179,17 @@ async def test_nothing_is_put_back_before_the_gateway_is_loaded(
     await wait_until(lambda: not times.pending)
     assert raised == []
     assert _stored(gateway) == {**OLD, "rotationTime": 0}
+
+
+async def test_a_page_that_asks_first_does_not_stop_the_loading(
+    hass: HomeAssistant,
+) -> None:
+    """What a restart left has to go back all the same."""
+    times = async_blind_times(hass)
+    with patch.object(times, "async_load") as load:
+        await async_setup_blind_times(hass)
+        await async_setup_blind_times(hass)
+    load.assert_awaited_once()
 
 
 async def test_a_file_that_cannot_be_looked_at_leaves_no_notice(
