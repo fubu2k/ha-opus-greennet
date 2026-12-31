@@ -304,6 +304,41 @@ def test_a_setting_is_printed_in_the_words_of_the_page() -> None:
     assert ["Green"] == [value for _, value in entry["values"]]
 
 
+@pytest.mark.parametrize(
+    ("language", "title", "fields"),
+    [
+        (
+            "en",
+            "Handover",
+            [
+                "Handed over on (date):",
+                "Handed over by (name and signature):",
+                "Taken over by (name and signature):",
+            ],
+        ),
+        (
+            "de",
+            "Übergabe",
+            [
+                "Übergeben am (Datum):",
+                "Übergeben von (Name und Unterschrift):",
+                "Übernommen von (Name und Unterschrift):",
+            ],
+        ),
+    ],
+)
+def test_a_handover_has_fields_to_fill_in(
+    language: str, title: str, fields: list[str]
+) -> None:
+    set_language(language)
+    try:
+        sheet = emergency_sheet(_backup(), {}, [])
+    finally:
+        set_language("en")
+    assert sheet["handover_title"] == title
+    assert sheet["handover"] == fields
+
+
 def test_the_sheet_says_what_was_not_read() -> None:
     """Stored values and a backup that ended early are named as such."""
     device = _switch("05000001", "Licht", "Bad")

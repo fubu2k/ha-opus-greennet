@@ -1,3 +1,4 @@
+# Has a German twin, water_leak_warning_de.yaml: change both, only the texts differ.
 blueprint:
   name: "Opus GreenNet: water leak, warn"
   description: >-
@@ -26,8 +27,9 @@ blueprint:
       name: Warning
       description: >-
         The actions that deliver the warning, for example a notify action of
-        your phone, a siren or lights. The variable trigger.to_state holds the
-        leak sensor. The default creates a persistent notification.
+        your phone, a siren or lights, or to switch off a socket. Do not choose
+        the socket of a pump or a freezer. The variable trigger.to_state holds
+        the leak sensor. The default creates a persistent notification.
       default:
         - action: persistent_notification.create
           data:
