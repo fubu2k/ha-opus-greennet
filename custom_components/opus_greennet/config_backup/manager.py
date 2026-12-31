@@ -520,6 +520,8 @@ class BackupManager:
         self.copies = StorageCopies(self)
         # A new password is being given to the backups: nothing else may write.
         self._rekeying = False
+        # A backup comes back from the network storage.
+        self._adopting = False
         self.job: dict[str, Any] | None = None
         self._task: asyncio.Task[None] | None = None
         self._deleting = False
@@ -690,7 +692,7 @@ class BackupManager:
 
     def raise_if_busy(self) -> None:
         """Refuse while a job runs, a password is changed or a blind is measured."""
-        if self.running or self._rekeying:
+        if self.running or self._rekeying or self._adopting:
             raise JobError(
                 tr("Something is already running. Wait until it has finished.")
             )
@@ -723,7 +725,7 @@ class BackupManager:
         return tr(
             "The travel time of these blinds may still be too long from measuring, "
             "and the backup keeps it that way: {names}. Put the earlier values back "
-            "under Calibrate blinds, then make a new backup.",
+            "under Calibrate a blind, then make a new backup.",
             names=", ".join(sorted(blinds.values(), key=str.casefold)),
         )
 
@@ -1972,8 +1974,8 @@ class BackupManager:
                 raise JobError(
                     tr(
                         "The travel time of this blind may still be too long from "
-                        "measuring. Put the earlier values back under Calibrate "
-                        "blinds first."
+                        "measuring. Put the earlier values back under Calibrate a "
+                        "blind first."
                     )
                 )
             say(device.label)
@@ -2928,7 +2930,11 @@ class BackupManager:
         # While the password changes it would keep the old one without being counted.
         self.raise_if_busy()
         try:
-            await self.async_executor(self.store.adopt, backup_id, data)
+            self._adopting = True
+            try:
+                await self.async_executor(self.store.adopt, backup_id, data)
+            finally:
+                self._adopting = False
         except OSError as err:
             raise BackupFileError(tr("The backup cannot be stored.")) from err
         self.async_state_changed()

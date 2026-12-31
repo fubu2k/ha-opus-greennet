@@ -771,6 +771,7 @@ async def test_a_full_table_takes_nothing_more(
     [
         ({"roles": ["centralUp"]}, None, "Funktion kennt das Gerät nicht"),
         ({"rocker": "C0CI"}, {"rocker": []}, "Diese Wippe kennt das Gerät nicht"),
+        ({"rocker": "D0DI"}, "two", "kennt nur Wippe A und B"),
         ({"add": [Output(LAMP, 1)]}, None, "Kanäle dieses Geräts"),
         ({}, "eeps", "mit diesem Taster oder Sensor nicht verknüpfen"),
         ({}, "unsupported", "nicht mit einem Taster oder Sensor"),
@@ -785,6 +786,8 @@ async def test_what_a_device_does_not_accept_is_refused(
     inbound = document["linkTablesMetadata"]["inbound"]
     if rules == 504:
         gateway.status[_rules_path(LAMP)] = 504
+    elif rules == "two":
+        inbound["supportedEeps"] = ["F6-02-01"]
     elif rules == "eeps":
         inbound["supportedEeps"] = ["A5-07-01"]
     elif rules == "unsupported":

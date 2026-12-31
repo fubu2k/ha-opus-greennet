@@ -29,7 +29,10 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.dispatcher import (
+    async_dispatcher_connect,
+    async_dispatcher_send,
+)
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 
@@ -47,6 +50,7 @@ from ..const import (
 )
 from ..coordinator import (
     COVER_RUN_TARGET_TOLERANCE,
+    SIGNAL_AVAILABILITY_UPDATE,
     SIGNAL_DEVICE_STATE_UPDATE,
     CommandDelivery,
 )
@@ -238,6 +242,8 @@ class BlindTimes:
     def __init__(self, hass: HomeAssistant) -> None:
         """Start without a session."""
         self.hass = hass
+        # Whether what a restart left was asked for and the tab was added.
+        self.set_up = False
         self.session: Session | None = None
         self.pending: dict[str, Pending] = {}
         self._store: Store[dict[str, Pending]] = Store(hass, 1, STORE_KEY)
@@ -315,6 +321,20 @@ class BlindTimes:
             "session": self._session_state(),
             "max_limit": MAX_LIMIT_SECONDS,
         }
+
+    @callback
+    def async_signals(self) -> list[str]:
+        """Return what tells that something of the blinds has changed."""
+        signals: list[str] = []
+        for entry in self.hass.config_entries.async_loaded_entries(DOMAIN):
+            coordinator = entry.runtime_data.coordinator
+            signals.append(f"{SIGNAL_AVAILABILITY_UPDATE}_{coordinator.eag_id}")
+            signals += [
+                f"{SIGNAL_DEVICE_STATE_UPDATE}_{coordinator.eag_id}_{device.device_id}"
+                for device in coordinator.devices.values()
+                if device.is_cover
+            ]
+        return signals
 
     def _blinds(self, entry: OpusGreenNetConfigEntry) -> list[dict[str, Any]]:
         coordinator = entry.runtime_data.coordinator
@@ -877,6 +897,13 @@ class BlindTimes:
                 )
                 device.local_travel_times = times
                 async_store_travel_times(self.hass, entry, session.device_id, times)
+                # The number of the device shows it as well.
+                async_dispatcher_send(
+                    self.hass,
+                    f"{SIGNAL_DEVICE_STATE_UPDATE}_{coordinator.eag_id}"
+                    f"_{device.device_id}",
+                    device,
+                )
         except Exception as err:
             if not isinstance(err, HomeAssistantError | OSError):
                 _LOGGER.exception("Unexpected error while saving a travel time")
@@ -943,7 +970,12 @@ class BlindTimes:
         # A failed save is only logged by Home Assistant, so look. Else a restart
         # would put the earlier values back.
         disk: Store[dict[str, Pending]] = Store(self.hass, 1, STORE_KEY)
-        if key in (await disk.async_load() or {}) and key not in self.pending:
+        try:
+            kept = key in (await disk.async_load() or {})
+        except HomeAssistantError, OSError:
+            # Nothing is wrong with the blind; storing it once more does no harm.
+            kept = True
+        if kept and key not in self.pending:
             self._store.async_delay_save(lambda: self.pending, SAVE_AGAIN_SECONDS)
 
     async def async_forget(self, entry_id: str, device_id: str) -> None:
@@ -951,7 +983,9 @@ class BlindTimes:
         session = self.session
         if session is not None and session.phase is not Phase.DONE:
             raise MeasuringError("busy")
-        await self._async_forget(_pending_key(entry_id, device_id))
+        # An attempt that is running would write the earlier values all the same.
+        async with self._restoring:
+            await self._async_forget(_pending_key(entry_id, device_id))
         self.async_changed()
 
     async def async_restore(self, entry_id: str, device_id: str) -> None:
@@ -1113,9 +1147,21 @@ class BlindTimes:
         if any(p["entry_id"] == entry.entry_id for p in self.pending.values()):
             entry.async_create_background_task(
                 self.hass,
-                self._async_restore_all(entry.entry_id, (0.0, *RESTORE_DELAYS)),
+                self._async_restore_loaded(entry),
                 f"{DOMAIN} blind times",
             )
+
+    async def _async_restore_loaded(self, entry: OpusGreenNetConfigEntry) -> None:
+        """Wait for the end of the setup; before it nothing can be sent."""
+        changed = asyncio.Event()
+        end = entry.async_on_state_change(changed.set)
+        try:
+            while entry.state is ConfigEntryState.SETUP_IN_PROGRESS:
+                await changed.wait()
+                changed.clear()
+        finally:
+            end()
+        await self._async_restore_all(entry.entry_id, (0.0, *RESTORE_DELAYS))
 
     async def async_end_session(self, entry_id: str | None = None) -> None:
         """End a session because its gateway or Home Assistant goes down.

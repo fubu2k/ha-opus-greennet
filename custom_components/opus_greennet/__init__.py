@@ -725,7 +725,6 @@ async def async_remove_config_entry_device(
         async_store_travel_times(hass, entry, child_ids[0], {})
     if child_ids[0].upper() in device_notes(entry):
         async_set_note(hass, entry, child_ids[0], "")
-    async_forget_alarms(hass, entry, child_ids[0])
     loaded = entry.state is ConfigEntryState.LOADED
     coordinator = entry.runtime_data.coordinator if loaded else None
     await async_set_accepted(hass, entry.entry_id, child_ids[0], [], coordinator)
@@ -737,6 +736,8 @@ async def async_remove_config_entry_device(
         coordinator.async_forget_device(child_ids[0])
         async_forget_presses(hass, entry.entry_id, child_ids[0])
         if deleted_on_gateway:
+            # Only now: a siren that comes back must not be switched like a lamp.
+            async_forget_alarms(hass, entry, child_ids[0])
             # The gateway already deleted it; there is nothing left to offer.
             return True
         # Deleting it on the gateway is only offered; it needs a confirmation.

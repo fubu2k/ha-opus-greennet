@@ -1,4 +1,4 @@
-"""Travel times tab of the page in the sidebar (administrators only).
+"""The page "Calibrate a blind" in the sidebar (administrators only).
 
 It measures how long a blind really travels and stores the result. The blind
 only moves, and a value is only written, when the user presses a button.
@@ -6,6 +6,7 @@ only moves, and a value is only written, when the user presses a button.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -77,9 +78,11 @@ async def async_setup_blind_times(hass: HomeAssistant) -> None:
 
     Without the frontend there is no page, but values are still put back.
     """
-    if DATA_BLIND_TIMES in hass.data:
-        return
     times = async_blind_times(hass)
+    # A page can have asked before, so that it is there does not tell anything.
+    if times.set_up:
+        return
+    times.set_up = True
     await times.async_load()
 
     # Runs before Home Assistant tells everybody that it stops: at that moment
@@ -102,7 +105,7 @@ async def async_setup_blind_times(hass: HomeAssistant) -> None:
             path="blind-times",
             element=PANEL_ELEMENT,
             module_url=await async_serve_module(hass, PANEL_FILE),
-            english="Calibrate blinds",
+            english="Calibrate a blind",
             german="Jalousie einmessen",
             wanted=async_tab_wanted,
             # Reached from the start page and from each blind in the devices.
@@ -135,19 +138,46 @@ def _handle_subscribe(
     """Send the blinds and the measuring, again after every change."""
     times = async_blind_times(hass)
 
+    following: list[Callable[[], None]] = []
+    sent: dict[str, Any] | None = None
+
     @callback
     def _send(*_args: object) -> None:
-        connection.send_event(msg["id"], sendable(times.async_state()))
+        nonlocal sent
+        sent = times.async_state()
+        connection.send_event(msg["id"], sendable(sent))
+
+    @callback
+    def _look(*_args: object) -> None:
+        # Blinds report often, and most of it is not on the page.
+        if times.async_state() != sent:
+            _send()
+
+    @callback
+    def _follow(*_args: object) -> None:
+        while following:
+            following.pop()()
+        following.extend(
+            async_dispatcher_connect(hass, signal, _look)
+            for signal in times.async_signals()
+        )
+
+    @callback
+    def _entry_changed(*_args: object) -> None:
+        _follow()
+        _send()
 
     ends = (
         times.async_listen(_send),
-        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _send),
+        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _entry_changed),
     )
+    _follow()
 
     @callback
     def _end() -> None:
-        for end in ends:
+        for end in (*ends, *following):
             end()
+        following.clear()
 
     connection.subscriptions[msg["id"]] = _end
     connection.send_result(msg["id"])

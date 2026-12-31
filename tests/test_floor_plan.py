@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.auth.models import User
@@ -19,7 +20,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
 
-from custom_components.opus_greennet import async_remove_config_entry_device
+from custom_components.opus_greennet import async_remove_config_entry_device, repairs
 from custom_components.opus_greennet.alarm_outputs import (
     alarm_outputs,
     async_forget_alarms,
@@ -184,6 +185,24 @@ async def test_a_wall_switch_that_only_links_name_gets_a_place(
     # The gateway lists it by now: the place is the device's.
     known[switch] = known[DEVICE]
     assert (await _floors(ask))[0]["places"] == {switch: [0.2, 0.3]}
+    (saved,) = await store.async_export(hass, entry.entry_id)
+    assert saved["places"] == {switch: [0.2, 0.3]}
+    # Neither way of loading a plan gives it a second place.
+    second: Any = {**saved, "name": "B"}
+    for move, places in (
+        (False, [{switch: [0.2, 0.3]}, {}]),
+        (True, [{}, {switch: [0.2, 0.3]}]),
+    ):
+        await store.async_import(
+            hass,
+            entry.entry_id,
+            second,
+            replace=True,
+            known=lambda device: device == switch,
+            move=move,
+        )
+        assert [f["places"] for f in await _floors(ask)] == places
+    await ask("remove_floor", floor_id=(await _floors(ask))[1]["id"])
     await ask("place", device_id=switch, floor_id=floor, at=[0.5, 0.5])
     (saved,) = await store.async_export(hass, entry.entry_id)
     assert saved["places"] == {switch: [0.5, 0.5]}
@@ -675,7 +694,7 @@ async def test_an_alarm_system_hangs_on_an_output(
     for wrong in ({"channel": 9}, {"channel": -1}, {"device_id": "FFFFFF00"}):
         fields = {"device_id": DEVICE, "channel": 0, "on": True} | wrong
         assert await ask("set_alarm", **fields) == "not_found"
-    answer = await ask("set_alarm", device_id=DEVICE, channel=0, on=False)
+    answer = await ask("set_alarm", device_id=DEVICE.lower(), channel=0, on=False)
     assert answer["symbol"] == before
     assert "alarm_outputs" not in entry.options
     assert finder.excluded == frozenset()
@@ -694,6 +713,37 @@ async def test_an_alarm_system_hangs_on_an_output(
     assert (await ask("get"))["gateways"][0]["alarms"] == {}
     gone = await ask("set_alarm", device_id=DEVICE, channel=0, on=True)
     assert gone == "not_found"
+    unknown = {"device_id": "unknown-0123456789abcdef", "at": [0.1, 0.1]}
+    assert await ask("place", floor_id="x", **unknown) == "not_found"
+
+
+@pytest.mark.parametrize("by_gateway", [False, True])
+async def test_an_alarm_system_is_known_until_the_gateway_deletes_the_device(
+    hass: HomeAssistant, entry: Any, ask: Any, by_gateway: bool
+) -> None:
+    """Removed only in Home Assistant it comes back, and must not be switched."""
+    coordinator = entry.runtime_data.coordinator
+    await ask("set_alarm", device_id=DEVICE, channel=0, on=True)
+    registered = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, f"{EURID}_{DEVICE}"), entry.entry_id
+    )
+    assert registered is not None
+    with patch.object(
+        coordinator, "device_deleted_on_gateway", return_value=by_gateway
+    ):
+        assert await async_remove_config_entry_device(hass, entry, registered)
+    assert alarm_outputs(entry) == (set() if by_gateway else {f"{DEVICE}_0"})
+    if by_gateway:
+        return
+    flow = repairs.RemoveDeviceRepairFlow(entry.entry_id, DEVICE, "Sirene")
+    flow.hass = hass
+    with patch.object(coordinator, "async_delete_gateway_device") as delete:
+        delete.side_effect = HomeAssistantError
+        await flow.async_step_confirm({"confirm_delete": True})
+        assert alarm_outputs(entry) == {f"{DEVICE}_0"}
+        delete.side_effect = None
+        await flow.async_step_confirm({"confirm_delete": True})
+    assert not alarm_outputs(entry)
 
 
 async def test_the_page_finds_what_a_device_is_doing(
@@ -1102,11 +1152,14 @@ async def test_a_replacement_takes_the_place_of_the_old_device(
     assert (await _floors(ask))[0]["places"] == {DEVICE: [0.2, 0.3]}
     # A replacement that was placed already stays where it is.
     await ask("place", floor_id=floor, device_id=OTHER, at=[0.5, 0.5])
+    both = {DEVICE: [0.2, 0.3], OTHER: [0.5, 0.5]}
     await store.async_rename_device(hass, entry.entry_id, DEVICE, OTHER)
-    assert (await _floors(ask))[0]["places"] == {OTHER: [0.5, 0.5]}
+    assert (await _floors(ask))[0]["places"] == both
+    await store.async_rename_device(hass, entry.entry_id, OTHER, DEVICE)
+    assert (await _floors(ask))[0]["places"] == both
     # Nothing to move: the file is not touched.
-    await store.async_rename_device(hass, entry.entry_id, DEVICE, new)
-    assert (await _floors(ask))[0]["places"] == {OTHER: [0.5, 0.5]}
+    await store.async_rename_device(hass, entry.entry_id, new, OTHER)
+    assert (await _floors(ask))[0]["places"] == both
 
 
 async def test_the_repeater_is_switched_from_the_plan(

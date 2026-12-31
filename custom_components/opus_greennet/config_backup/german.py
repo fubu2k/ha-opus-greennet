@@ -101,8 +101,8 @@ GERMAN: dict[str, str] = {
     "{name} is now {new}, before it was {old}. The page did not write this, please check by hand.": "{name} ist jetzt {new}, vorher war es {old}. Das hat die Seite nicht geschrieben, bitte von Hand prüfen.",
     " (not the value that was written back)": " (nicht der zurückgespielte Wert)",
     "The backup no longer exists.": "Die Sicherung gibt es nicht mehr.",
-    "The travel time of these blinds may still be too long from measuring, and the backup keeps it that way: {names}. Put the earlier values back under Calibrate blinds, then make a new backup.": "Die Fahrzeit dieser Jalousien ist vom Einmessen vielleicht noch zu lang, und so steht sie auch in der Sicherung: {names}. Setze die früheren Werte unter „Jalousie einmessen“ zurück und mach dann eine neue Sicherung.",
-    "The travel time of this blind may still be too long from measuring. Put the earlier values back under Calibrate blinds first.": "Die Fahrzeit dieser Jalousie ist vom Einmessen vielleicht noch zu lang. Setze zuerst die früheren Werte unter „Jalousie einmessen“ zurück.",
+    "The travel time of these blinds may still be too long from measuring, and the backup keeps it that way: {names}. Put the earlier values back under Calibrate a blind, then make a new backup.": "Die Fahrzeit dieser Jalousien ist vom Einmessen vielleicht noch zu lang, und so steht sie auch in der Sicherung: {names}. Setze die früheren Werte unter „Jalousie einmessen“ zurück und mach dann eine neue Sicherung.",
+    "The travel time of this blind may still be too long from measuring. Put the earlier values back under Calibrate a blind first.": "Die Fahrzeit dieser Jalousie ist vom Einmessen vielleicht noch zu lang. Setze zuerst die früheren Werte unter „Jalousie einmessen“ zurück.",
     "A repeater is being tested. This backup can hold the mode the test has set and not the one from before.": "Gerade wird ein Repeater getestet. In dieser Sicherung kann die Einstellung des Tests stehen und nicht die von vorher.",
     "A blind is being measured. Finish or cancel that first.": "Gerade wird eine Jalousie eingemessen. Beende das zuerst oder brich es ab.",
     "Something is already running. Wait until it has finished.": "Es läuft schon ein Vorgang. Warte, bis er fertig ist.",
@@ -508,6 +508,11 @@ GERMAN: dict[str, str] = {
     "They get no place: {names}": (
         "{label}: Diese Geräte anderer Hersteller gibt es in Home Assistant nicht mehr. "
         "Sie bekommen keinen Platz: {names}"
+    ),
+    "{label}: these devices of other brands are on a floor plan of another gateway "
+    "and stay there: {names}": (
+        "{label}: Diese Geräte anderer Hersteller stehen auf dem Plan eines anderen "
+        "Gateways und bleiben dort: {names}"
     ),
     "{label}: the gateway does not have these devices any more. They get no place on "
     "the floor plans: {names}": (
@@ -1163,6 +1168,7 @@ GERMAN: dict[str, str] = {
     "This device cannot be linked to this wall switch or sensor.": "Dieses Gerät lässt sich mit diesem Taster oder Sensor nicht verknüpfen.",
     "This device does not know this function: {name}": "Diese Funktion kennt das Gerät nicht: {name}",
     "This device does not know this rocker.": "Diese Wippe kennt das Gerät nicht.",
+    "This device only knows rocker A and B.": "Dieses Gerät kennt nur Wippe A und B.",
     "Choose a rocker of the wall switch.": "Wähle eine Wippe des Tasters.",
     "The channels of this device are not as expected.": "Die Kanäle dieses Geräts sind anders als erwartet.",
     "This device cannot be linked to a wall switch or sensor.": "Dieses Gerät lässt sich nicht mit einem Taster oder Sensor verknüpfen.",

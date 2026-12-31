@@ -3207,10 +3207,13 @@ class OpusGreenNetCoordinator:
     async def _async_take_radio_slot(self, priority: int, *, long: bool) -> None:
         """Wait for the single in-flight slot."""
         while True:
-            if priority > PRIORITY_COMMAND:
+            # Taking over or deleting a device has the priority of a command, but
+            # can take as long as reading its settings.
+            slow = long or priority > PRIORITY_COMMAND
+            if slow:
                 await self._slow_requests_allowed.wait()
             await self._radio_queue.acquire(priority, long=long)
-            if priority <= PRIORITY_COMMAND or self._slow_requests_allowed.is_set():
+            if not slow or self._slow_requests_allowed.is_set():
                 return
             # Held back while it was queued: let the commands behind it pass.
             self._radio_queue.release()

@@ -8,18 +8,21 @@ import socket
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
+from unittest.mock import patch
 
 import aiohttp
 import pytest
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.auth.models import User
 from homeassistant.components.frontend import DATA_PANELS
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.setup import async_setup_component
 
 from custom_components.opus_greennet import blind_times, coordinator
@@ -51,6 +54,7 @@ from custom_components.opus_greennet.const import (
     CONF_ALLOW_SETTING_WRITES,
     DOMAIN,
 )
+from custom_components.opus_greennet.coordinator import SIGNAL_DEVICE_STATE_UPDATE
 from tests.fake_gateway import EURID, FakeGateway, device_object, telegram
 from tests.ha_helpers import setup_bridge, wait_until
 
@@ -1091,6 +1095,30 @@ async def test_the_tab_is_only_there_with_a_blind(
     assert async_tab_wanted(hass)
 
 
+async def test_the_list_follows_the_gateway(
+    hass: HomeAssistant, page: Any, entry: ConfigEntry
+) -> None:
+    """A travel time and an outage show without loading the page again."""
+    coordinator = entry.runtime_data.coordinator
+    motor = coordinator.devices[MOTOR]
+    # An answer comes after everything that was sent before it.
+    nothing = {"session": 99, "step": "again"}
+    async with page() as (call, events):
+        assert (await call("subscribe"))["success"]
+        await call("step", **nothing)
+        events.clear()
+        motor.local_travel_times = {0: 17.5}
+        coordinator._dispatch_state(motor)
+        # The same again is not worth a message.
+        coordinator._dispatch_state(motor)
+        await call("step", **nothing)
+        (told,) = events
+        assert {b["name"]: b["travel"] for b in told["blinds"]}["Becker"] == 17.5
+        coordinator._set_gateway_available(False)
+        await call("step", **nothing)
+        assert all(blind["problem"] for blind in events[-1]["blinds"])
+
+
 async def test_only_administrators(
     hass: HomeAssistant, gateway: FakeGateway, page: Any
 ) -> None:
@@ -1125,6 +1153,115 @@ async def test_a_second_setup_changes_nothing(
     await hass.async_stop(force=True)
     assert seen == [{**OLD, "rotationTime": 0}]
     assert session.outcome == "interrupted"
+
+
+async def test_a_device_is_not_deleted_while_a_blind_moves(
+    hass: HomeAssistant, entry: ConfigEntry, gateway: FakeGateway
+) -> None:
+    """A stop would have to wait for it."""
+    coordinator = entry.runtime_data.coordinator
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_ALLOW_SETTING_WRITES: True}
+    )
+    path = f"/devices/{MOTOR}"
+    coordinator.async_commands_only(True)
+    task = hass.async_create_task(coordinator.async_delete_gateway_device(MOTOR))
+    await asyncio.sleep(0.05)
+    assert gateway.requests_to("DELETE", path) == []
+    coordinator.async_commands_only(False)
+    await task
+    assert len(gateway.requests_to("DELETE", path)) == 1
+
+
+async def test_giving_up_waits_for_an_attempt_that_is_running(
+    hass: HomeAssistant,
+    times: BlindTimes,
+    session: Session,
+    entry: ConfigEntry,
+    gateway: FakeGateway,
+) -> None:
+    """Otherwise it says that the raised values stay, and they do not."""
+    gateway.status[CONFIGURATION] = 502
+    await times.async_cancel(session.number)
+    gateway.status.clear()
+    gateway.delays[CONFIGURATION] = 0.1
+    restoring = hass.async_create_task(times.async_restore(entry.entry_id, BLIND))
+    await wait_until(times._restoring.locked)
+    await times.async_forget(entry.entry_id, BLIND)
+    assert restoring.done()
+    assert _stored(gateway) == {**OLD, "rotationTime": 0}
+    assert times.pending == {}
+
+
+async def test_nothing_is_put_back_before_the_gateway_is_loaded(
+    hass: HomeAssistant,
+    times: BlindTimes,
+    session: Session,
+    entry: ConfigEntry,
+    gateway: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first attempt came too early and left a notice for a minute."""
+    gateway.status[CONFIGURATION] = 502
+    await times.async_cancel(session.number)
+    gateway.status.clear()
+    raised: list[Any] = []
+    monkeypatch.setattr(times, "_raise_issue", raised.append)
+    entry._async_set_state(hass, ConfigEntryState.SETUP_IN_PROGRESS, None)
+    times.async_entry_loaded(entry)
+    await asyncio.sleep(0.05)
+    assert raised == [] and times.pending
+    entry._async_set_state(hass, ConfigEntryState.LOADED, None)
+    await wait_until(lambda: not times.pending)
+    assert raised == []
+    assert _stored(gateway) == {**OLD, "rotationTime": 0}
+
+
+async def test_a_page_that_asks_first_does_not_stop_the_loading(
+    hass: HomeAssistant,
+) -> None:
+    """What a restart left has to go back all the same."""
+    times = async_blind_times(hass)
+    with patch.object(times, "async_load") as load:
+        await async_setup_blind_times(hass)
+        await async_setup_blind_times(hass)
+    load.assert_awaited_once()
+
+
+async def test_a_time_kept_here_is_told_to_the_entities(
+    hass: HomeAssistant, times: BlindTimes, entry: ConfigEntry
+) -> None:
+    """The number of the device showed the old one until the next telegram."""
+    told: list[Any] = []
+    signal = f"{SIGNAL_DEVICE_STATE_UPDATE}_{EURID}_{MOTOR}"
+    async_dispatcher_connect(hass, signal, callback(lambda device: told.append(device)))
+    await times.async_start(entry.entry_id, MOTOR, 0, 46)
+    session = times.session
+    assert session is not None
+    session.phase = Phase.READY
+    session.measured = {"down": 20.0, "up": 21.0}
+    await times.async_save(session.number)
+    assert session.outcome == "saved"
+    assert [device.device_id for device in told] == [MOTOR]
+
+
+async def test_a_file_that_cannot_be_looked_at_leaves_no_notice(
+    hass: HomeAssistant,
+    times: BlindTimes,
+    session: Session,
+    gateway: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The blind has its values back all the same."""
+
+    async def fail(self: Any) -> None:
+        raise HomeAssistantError
+
+    monkeypatch.setattr(measuring.Store, "async_load", fail)
+    await times.async_cancel(session.number)
+    assert _stored(gateway) == {**OLD, "rotationTime": 0}
+    assert times.pending == {}
+    assert not [key for key in ir.async_get(hass).issues if "blind_times" in key[1]]
 
 
 def test_the_page_has_both_languages_for_every_code() -> None:
