@@ -716,7 +716,7 @@ class BackupManager:
         return tr(
             "The travel time of these blinds may still be too long from measuring, "
             "and the backup keeps it that way: {names}. Put the earlier values back "
-            "under Calibrate blinds, then make a new backup.",
+            "under Calibrate a blind, then make a new backup.",
             names=", ".join(sorted(blinds.values(), key=str.casefold)),
         )
 
@@ -1965,8 +1965,8 @@ class BackupManager:
                 raise JobError(
                     tr(
                         "The travel time of this blind may still be too long from "
-                        "measuring. Put the earlier values back under Calibrate "
-                        "blinds first."
+                        "measuring. Put the earlier values back under Calibrate a "
+                        "blind first."
                     )
                 )
             say(device.label)
