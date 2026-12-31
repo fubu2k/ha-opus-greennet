@@ -409,20 +409,7 @@ def test_month_limits_over_the_turn_of_the_year() -> None:
 
 
 @pytest.fixture
-def not_busy(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make it noon if the tests run in the hour in which nothing is backed up."""
-    real = dt_util.now
-
-    def now(time_zone: Any = None) -> datetime:
-        at = real(time_zone)
-        return at.replace(hour=12) if at.hour == automatic.BUSY_HOUR else at
-
-    monkeypatch.setattr(dt_util, "now", now)
-
-
-@pytest.fixture
 async def ready(
-    not_busy: None,
     hass: HomeAssistant,
     gateway: FakeGateway,
     admin: User,  # noqa: F811
@@ -790,7 +777,8 @@ async def test_the_time_of_the_gateway_is_read_with_the_device_list(
             "header": {"httpStatus": 200, "content": "devices", "timestamp": time},
         }
 
-    right = dt_util.now().isoformat(timespec="milliseconds").replace("+01:00", "+0100")
+    now = dt_util.as_local(dt_util.utcnow())
+    right = now.isoformat(timespec="milliseconds").replace("+01:00", "+0100")
     with patch.object(gateway, "devices_document", with_time(right)):
         assert (await ready.async_read_stored(entry_id))[2] == right
         assert (await _night(ready))["outcome"] == "unchanged"
