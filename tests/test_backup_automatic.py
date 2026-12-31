@@ -1102,3 +1102,12 @@ async def test_a_backup_at_night_leaves_the_last_result_in_view(
     info = await ready.automatic.async_info()
     assert info["last"]["results"][0]["outcome"] == "saved"
     assert ready.job is by_hand
+
+
+async def test_a_file_of_another_kind_switches_it_off(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    with patch.object(automatic.Store, "async_load", return_value=["enabled"]):
+        info = await BackupManager(hass).automatic.async_info()
+    assert info["enabled"] is False
+    assert "cannot be read, so it is off" in caplog.text
