@@ -956,7 +956,9 @@ class BlindTimes:
         session = self.session
         if session is not None and session.phase is not Phase.DONE:
             raise MeasuringError("busy")
-        await self._async_forget(_pending_key(entry_id, device_id))
+        # An attempt that is running would write the earlier values all the same.
+        async with self._restoring:
+            await self._async_forget(_pending_key(entry_id, device_id))
         self.async_changed()
 
     async def async_restore(self, entry_id: str, device_id: str) -> None:
