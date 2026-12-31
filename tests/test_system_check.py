@@ -254,6 +254,14 @@ def test_linked_devices() -> None:
     assert check.status is Status.ATTENTION
 
 
+def test_a_free_place_in_a_link_table_is_no_device() -> None:
+    free = {"deviceId": "00000000"}
+    check = _check(
+        _raw(linkTables={"inbound": [free], "outbound": [GATEWAY_ENTRY, free]})
+    )
+    assert _codes(check) == []
+
+
 def test_links_of_a_heating_zone_are_checked_too() -> None:
     check = _check(_raw("D1-4B-04", linkTables={"inbound": [{"deviceId": "12345678"}]}))
     assert _codes(check) == ["link_unknown"]
@@ -322,6 +330,8 @@ def test_a_blind_without_a_travel_time_is_not_rated(settings: dict) -> None:
         ("F6-10-00", {"key": "batteryLevel", "value": "3%"}, ["battery_low"]),
         ("F6-10-00", {"key": "batteryLevel", "value": "11%"}, []),
         ("F6-05-02", {"key": "batteryLow", "value": "ok"}, []),
+        # A wind detector: one of its readings.
+        ("F6-05-00", {"key": "energyStorage", "value": "low"}, ["battery_low"]),
         # Sent by units without a battery as well.
         ("D1-4B-05", {"key": "actuatorLowBattery", "value": "warning"}, []),
         ("D1-4B-05", {"key": "actuatorDeactivated", "value": "info"}, NOTICE),

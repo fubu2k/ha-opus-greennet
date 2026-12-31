@@ -162,6 +162,19 @@ async def test_a_window_contact_does_not_move_a_blind(
     assert _ways(outputs[f"{ONE}_0"]) == []
 
 
+async def test_a_window_contact_can_switch_a_lamp(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Only a blind takes it as a lock."""
+    contact = _entry("0190BB01", "D5-00-01")
+    outputs = await _outputs(
+        hass, gateway, _actuator(ONE, ONE_CHANNEL, contact, settings=_off())
+    )
+    (way,) = outputs[f"{ONE}_0"]["ways"]
+    assert way["source"]["id"].endswith("BB01")
+    assert outputs[f"{ONE}_0"]["status"] != "none"
+
+
 async def test_a_button_whose_function_is_not_known_is_not_counted(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
