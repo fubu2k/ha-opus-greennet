@@ -31,6 +31,7 @@ from ..const import (
 from ..enocean_device import EnOceanDevice
 from ..protocol import metadata_text, supports_repeater_state
 from ..radio_path import DBM_RANGE
+from ..readings import CHANNEL_READINGS, READINGS
 from ..wire import JsonObject, as_object, object_items, string_key
 
 # The gateway refuses to configure a device that is received weaker than this
@@ -445,8 +446,13 @@ def _reported_faults(device: EnOceanDevice) -> list[Finding] | None:
     # Some detectors report it as one of their readings, a wind detector for example.
     batteries += [
         bool(low)
+        for spec in (
+            *READINGS.get(device.primary_eep or "", ()),
+            *CHANNEL_READINGS.get(device.primary_eep or "", ()),
+        )
+        if spec.kind == "bool" and spec.device_class == "battery"
         for channel in channels
-        if (low := channel.readings.get("battery_low")) is not None
+        if (low := channel.readings.get(spec.key)) is not None
     ]
     if not is_actuator(device) and not device.is_climate:
         batteries += [
