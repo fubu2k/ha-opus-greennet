@@ -1614,6 +1614,10 @@ async def test_a_backup_holds_the_devices_of_other_brands_apart(
     keys = {lamp, "light.later", "light.gone", "x", _id(hass, DEVICE)}
     assert await client.known_others(keys) == {lamp, "light.later"}
 
+    assert await client.others_elsewhere(gateway, keys) == set()
+    # A gateway that was added later has no plans yet: all of them are elsewhere.
+    assert await client.others_elsewhere("other", {lamp}) == {lamp}
+
     # Only the named ones move; None takes one away.
     second = await plan_store.async_save_floor(hass, gateway, None, "Second")
     there: Any = {**brands[lamp], "floor": "SECOND", "unit": "", "at": [0.1, 0.1]}
@@ -1638,11 +1642,13 @@ async def test_a_backup_holds_the_devices_of_other_brands_apart(
     )
     with failing:
         assert await client.other_brands(gateway) is None
+        assert await client.others_elsewhere(gateway, keys) == set()
     # A dashboard that cannot be read, or is not there, is not taken for an empty one.
     monkeypatch.setattr(house, "_readable", False)
     assert await client.other_brands(gateway) is None
     monkeypatch.delitem(hass.data, DATA_HOUSE)
     assert await client.other_brands(gateway) is None
+    assert await client.others_elsewhere(gateway, keys) == set()
     assert not await client.set_other_brands(gateway, {lamp: None})
 
 
