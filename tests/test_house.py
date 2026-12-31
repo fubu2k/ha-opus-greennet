@@ -622,6 +622,22 @@ def test_a_door_is_never_opened_by_one_tap_or_with_a_code() -> None:
     assert "code:" not in script.split("async _act(")[1].split("_tapDevice(")[0]
 
 
+def test_every_tone_of_a_lock_has_a_colour() -> None:
+    """A jammed lock would otherwise look like a lamp that is on."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'plain(state, "on red")' in script
+    assert '"red"' in re.search(r"this\._tones = \[(.*?)\];", script).group(1)
+    assert ".mark.red .dot {" in script
+
+
+def test_a_page_only_takes_up_what_it_left_itself() -> None:
+    """The house dashboard shares the script of the floor plan."""
+    plan = Path(PANEL_FILE).parents[2] / "floor_plan/frontend/opus-floor-plan-panel.js"
+    script = plan.read_text(encoding="utf-8")
+    assert "if (leftFor?.page === this.localName) {" in script
+    assert "leftFor = { page: this.localName, " in script
+
+
 def test_gas_is_an_alarm_and_stale_air_is_not() -> None:
     """Only what endangers people wakes the dashboard; a stuffy room is a colour."""
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
