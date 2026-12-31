@@ -331,6 +331,7 @@ const HOUSE_STYLE = `
   .mark.stale .dot { background: #ffcc80; color: #4e342e; }
   .mark.waters .dot ha-icon { animation: waters 1.3s ease-in-out infinite alternate; } @keyframes waters { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
   .mark.unlocked .dot { background: #ff9800; color: #3e2723; }
+  .mark.red .dot { background: var(--bad); color: #fff; }
   /* The device reported what it was told, or it did not. */
   .mark.answered .dot { outline: 3px solid var(--good, #43a047); outline-offset: 2px; animation: answered 1.4s ease-out; } @keyframes answered { from { outline-offset: 0; } 40% { outline-offset: 7px; } }
   .mark.silent .dot { outline: 3px dashed #ff9800; outline-offset: 2px; }
@@ -415,7 +416,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       super();
       this._names = true;
       this._strengths = false;
-      this._tones = ["drives", "spins", "plays", "runs", "waters", "blows", "slides", "back", "lifts", "daylight", "sunny", "keys", "stale", "unlocked", "away"];
+      this._tones = ["drives", "spins", "plays", "runs", "waters", "blows", "slides", "back", "lifts", "daylight", "sunny", "keys", "stale", "unlocked", "red", "away"];
       this._automations = [];
       this._showsLines = stored(LINES_KEY) === "on";
       this._tagged = stored(NAMES_KEY) === "on";
