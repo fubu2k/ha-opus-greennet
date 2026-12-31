@@ -110,7 +110,7 @@ function fill(doc, sheet) {
         : shape("rect", "wall", { x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1] }))),
       // A room of several parts is named once, in its first part.
       ...entry.rooms.filter((room, index, all) => all.findIndex((other) => other.name === room.name) === index)
-        .map(({ name, label }) => shape("text", "name", { x: label[0], y: label[1] }, name)),
+        .map(({ name, label, box }) => shape("text", "name", { x: label[0], y: label[1], "data-width": box[2] - label[0] - 8 }, name)),
       ...entry.marks.flatMap(({ number, at }) => [shape("circle", "dot", { cx: at[0], cy: at[1], r: 17 }),
         shape("text", "number", { x: at[0], y: at[1] }, number)]));
     return svg;
@@ -152,13 +152,24 @@ function fill(doc, sheet) {
   doc.body.append(el("footer", "", sheet.footer));
 }
 
+/** Make the name of a room smaller where it would run into the next room. */
+function fitNames(doc) {
+  doc.querySelectorAll(".plan .name").forEach((name) => {
+    const [room, width] = [Number(name.dataset.width), name.getComputedTextLength()];
+    if (width > room && room > 0) name.style.fontSize = `${Math.max(12, Math.floor((22 * room) / width))}px`;
+  });
+}
+
 /** Return a frame that shows the sheet as soon as it is on the page. */
 export function sheetFrame(sheet) {
   const frame = document.createElement("iframe");
   frame.title = sheet.title;
   frame.setAttribute("sandbox", "allow-same-origin allow-modals");
   frame.style.cssText = "width: 100%; height: 60vh; border: 1px solid #888; border-radius: 8px; background: #fff";
-  frame.addEventListener("load", () => fill(frame.contentDocument, sheet), { once: true });
+  frame.addEventListener("load", () => {
+    fill(frame.contentDocument, sheet);
+    fitNames(frame.contentDocument);
+  }, { once: true });
   frame.srcdoc = "<!DOCTYPE html><title></title>";
   return frame;
 }

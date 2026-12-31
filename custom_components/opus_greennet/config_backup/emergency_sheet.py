@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
-from math import acos, hypot, tan
+from itertools import combinations
+from math import acos, atan2, cos, hypot, sin, tan
 from typing import Any
 
 from ..const import (
@@ -23,7 +24,9 @@ from ..const import (
 from .gateway_engine import Places, as_object, firmware, source_eurid, stored_notes
 from .saved_device import (
     PARAMETER_NAMES,
+    ROCKER_VALUES,
     SENDER_EEPS,
+    VALUE_NAMES,
     Link,
     SavedDevice,
     device_labels,
@@ -44,6 +47,9 @@ ID_LENGTH = 8
 # A short serial number would also be found in the middle of other texts.
 MIN_SECRET = 6
 DAY_RE = re.compile(r"\d{4}-\d\d-\d\d")
+# How far apart the numbers on a floor plan are at least; one is 34 wide.
+MARK_DISTANCE = 38
+SPREAD_ROUNDS = 100
 
 
 def gateway_secrets(backup: Mapping[str, Any]) -> list[str]:
@@ -145,6 +151,26 @@ def article_text(device: SavedDevice) -> str:
     return f"{number} ({status})" if status not in ("", tr("current")) else number
 
 
+def _setting(key: str, value: Any, unit: str) -> str:
+    """Return a value as it can be read without knowing what the gateway writes."""
+    if value == "off":
+        return tr("Off")
+    base = key.partition("#")[0]
+    if VALUE_NAMES.get(base) is ROCKER_VALUES and not isinstance(value, str):
+        # A bare number is in no list of the gateway. All 1-channel switches say 0
+        # for rocker A, which is most likely not assigned (docs/devices.md).
+        if base == "functionRockerA" and value == 0:
+            return tr("probably inactive ({value})", value=value_text(value))
+        return f"{tr('unknown')} ({value_text(value)})"
+    return f"{setting_text(key, value)}{unit}"
+
+
+def _repeater(mode: str) -> str:
+    """Return the repeater mode in words."""
+    names = {"off": tr("Off"), "level_1": tr("level 1"), "level_2": tr("level 2")}
+    return names.get(mode, mode)
+
+
 def settings_parts(device: SavedDevice) -> tuple[list[list[str]], str]:
     """Return names and values of the settings, and how many are not on the sheet."""
     shown, left = [], 0
@@ -154,11 +180,11 @@ def settings_parts(device: SavedDevice) -> tuple[list[list[str]], str]:
             if isinstance(value, float) and value.is_integer():
                 value = int(value)
             unit = f" {device.units[key]}" if key in device.units else ""
-            shown.append([parameter_name(key), f"{setting_text(key, value)}{unit}"])
+            shown.append([parameter_name(key), _setting(key, value, unit)])
         elif base != "lastVerticalMovementTime":
             left += 1
     if device.repeater:
-        shown.append([tr("Repeater"), str(device.repeater)])
+        shown.append([tr("Repeater"), _repeater(device.repeater)])
     return shown, tr("{count} more only in the backup", count=left) if left else ""
 
 
@@ -341,6 +367,31 @@ def _label(room: Mapping[str, Any], height: float) -> list[float]:
     return [round(x * PLAN_WIDTH + 10, 1), round(y * height + 28, 1)]
 
 
+def _spread(places: Sequence[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Move numbers that would cover each other apart, a little at a time.
+
+    Those with enough room stay exactly where the device is.
+    """
+    spread = list(places)
+    for _ in range(SPREAD_ROUNDS):
+        moved = False
+        for one, other in combinations(range(len(spread)), 2):
+            (x, y), (x2, y2) = spread[one], spread[other]
+            distance = hypot(x2 - x, y2 - y)
+            if distance >= MARK_DISTANCE - 0.1:
+                continue
+            moved = True
+            # In the same place there is no direction: each pair takes its own.
+            angle = atan2(y2 - y, x2 - x) if distance else float(one + other)
+            across = (MARK_DISTANCE - distance) / 2 * cos(angle)
+            down = (MARK_DISTANCE - distance) / 2 * sin(angle)
+            spread[one] = (x - across, y - down)
+            spread[other] = (x2 + across, y2 + down)
+        if not moved:
+            break
+    return spread
+
+
 def floor_plans(
     floors: Collection[Mapping[str, Any]], names: Mapping[str, tuple[str, str]]
 ) -> list[dict[str, Any]]:
@@ -373,7 +424,10 @@ def floor_plans(
             ),
         )
         marks, legend = [], []
-        for number, (y, x, key) in enumerate(placed, start=1):
+        spread = _spread([(x, y) for y, x, _ in placed])
+        for number, ((_, _, key), (x, y)) in enumerate(
+            zip(placed, spread, strict=True), start=1
+        ):
             name, kind = (tr("Gateway"), "") if key == PLAN_GATEWAY else names[key]
             marks.append({"number": str(number), "at": [round(x, 1), round(y, 1)]})
             legend.append([str(number), name, kind])
