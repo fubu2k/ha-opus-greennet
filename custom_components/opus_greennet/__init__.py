@@ -718,6 +718,9 @@ async def async_remove_config_entry_device(
     ]
     if len(child_ids) != 1:
         return False
+    if child_ids[0].upper() == eag_id.upper():
+        # Added by an earlier version; never offer to delete the gateway itself.
+        return True
     if local_travel_times(entry, child_ids[0]):
         async_store_travel_times(hass, entry, child_ids[0], {})
     if child_ids[0].upper() in device_notes(entry):
