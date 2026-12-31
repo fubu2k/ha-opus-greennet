@@ -237,6 +237,8 @@ class BlindTimes:
     def __init__(self, hass: HomeAssistant) -> None:
         """Start without a session."""
         self.hass = hass
+        # Whether what a restart left was asked for and the tab was added.
+        self.set_up = False
         self.session: Session | None = None
         self.pending: dict[str, Pending] = {}
         self._store: Store[dict[str, Pending]] = Store(hass, 1, STORE_KEY)
