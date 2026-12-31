@@ -137,6 +137,7 @@ const TEXTS = {
       text: "Take a photo of your floor plan or choose a picture of it. The page suggests the rooms and puts the devices into them. You only correct what is wrong.",
       pdf: "A PDF works too, also an electrical plan: its signs for lamps, switches, sockets and detectors show where your devices belong.",
       privacy: "The picture stays in your Home Assistant. Only administrators see it.",
+      everybody: "The picture stays in your Home Assistant. All users of it see it in the dashboard for the house.",
       picture: "Choose a picture or PDF", blank: "Start without a picture" },
     floor_names: ["Ground floor", "Upper floor", "Attic", "Basement", "Garage", "Garden"], next_name: "Floor {number}",
     files: { title: "All plans", text: "Keep them as a file, or take them to another Home Assistant.", save: "Save as a file", load: "Load from a file",
@@ -260,10 +261,10 @@ const TEXTS = {
       fresh: "new", remove: "will be removed", replaces: "replaces: {name}", drop: "Leave it as it is", when: "When should it happen?", outputs: "Which output?",
       check: "Check", discard: "Discard", checking: "Checking. Nothing is written yet …", writing: "Writing and reading back. This can take a minute …",
       checked: "Nothing is written yet. This would change:", unchanged: "There is nothing to change.", back: "Back",
-      access: "Turn on write access first: Settings > Devices & services > Opus GreenNet Bridge > Configure > Write access to device settings.",
+      access: "Turn on write access first: Settings > Devices & services > Opus GreenNet Bridge > Configure > Write access to device settings.", to_access: "Open settings",
       password: "Set a password for the backups first, in the tab Backup. The links are saved before anything is written.", to_password: "Set a password",
       test: "Now test it: use the button or sensor once and see whether every device does what it should.",
-      written: "Written and read back.", partly: "Not everything worked.", undo: "Undo", missing: "The gateway does not know “{name}” any more.",
+      written: "Written and read back.", by_hand: "Something is left for you to do.", partly: "Not everything worked.", undo: "Undo", missing: "The gateway does not know “{name}” any more.",
       lost: "The connection was lost. Please look at the links before you try again.", loading: "Reading the links …", gone: "This device can no longer be linked.",
     },
     tune: {
@@ -309,6 +310,7 @@ const TEXTS = {
       text: "Fotografiere deinen Grundriss oder wähle ein Bild davon. Die Seite schlägt die Räume vor und setzt die Geräte hinein. Du rückst nur noch zurecht, was nicht passt.",
       pdf: "Ein PDF geht auch, ebenso ein Elektroplan: Seine Zeichen für Lampen, Schalter, Steckdosen und Melder zeigen, wo deine Geräte hingehören.",
       privacy: "Das Bild bleibt in deinem Home Assistant. Nur Administratoren sehen es.",
+      everybody: "Das Bild bleibt in deinem Home Assistant. Alle Benutzer sehen es im Haus-Dashboard.",
       picture: "Bild oder PDF wählen", blank: "Ohne Bild beginnen" },
     floor_names: ["Erdgeschoss", "Obergeschoss", "Dachgeschoss", "Keller", "Garage", "Garten"], next_name: "Stockwerk {number}",
     files: { title: "Alle Pläne", text: "Heb sie als Datei auf oder nimm sie in ein anderes Home Assistant mit.", save: "Als Datei speichern", load: "Aus Datei laden",
@@ -432,10 +434,10 @@ const TEXTS = {
       fresh: "neu", remove: "wird entfernt", replaces: "ersetzt: {name}", drop: "So lassen, wie es ist", when: "Wann soll es passieren?", outputs: "Welcher Ausgang?",
       check: "Prüfen", discard: "Verwerfen", checking: "Wird geprüft. Noch wird nichts geschrieben …", writing: "Wird geschrieben und zurückgelesen. Das kann eine Minute dauern …",
       checked: "Noch ist nichts geschrieben. Das würde sich ändern:", unchanged: "Es gibt nichts zu ändern.", back: "Zurück",
-      access: "Schalte zuerst den Schreibzugriff ein: Einstellungen > Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren > Schreibzugriff auf Geräteeinstellungen.",
+      access: "Schalte zuerst den Schreibzugriff ein: Einstellungen > Geräte & Dienste > Opus GreenNet Bridge > Konfigurieren > Schreibzugriff auf Geräteeinstellungen.", to_access: "Einstellungen öffnen",
       password: "Lege zuerst im Reiter Sicherung ein Passwort fest. Vor dem Schreiben werden die Verknüpfungen gesichert.", to_password: "Passwort festlegen",
       test: "Jetzt prüfen: Betätige den Taster oder Sensor einmal und sieh nach, ob jedes Gerät tut, was es soll.",
-      written: "Geschrieben und zurückgelesen.", partly: "Nicht alles hat geklappt.", undo: "Rückgängig machen", missing: "Das Gateway kennt „{name}“ nicht mehr.",
+      written: "Geschrieben und zurückgelesen.", by_hand: "Etwas bleibt für dich zu tun.", partly: "Nicht alles hat geklappt.", undo: "Rückgängig machen", missing: "Das Gateway kennt „{name}“ nicht mehr.",
       lost: "Die Verbindung war weg. Sieh dir bitte die Verknüpfungen an, bevor du es noch einmal versuchst.", loading: "Verknüpfungen werden gelesen …", gone: "Dieses Gerät lässt sich nicht mehr verknüpfen.",
     },
     tune: {
@@ -624,8 +626,11 @@ const STYLE = `
   main.editing .views.main, main.editing .intro, main.editing .units { display: none; }
   main.editing .floors-row { flex-wrap: nowrap; overflow-x: auto; padding: 3px; scrollbar-width: none; } main.editing .floors-row .chip { flex: none; }
   .stage { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
-  .frame { scroll-margin-top: calc(var(--header-height, 56px) + 130px); position: relative; isolation: isolate; overflow: auto; max-height: calc(max(var(--least, 380px), 100vh - var(--away, 350px)) + 4px); border-radius: 16px; border: 1px solid var(--divider-color);
+  .frame { scroll-margin-top: calc(var(--header-height, 56px) + 130px); position: relative; isolation: isolate; overflow: auto; max-height: calc(max(var(--least, 380px), 100vh - var(--away, 350px)) + 14px); border-radius: 16px; border: 1px solid var(--divider-color);
     background: var(--card-background-color); }
+  /* The value of a device at the lower wall reaches below the plan. */
+  .tray { padding-bottom: 10px; overflow: visible clip; }
+  .sheet:not(.open) { overflow: clip visible; }
   .sheet { position: relative; margin: 0 auto; overflow: hidden; touch-action: manipulation; container-type: inline-size; }
   .paper { position: absolute; }
   .sheet.blank .paper { background-color: var(--card-background-color);
@@ -1979,7 +1984,7 @@ class OpusFloorPlanPanel extends HTMLElement {
         this._button("btn", null, empty.blank, () => this._addFloor(), { disabled }),
         this._adding && this._button("btn", null, this._texts.cancel, () => { this._adding = false; this._forgetNew(); this._render(); })),
       !this._adding && el("div", {}, this._button("btn", "mdi:tray-arrow-up", this._texts.files.first, () => this._planFiles.click(), { disabled })),
-      el("p", { className: "muted" }, add.several), el("p", { className: "muted" }, empty.pdf), el("p", { className: "muted" }, empty.privacy));
+      el("p", { className: "muted" }, add.several), el("p", { className: "muted" }, empty.pdf), el("p", { className: "muted" }, this._dashboard ? empty.everybody : empty.privacy));
   }
 
   _floors() {
@@ -2843,7 +2848,7 @@ class OpusFloorPlanPanel extends HTMLElement {
       }));
     if (this._editing && this._mode === "devices") paper.append(...(floor.signs || []).map((sign, at) => this._signNode(sign, at)));
     if (ends.size || this._link) this._showLinks(sheet, paper, floor, whole, ends, [left, top, right, bottom]);
-    const frame = el("div", { className: "frame" }, sheet);
+    const frame = el("div", { className: "frame" }, el("div", { className: "tray" }, sheet));
     const edges = () => {
       frame.classList.toggle("more-left", frame.scrollLeft > 4);
       frame.classList.toggle("more-right", frame.scrollWidth - frame.clientWidth - frame.scrollLeft > 4);
@@ -5600,7 +5605,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const changes = devices.some((device) => device.changes.length);
     const failed = missing.length || devices.some((device) => device.errors.length || device.open?.length);
     return [el("p", { className: "muted" }, changes ? texts.checked : failed ? texts.partly : texts.unchanged), ...this._results(tune.job, this._texts.tune.same),
-      changes && el("p", { className: "muted" }, this._texts.tune.saved), changes && !tune.allowed && this._warn(texts.access),
+      changes && el("p", { className: "muted" }, this._texts.tune.saved), changes && !tune.allowed && this._noAccess(),
       el("div", { className: "row" }, changes && this._button("run", "mdi:upload-network", this._words?.("Write") || "Write", () => this._writeSettings(), { disabled: !tune.allowed }),
         this._button("btn", null, texts.back, () => { Object.assign(tune, { step: "pick", job: null }); this._render(); }))];
   }
@@ -5610,7 +5615,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const { result } = tune.job;
     const wrong = result.missing.length || result.devices.some((device) => device.errors.length || device.open?.length);
     const undo = result.undo_id && this._url("backup", `/${encodeURIComponent(result.undo_id)}`);
-    return [wrong ? this._warn(texts.partly) : el("div", { className: "good", role: "status" }, icon("mdi:check-circle"), texts.written),
+    return [wrong ? this._warn(texts.partly) : this._writtenNote(result),
       ...this._results(tune.job, this._texts.tune.same), !wrong && this._warn(this._texts.tune.test),
       el("div", { className: "row" }, this._button("run", "mdi:check", this._texts.done, () => { this._stopTuning(); this._render(); }),
         undo && this._anchor(undo, { className: "btn" }, texts.undo))];
@@ -6065,6 +6070,13 @@ class OpusFloorPlanPanel extends HTMLElement {
       device.errors.length > 0 && this._warn(...device.errors)])].filter(Boolean);
   }
 
+  /** What is missing for writing, with the way there. */
+  _noAccess() {
+    const { access, to_access: open } = this._texts.links;
+    return el("div", { className: "stack" }, this._warn(access),
+      el("div", {}, this._anchor("/config/integrations/integration/opus_greennet", { className: "btn" }, open)));
+  }
+
   _checkedParts() {
     const texts = this._texts.links;
     const { job, allowed } = this._link;
@@ -6072,9 +6084,16 @@ class OpusFloorPlanPanel extends HTMLElement {
     const failed = job.result.missing.length || job.result.devices.some((device) => device.errors.length || device.open?.length);
     return [el("p", { className: "muted" }, changes ? texts.checked : failed ? texts.partly : texts.unchanged), ...this._results(job),
       changes && el("p", { className: "muted" }, this._words("The present links of all these devices are saved first, so you can undo this.")),
-      changes && !allowed && this._warn(texts.access),
+      changes && !allowed && this._noAccess(),
       el("div", { className: "row" }, changes && this._button("run", "mdi:upload-network", this._words("Write"), () => this._write(), { disabled: !allowed }),
         this._button("btn", null, texts.back, () => { this._link.step = "pick"; this._link.job = null; this._render(); }))];
+  }
+
+  /** What was written is there, unless something is left to do by hand. */
+  _writtenNote(result) {
+    const texts = this._texts.links;
+    if (result.devices.some((device) => device.manual?.length)) return this._warn(texts.by_hand);
+    return el("div", { className: "good", role: "status" }, icon("mdi:check-circle"), texts.written);
   }
 
   _doneParts() {
@@ -6083,7 +6102,7 @@ class OpusFloorPlanPanel extends HTMLElement {
     const wrong = result.missing.length || result.devices.some((device) => device.errors.length || device.open?.length);
     const undo = result.undo_id && this._url("backup", `/${encodeURIComponent(result.undo_id)}`);
     const again = this._button("run", "mdi:check", this._texts.done, () => { this._stopLinking(); this._render(); });
-    return [wrong ? this._warn(texts.partly) : el("div", { className: "good", role: "status" }, icon("mdi:check-circle"), texts.written),
+    return [wrong ? this._warn(texts.partly) : this._writtenNote(result),
       ...this._results(this._link.job), !wrong && this._warn(texts.test),
       el("div", { className: "row" }, again, undo && this._anchor(undo, { className: "btn" }, texts.undo))];
   }

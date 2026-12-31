@@ -418,7 +418,7 @@ export class ProjectView {
     // Map.groupBy is missing in the web view of older phones.
     const rooms = new Map();
     for (const item of items) rooms.set(item.room || "", [...(rooms.get(item.room || "") || []), item]);
-    return el("dl", { className: "rooms" }, ...[...rooms].sort(([a], [b]) => !a - !b || a.localeCompare(b)).map(([room, list]) =>
+    return el("dl", { className: "rooms" }, ...[...rooms].sort(([a], [b]) => !a - !b || a.localeCompare(b, this._page._hass.locale?.language, { numeric: true })).map(([room, list]) =>
       el("div", {}, el("dt", {}, room || t("Without a room")),
         ...list.map((item) => el("dd", {}, `${item.name}, ${item.id}`)))));
   }

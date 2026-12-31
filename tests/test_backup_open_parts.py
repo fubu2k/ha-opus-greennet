@@ -36,6 +36,7 @@ from custom_components.opus_greennet.config_backup.gateway_restore import (
 from custom_components.opus_greennet.config_backup.manager import (
     BackupManager,
     JobError,
+    _masked,
 )
 from custom_components.opus_greennet.config_backup.open_parts import OpenParts
 from custom_components.opus_greennet.config_backup.saved_device import (
@@ -801,3 +802,47 @@ async def test_a_name_that_ends_with_half_an_emoji_can_be_sent(
     await hass.async_block_till_done()
     await manager.open_parts.async_add(backup_id, entry_id, {DEVICE: ["links"]})
     assert b"Lamp" in json_bytes(await manager.async_info())
+
+
+@pytest.mark.parametrize(
+    ("stored", "left", "said"),
+    [
+        (None, {}, False),
+        ({"b": {"e": {"D": ["links"]}}}, {"b": {"e": {"D": ["links"]}}}, False),
+        (["b"], {}, True),
+        ({"b": ["e"]}, {}, True),
+        ({"b": {"e": "D"}}, {}, True),
+        (
+            {"b": {"e": {"C": "links", "B": [1], "D": ["name"]}}},
+            {"b": {"e": {"D": ["name"]}}},
+            True,
+        ),
+    ],
+)
+async def test_of_a_damaged_list_only_the_usable_part_is_taken(
+    hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
+    stored: Any,
+    left: dict[str, Any],
+    said: bool,
+) -> None:
+    with patch.object(Store, "async_load", return_value=stored):
+        parts = OpenParts(hass)
+        assert await parts.async_all(["b"]) == left
+    await parts.async_set("b", "e", "D", ())
+    assert ("is damaged" in caplog.text) is said
+
+
+def test_each_text_is_masked_once_and_everywhere() -> None:
+    asked = []
+
+    def mask(text: str) -> str:
+        asked.append(text)
+        return text.replace("A1B2C3D4", "…")
+
+    value = {"A1B2C3D4": ["x A1B2C3D4", {"name": "x A1B2C3D4"}], "name": ("", 1, None)}
+    assert _masked(value, mask) == {
+        "…": ["x …", {"name": "x …"}],
+        "name": ["", 1, None],
+    }
+    assert sorted(asked) == ["", "A1B2C3D4", "name", "x A1B2C3D4"]

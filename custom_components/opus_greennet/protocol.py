@@ -129,6 +129,14 @@ def _firmware_at_least(version: object, minimum: tuple[int, int, int]) -> bool:
     return tuple(int(part) for part in match.groups()) >= minimum
 
 
+def device_name(data: WireMapping) -> str:
+    """Return the name of a device object; empty when there is nothing to see.
+
+    Some characters nobody can see turn the direction of the text after them.
+    """
+    return clean_text(metadata_text(data.get("friendlyId")))
+
+
 def metadata_text(value: object) -> str:
     """Return a device metadata field as text.
 

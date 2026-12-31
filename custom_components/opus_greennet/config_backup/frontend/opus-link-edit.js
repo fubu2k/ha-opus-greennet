@@ -202,6 +202,8 @@ export const GERMAN = {
   "Change selection": "Auswahl ändern",
   "Link more": "Weitere verknüpfen",
   "Write": "Schreiben",
+  "By hand: {names}. Something is left for you to do there, the check says what.":
+    "Von Hand: {names}. Dort bleibt etwas für dich zu tun. Was es ist, steht im Ergebnis der Prüfung.",
   "Write these links now?": "Diese Verknüpfungen jetzt schreiben?",
   "The present links of all these devices are saved first, so you can undo this.":
     "Vorher werden die jetzigen Verknüpfungen aller dieser Geräte gesichert, du kannst es also rückgängig machen.",
@@ -758,7 +760,7 @@ export class LinkEditView {
     // Wall switches first, then sensors, then the buttons of the actuators.
     const outputs = new Set(this._choice.outputs.map((output) => output.key));
     const place = (sender) => (outputs.has(sender.key) ? 2 : sender.buttons ? 0 : 1);
-    const senders = [...this._choice.senders].sort((a, b) => place(a) - place(b) || this._name(a).localeCompare(this._name(b)));
+    const senders = [...this._choice.senders].sort((a, b) => place(a) - place(b) || this._name(a).localeCompare(this._name(b), this._page._hass.locale?.language, { numeric: true }));
     this._rows = senders.map((sender) => {
       const targets = linked.get(sender.key)?.size;
       const kind = place(sender) === 2 ? "Buttons on the device itself" : this._kindOf(sender)[0];
@@ -824,7 +826,7 @@ export class LinkEditView {
     const { el, t } = this._kit;
     const page = this._page;
     const receiver = this._receiver;
-    const devices = [...receiver.devices].sort((a, b) => this._name(a).localeCompare(this._name(b)));
+    const devices = [...receiver.devices].sort((a, b) => this._name(a).localeCompare(this._name(b), this._page._hass.locale?.language, { numeric: true }));
     const writable = devices.filter((device) => device.writable);
     const text = el("span", {});
     const chosen = () => writable.filter(({ key }) => this._changed.get(key));
@@ -952,7 +954,7 @@ export class LinkEditView {
       return { link, linked: Boolean(link && same(link.roles, this._task.roles)) };
     };
     const outputs = this._choice.outputs.filter((output) => this._fits(output) || (this._suits(this._task, output) && state(output).linked))
-      .sort((a, b) => state(b).linked - state(a).linked || this._outputName(a).localeCompare(this._outputName(b)));
+      .sort((a, b) => state(b).linked - state(a).linked || this._outputName(a).localeCompare(this._outputName(b), this._page._hass.locale?.language, { numeric: true }));
     const id = (output) => `${output.key} ${output.channel}`;
     const on = (output) => this._changed.get(id(output)) ?? state(output).linked;
     const set = (output, value) => {
@@ -1107,12 +1109,14 @@ export class LinkEditView {
 
   _write(job, gateway) {
     const { t } = this._kit;
+    const left = job.result.devices.filter((device) => device.manual.length).map((device) => device.name);
     this._page._confirm(t(this._receiver ? "Remove this receiver now?" : "Write these links now?"), [
       t("To: {gateway}", { gateway: gateway.title }),
       job.result.devices.filter((device) => device.changes.length).map((device) => device.name).join(", "),
+      left.length > 0 && t("By hand: {names}. Something is left for you to do there, the check says what.", { names: left.join(", ") }),
       t("The present links of all these devices are saved first, so you can undo this."),
       t(this._receiver ? "These devices go on reporting to the gateway in use." : "From then on the buttons work directly, also without Home Assistant."),
-    ], t("Write"), () => this._run(() => this._page._ws("gateway_restore", { check_id: job.id })));
+    ].filter(Boolean), t("Write"), () => this._run(() => this._page._ws("gateway_restore", { check_id: job.id })));
   }
 
   /** Apply the search and the number of chosen devices without rendering. */

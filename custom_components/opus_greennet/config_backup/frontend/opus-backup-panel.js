@@ -647,6 +647,7 @@ const STYLE = `
   .item:hover { background: var(--soft); }
   .item .open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 16px; padding: 10px 8px; border: 0;
     background: transparent; text-align: left; opacity: 1; border-radius: 14px; }
+  .open > .tight { flex: 1; }
   .device { display: flex; align-items: center; gap: 16px; padding: 12px 8px; border-radius: 14px; cursor: pointer; }
   .device:hover { background: var(--soft); }
   .device.missing { cursor: default; }
@@ -2443,8 +2444,11 @@ class OpusBackupPanel extends HTMLElement {
   _writtenHead(job, ...actions) {
     const wrong = this._wrong(job);
     const open = job.result.devices.some((device) => device.open?.length);
-    return this._jobHead(job, wrong || open ? "warn" : "good", wrong || open ? "mdi:alert" : "mdi:check",
-      t(wrong ? "Not everything worked." : open ? "Not everything is confirmed yet." : "Everything has arrived and was read back."), ...actions);
+    const manual = job.result.devices.some((device) => device.manual?.length);
+    const fine = !wrong && !open && !manual;
+    return this._jobHead(job, fine ? "good" : "warn", fine ? "mdi:check" : "mdi:alert",
+      t(wrong ? "Not everything worked." : open ? "Not everything is confirmed yet." : manual ? "Something is left for you to do."
+        : "Everything has arrived and was read back."), ...actions);
   }
 
   // -- one backup -----------------------------------------------------------

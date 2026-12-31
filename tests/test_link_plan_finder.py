@@ -345,7 +345,7 @@ async def test_the_command_reports_until_it_is_stopped_or_the_page_is_closed(
         assert (await ws.receive_json())["event"] == {"event": "start", "seconds": 60}
         await gateway.push(_press(SWITCH))
         event = (await ws.receive_json(timeout=10))["event"]
-        assert (event["device"]["name"], event["button"]) == ("Hall ?", "A0")
+        assert (event["device"]["name"], event["button"]) == ("Hall", "A0")
         await ws.send_json({"id": 2, "type": "unsubscribe_events", "subscription": 1})
         assert (await ws.receive_json())["success"]
         assert _listeners(entry) == 0
