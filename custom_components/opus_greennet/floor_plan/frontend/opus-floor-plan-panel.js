@@ -3665,13 +3665,14 @@ class OpusFloorPlanPanel extends HTMLElement {
     }
     asks.splice(at, 1);
     maybe.at = Math.min(at, asks.length - 1);
+    // Saving draws the page again, so nothing may be left to ask by then.
+    if (!asks.length) this._maybes.delete(floor.id);
     if (kind && options) {
       const others = [...now.rooms];
       const rooms = options[pick].map((room) => { const named = { ...room, name: this._freshName(others) }; others.push(named); return named; });
       this._saveRooms(now, [...now.rooms, ...rooms]);
       if (openings.length) this._saveOpenings(now, [...(now.openings || []), ...openings].slice(0, MOST_OPENINGS));
     } else if (kind) this._saveOpenings(now, [...(now.openings || []), { ...opening, kind }].slice(0, MOST_OPENINGS));
-    if (!asks.length) this._maybes.delete(floor.id);
     this._render();
   }
 
