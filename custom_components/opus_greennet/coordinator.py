@@ -1628,7 +1628,7 @@ class OpusGreenNetCoordinator:
         self._unknown_devices.pop(device_id, None)
         listed = EnOceanDevice(
             device_id=device_id,
-            friendly_id=protocol.metadata_text(data.get("friendlyId")) or device_id,
+            friendly_id=protocol.device_name(data) or device_id,
             eeps=object_items(data.get("eeps")),
             manufacturer=protocol.metadata_text(data.get("manufacturer")),
             physical_device=protocol.metadata_text(data.get("physicalDevice")),
@@ -1837,7 +1837,7 @@ class OpusGreenNetCoordinator:
             translation_key=ISSUE_NEW_DEVICE,
             translation_placeholders=markdown_placeholders(
                 device_id=device_id,
-                name=protocol.metadata_text(data.get("friendlyId")) or device_id,
+                name=protocol.device_name(data) or device_id,
             ),
         )
 
