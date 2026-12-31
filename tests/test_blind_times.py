@@ -16,6 +16,7 @@ from homeassistant.auth.models import User
 from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -1119,6 +1120,25 @@ async def test_a_second_setup_changes_nothing(
     await hass.async_stop(force=True)
     assert seen == [{**OLD, "rotationTime": 0}]
     assert session.outcome == "interrupted"
+
+
+async def test_a_file_that_cannot_be_looked_at_leaves_no_notice(
+    hass: HomeAssistant,
+    times: BlindTimes,
+    session: Session,
+    gateway: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The blind has its values back all the same."""
+
+    async def fail(self: Any) -> None:
+        raise HomeAssistantError
+
+    monkeypatch.setattr(measuring.Store, "async_load", fail)
+    await times.async_cancel(session.number)
+    assert _stored(gateway) == {**OLD, "rotationTime": 0}
+    assert times.pending == {}
+    assert not [key for key in ir.async_get(hass).issues if "blind_times" in key[1]]
 
 
 def test_the_page_has_both_languages_for_every_code() -> None:
