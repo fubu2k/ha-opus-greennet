@@ -65,7 +65,7 @@ def timers(monkeypatch: pytest.MonkeyPatch) -> list[tuple[float, Callable[..., A
     """Record the end-of-learn-mode timers instead of waiting for them."""
     scheduled: list[tuple[float, Callable[..., Any]]] = []
     monkeypatch.setattr(
-        "custom_components.opus_greennet.coordinator.async_call_later",
+        "custom_components.opus_greennet.gateway.learn_mode.async_call_later",
         lambda hass, delay, action: (
             scheduled.append((float(delay), action)) or MagicMock()
         ),
@@ -304,6 +304,37 @@ async def test_a_rejected_login_is_reported_and_not_repeated(
     # The rejected login asks for new credentials; no end is shown.
     coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
     assert coordinator.learn_mode_ends_at is None
+
+
+async def test_a_rejected_login_makes_the_gateway_unavailable(
+    hass: HomeAssistant, gateway: FakeGateway, timers: list
+) -> None:
+    entities = await _setup(hass, gateway)
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    assert coordinator.available
+    gateway.status[PATH] = 401
+
+    with pytest.raises(HomeAssistantError):
+        await _press(hass, entities["start"])
+
+    assert not coordinator.available
+
+
+async def test_a_rejection_does_not_show_the_id_of_the_gateway(
+    hass: HomeAssistant, gateway: FakeGateway, timers: list
+) -> None:
+    entities = await _setup(hass, gateway)
+    gateway.responses[PATH] = {
+        "header": {"httpStatus": 400, "message": f"{EURID} is busy"}
+    }
+
+    with pytest.raises(HomeAssistantError) as raised:
+        await _press(hass, entities["start"])
+
+    assert raised.value.translation_key == "learn_mode_rejected"
+    reason = (raised.value.translation_placeholders or {})["reason"]
+    assert reason.endswith("is busy")
+    assert EURID not in reason
 
 
 # ── late answers ───────────────────────────────────────────────────────────
