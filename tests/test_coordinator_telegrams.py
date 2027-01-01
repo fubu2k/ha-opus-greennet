@@ -365,6 +365,7 @@ async def test_unknown_senders_are_bounded(coord, dispatch) -> None:
         coord._telegrams.handle(
             _telegram([{"key": "switch", "value": "on"}], device_id=f"X{index}")
         )
+        coord._inventory._lookup_count = 0  # the lookup has ended
     assert len(coord._inventory._unknown) == UNKNOWN_DEVICE_LIMIT
     # The oldest senders made room; the most recent ones are kept.
     assert "X0" not in coord._inventory._unknown
