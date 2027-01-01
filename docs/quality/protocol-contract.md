@@ -253,8 +253,9 @@ pretty-printed JSON documents back to back without delimiters
   reads bypass the queue. **[Code][Test]**
 - A command that waited more than 8 seconds behind something else than commands
   is not sent if a newer one for the same output waits and leaves nothing of it;
-  the newer one is sent however long it waited. Stop, blockage and the answer of
-  an AutoLock handle are never replaced. **[Code][Test]**
+  the newer one is sent however long it waited. A position with an angle or a
+  reference run is only replaced by one that sets these too. Stop, blockage,
+  fully opening a blind and the answer of an AutoLock handle are never replaced. **[Code][Test]**
 - A queued background status check is dropped before sending if feedback or a
   newer command made it unnecessary (`superseded`). **[Code][Test]**
 - A rejected repeat of an accepted blind movement preserves the original

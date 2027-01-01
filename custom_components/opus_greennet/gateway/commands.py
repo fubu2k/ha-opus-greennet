@@ -164,17 +164,21 @@ def command_replaces(
     """Return whether nothing of an older command is left after a newer one.
 
     Both are for the same output. What blocks, unblocks or stops is never
-    replaced, and neither is a brightness by switching on.
+    replaced, and neither is a brightness by switching on. Opening a blind is not
+    either: it can be for the wind or a door, and the newer one can still fail.
     """
+    if blind_move(older) is BlindMove.OPENS:
+        return False
     new = {function.get("key"): function.get("value") for function in newer}
     old = {function.get("key") for function in older} - {KEY_CHANNEL}
-    moving = {KEY_POSITION, KEY_ANGLE, KEY_REPOSITIONING}
-    if new.get(KEY_STOP) == "true" or (KEY_POSITION in new and KEY_POSITION in old):
-        return old <= moving
+    if new.get(KEY_STOP) == "true":
+        return old <= {KEY_POSITION, KEY_ANGLE, KEY_REPOSITIONING}
     if KEY_DIMMER in new or new.get(KEY_SWITCH) == "off":
         return old <= {KEY_SWITCH, KEY_DIMMER, KEY_RAMPING_MODE}
     return old <= set(new) & {
+        KEY_POSITION,
         KEY_ANGLE,
+        KEY_REPOSITIONING,
         KEY_SWITCH,
         KEY_TEMPERATURE_SETPOINT,
         KEY_HEATER_MODE,
