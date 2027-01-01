@@ -8,6 +8,10 @@ const {
   isOutside, outline, roomyBox, share, sizeOf, svg, tell,
 } = await import(partOfPage("opus-plan-tools.js"));
 
+/** Where the name of a room can go when a device is on it, the nearest place first. */
+const WAYS = [0, 6, 12, 18, 24, 30, 36, 42, 56, 72, 90, 110, 130].flatMap((y) => [0, 8, 16, 24, 32, 40, 56, 72].map((x) => [x, y]))
+  .sort((a, b) => a[0] + a[1] - b[0] - b[1]);
+
 export const withHouse = (Base) => class extends Base {
   // -- the whole house ------------------------------------------------------------
 
@@ -296,8 +300,105 @@ export const withHouse = (Base) => class extends Base {
 
   /** Nobody needs the name of the room it is in in front of each device: that one stands there already. */
   _shortName(name, room) {
-    const rest = room && name.toLowerCase().startsWith(room.toLowerCase()) ? name.slice(room.length) : "";
-    return /^[\s\-_.:,/]+\S/.test(rest) ? rest.replace(/^[\s\-_.:,/]+/, "") : name;
+    if (!room) return name;
+    const [whole, part] = [name.toLowerCase(), room.toLowerCase()];
+    const gap = /^[\s\-_.:,/]+/;
+    const after = whole.startsWith(part) ? name.slice(part.length) : "";
+    if (gap.test(after) && after.replace(gap, "")) return after.replace(gap, "");
+    const before = whole.endsWith(part) ? name.slice(0, -part.length) : "";
+    return before.replace(/[\s\-_.:,/]+$/, "") !== before && before.replace(/[\s\-_.:,/]+$/, "") || name;
+  }
+
+  /** Every name is there in full and covers nothing; where there is no room for it, a tap on the device tells it. */
+  _placeNames() {
+    const sheet = this._frame?.querySelector(".sheet");
+    if (!sheet || this._house) return;
+    const paper = this._paper.getBoundingClientRect();
+    const boxOf = (node) => {
+      const { left, top, right, bottom } = node.getBoundingClientRect();
+      return [left - paper.left, top - paper.top, right - paper.left, bottom - paper.top];
+    };
+    const moved = (box, x, y) => [box[0] + x, box[1] + y, box[2] + x, box[3] + y];
+    const meets = (one, other) => one[0] < other[2] - 1 && one[2] > other[0] + 1 && one[1] < other[3] - 1 && one[3] > other[1] + 1;
+    const within = (one, other) => one[0] >= other[0] && one[1] >= other[1] && one[2] <= other[2] && one[3] <= other[3];
+    const ofRoom = (box) => box.map((line, wall) => line * (wall % 2 ? paper.height : paper.width));
+    const seen = (node) => node.getClientRects().length > 0;
+    const taken = [...this._paper.querySelectorAll(".mark .dot, .mark .measured, .mark .degrees, .crowd .ring")].filter(seen).map((node) => [node.closest(".mark"), boxOf(node)]);
+    const free = (box, own) => !taken.some(([of, other]) => (of !== own || !own) && meets(box, other));
+    const text = document.createRange();
+    for (const label of this._paper.querySelectorAll(".label:not(.middle):not(.wide)")) {
+      if (!seen(label)) continue;
+      text.selectNodeContents(label);
+      const room = ofRoom(label._room);
+      const full = Number.parseFloat(getComputedStyle(label).fontSize);
+      const measure = () => {
+        const box = boxOf(text);
+        box[2] = Math.min(box[2], boxOf(label)[2]);
+        return box;
+      };
+      let box = null;
+      let way = null;
+      // Close to its corner, a little smaller if that is enough; only then further into the room.
+      for (const [size, near] of [[1, true], [0.9, true], [0.8, true], [1, false]]) {
+        if (size < 1 && full * size < 11) continue;
+        label.style.fontSize = `${full * size}px`;
+        box = measure();
+        way = WAYS.find(([x, y]) => (!near || x + y <= 24) && free(moved(box, x, y), null) && (!(x || y) || within(moved(box, x, y), room)));
+        if (way) break;
+      }
+      if (way) label.style.translate = `${way[0]}px ${way[1]}px`;
+      taken.push([null, moved(box, ...(way || [0, 0]))]);
+    }
+    const roll = this._frame.scrollWidth > this._frame.clientWidth + 1;
+    const edge = boxOf(sheet.classList.contains("open") || roll ? sheet : this._frame);
+    const first = (mark) => (mark.getAttribute("aria-pressed") === "true" ? 2 : mark.classList.contains("linked") ? 1 : 0);
+    for (const mark of [...this._paper.querySelectorAll(".mark")].sort((a, b) => first(b) - first(a))) {
+      const tag = mark.querySelector(".tag");
+      if (!tag || !seen(tag)) continue;
+      const name = tag.querySelector(".name");
+      const dot = boxOf(mark.querySelector(".dot"));
+      const own = taken.filter(([of]) => of === mark).map(([, box]) => box);
+      const low = Math.max(...own.map((box) => box[3]));
+      const key = this._roomAt(this._floor, this._floor.places[mark.dataset.focus.slice(5)]);
+      const room = this._floor.rooms.filter((one) => key !== null && this._keyOf(this._floor, one) === key).map((one) => ofRoom(one.box));
+      let best = null;
+      for (const width of [130, 96, 72]) {
+        name.style.width = "";
+        name.style.maxWidth = `${width}px`;
+        // Words stay whole, unless one alone is wider than any name may be.
+        if (width < 130 && name.scrollWidth > name.clientWidth) break;
+        text.selectNodeContents(name);
+        const wide = Math.ceil(text.getBoundingClientRect().width) + 1;
+        name.style.width = `${wide}px`;
+        const box = boxOf(tag);
+        const [w, h] = [box[2] - box[0], box[3] - box[1]];
+        const middle = (dot[0] + dot[2]) / 2;
+        const rows = [[low + 2, 0], [dot[1] - h - 2, 1]];
+        if (mark.classList.contains("above")) rows.reverse();
+        const sides = [0, 10, -10, 20, -20, 30, -30, 42, -42].filter((x) => Math.abs(x) <= w / 2);
+        const spots = [...sides.flatMap((x) => rows.map(([y]) => [middle - w / 2 + x, y])),
+          [dot[2] + 3, (dot[1] + dot[3] - h) / 2], [dot[0] - w - 3, (dot[1] + dot[3] - h) / 2]].map(([x, y]) => [x, y, x + w, y + h]);
+        // Most of a name stays in the room, or it would look as if the device belonged next door.
+        const home = (spot) => !room.length || room.some((one) => Math.max(0, Math.min(spot[2], one[2]) - Math.max(spot[0], one[0]))
+          * Math.max(0, Math.min(spot[3], one[3]) - Math.max(spot[1], one[1])) > 0.7 * w * h);
+        const fits = spots.filter((spot) => within(spot, edge) && free(spot, mark) && home(spot));
+        const inner = fits.find((spot) => room.some((one) => within(spot, one)));
+        if (inner || (fits.length && !best)) best = { spot: inner || fits[0], wide, width, box };
+        if (inner) break;
+      }
+      if (!best && first(mark)) {
+        // What was asked for is told in any case, and stays on the screen.
+        const box = boxOf(tag);
+        const x = Math.max(edge[0] + 4 - box[0], Math.min(0, edge[2] - 4 - box[2]));
+        best = { spot: moved(box, x, 0), wide: Number.parseFloat(name.style.width), width: Number.parseFloat(name.style.maxWidth), box };
+      }
+      tag.classList.toggle("covered", !best);
+      if (!best) continue;
+      name.style.maxWidth = `${best.width}px`;
+      name.style.width = `${best.wide}px`;
+      tag.style.translate = `${Math.round(best.spot[0] - best.box[0])}px ${Math.round(best.spot[1] - best.box[1])}px`;
+      taken.push([null, best.spot]);
+    }
   }
 
   _iconOf(id) {

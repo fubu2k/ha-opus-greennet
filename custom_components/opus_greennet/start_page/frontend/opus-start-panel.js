@@ -296,7 +296,7 @@ const STYLE = `
     font: inherit; font-weight: 500; text-decoration: none; cursor: pointer; }
   .btn.plain { background: transparent; box-shadow: inset 0 0 0 1px var(--divider-color); }
   .btn:disabled { opacity: .5; cursor: default; }
-  .btn.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .btn.primary { background: color-mix(in srgb, var(--primary-color) 82%, #000); color: var(--text-primary-color, #fff); }
   @media (max-width: 600px) {
     main { padding: 16px 12px 40px; gap: 14px; }
     .three, .two { gap: 10px; }
