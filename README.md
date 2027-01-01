@@ -173,6 +173,11 @@ its own and allow only Home Assistant and the computer you manage it from to
 connect to it (TCP port 8080, with WebUI 2026 port 443), not tablets, guests or
 other smart devices.
 
+If you also limit what the gateway itself may reach, keep name resolution (DNS,
+port 53 over UDP and TCP) and time synchronisation (NTP, UDP port 123) open to your
+router or the servers you use. The integration does not need either of them, but the
+gateway's clock does.
+
 ### Write access to device settings
 
 Settings that change an actuator (the number and select entities except *Travel
