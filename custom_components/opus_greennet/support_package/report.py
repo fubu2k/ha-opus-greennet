@@ -158,7 +158,7 @@ def _written(
         (
             length
             for secret in secrets
-            for length in range(least, len(secret))
+            for length in range(least, min(len(secret), len(folded) + 1))
             if folded.endswith(secret[:length].casefold())
         ),
         default=0,
