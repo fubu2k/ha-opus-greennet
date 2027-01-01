@@ -459,6 +459,33 @@ async def test_nothing_goes_on_without_the_replacement(setup: Setup) -> None:
     assert entity.unique_id == f"{setup.gateway.eurid}_{OLD}"
 
 
+@pytest.mark.parametrize("status", [400, 502])
+async def test_nothing_goes_on_if_only_the_name_is_taken(
+    setup: Setup, status: int
+) -> None:
+    """Settings and links that were sent but refused are not on the replacement."""
+    await setup.check()
+    for part in ("configuration", "linkTables"):
+        setup.gateway.status[f"PUT /devices/{NEW}/{part}"] = status
+    done = await setup.write()
+    assert done["devices"][0]["errors"]
+    assert done["devices"][1]["errors"] == [FAILED]
+    assert done["home"]["error"] == FAILED and not done["home"]["moved"]
+    assert {path.split("/")[2] for _, path in _writes(setup.gateway)} == {NEW}
+    entity = setup.registry.entities["cover.bad"]
+    assert entity.unique_id == f"{setup.gateway.eurid}_{OLD}"
+
+
+@pytest.mark.parametrize("refused", ["configuration", "linkTables"])
+async def test_it_goes_on_if_a_part_has_arrived(setup: Setup, refused: str) -> None:
+    """The rest can be written later: the replacement is in use already."""
+    await setup.check()
+    setup.gateway.status[f"PUT /devices/{NEW}/{refused}"] = 502
+    done = await setup.write()
+    assert done["devices"][0]["errors"]
+    assert done["home"]["moved"]
+
+
 async def test_a_replacement_that_is_still_read_in(setup: Setup) -> None:
     """Then the others are not even asked."""
     setup.device(NEW)["operable"] = False
