@@ -1,27 +1,43 @@
 # Upgrading
 
-- [Testing 1.4.0 beta 3](#testing-140-beta-3)
+- [Installing and leaving the Roadmap Preview](#installing-and-leaving-the-roadmap-preview)
 - [Switching to WebUI 2026](#switching-to-webui-2026)
 - [From an MQTT version (0.x)](#from-an-mqtt-version-0x)
 - [From the community test versions](#from-the-community-test-versions)
 
-## Testing 1.4.0 beta 3
+## Installing and leaving the Roadmap Preview
 
-Install **v1.4.0b3** in the Marketplace and restart Home Assistant. The
-[backup page](backup-page.md) appears for administrators. Run a standard
+The preview has no releases of its own. The Marketplace always installs the
+current state of its `main` branch, so **Install other version** offers no older
+state to return to. Its version ends in `.post1`, which tells it apart from the
+beta of the original project with the same number.
+
+Before you install or update it:
+
+1. Create a full Home Assistant backup and keep a copy of
+   `custom_components/opus_greennet`.
+2. Update, restart Home Assistant and check the version under **Settings →
+   Devices & services → Opus GreenNet Bridge**.
+
+The [backup page](backup-page.md) appears for administrators. Run a standard
 backup first. Open it and choose **Check** to preview a restore without
 enabling writes. **Write back** changes device behavior and requires write
 access and confirmation. Rolling back the integration cannot reverse those
 changes. After an interruption check the current device state and **Check
 what is open** before continuing.
 
-Import [sun shading](examples.md#blueprints) separately. If you already
-use the beta 1 blueprint, you can select the rocker directly in the
-automation. The beta 2 blueprints work unchanged in beta 3.
+Import [sun shading](examples.md#blueprints) and the other blueprints separately.
+An update of the integration does not change a blueprint that is already
+imported: open it under **Settings → Automations & scenes → Blueprints** and
+choose **Re-import blueprint** to get its corrections.
 
-To return to **v1.3.1**, disable the new automation, reinstall that version
-and restart. Imported blueprints and encrypted files remain on disk, but
-1.3.1 has no backup page.
+To go back to the state before an update, restore the Home Assistant backup, or
+put back the copied `custom_components/opus_greennet` folder and restart. To go
+back to a version of the original project, disable the automations that use
+functions of the preview, replace the folder with the one from the
+[release of the original](https://github.com/kegelmeier/ha-opus-greennet/releases)
+and restart. Do not delete the entry for that. Imported blueprints and encrypted
+backups remain on disk; versions up to 1.3.1 have no backup page to open them.
 
 ## Switching to WebUI 2026
 

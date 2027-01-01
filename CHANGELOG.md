@@ -8,7 +8,7 @@ Beta 4 fixes three backup issues reported in beta 3. Thanks to @shuette42 for [t
 
 ### Before you update
 
-- **Home Assistant 2026.11.0 or newer** is required. Select **v1.4.0b4** under **Settings → Marketplace → Opus GreenNet Bridge → Install other version** and restart Home Assistant. To roll back, reinstall **v1.4.0b3** and restart.
+- **Home Assistant 2026.11.0 or newer** is required. This preview has no releases to choose from: update it in the Marketplace and restart Home Assistant. See [Installing and leaving the Roadmap Preview](https://github.com/fubu2k/ha-opus-greennet/blob/main/docs/upgrading.md#installing-and-leaving-the-roadmap-preview) for the way back.
 - **Existing encrypted backups** need no changes. Shading, dimmer behavior and write permissions are unchanged.
 
 ### Fixed
