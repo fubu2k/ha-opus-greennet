@@ -154,7 +154,7 @@ def test_an_empty_list_is_taken_while_nothing_is_known() -> None:
 
 def test_a_device_list_object_carries_its_keys(connected_coordinator) -> None:
     coordinator = connected_coordinator
-    coordinator._apply_device_object(  # noqa: SLF001
+    coordinator._inventory.apply_device(  # noqa: SLF001
         {
             "deviceId": "DEV9",
             "eeps": [{"eep": "D2-01-01"}],

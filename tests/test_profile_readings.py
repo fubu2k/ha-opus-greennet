@@ -170,12 +170,47 @@ def test_unlisted_value_keeps_the_known_one(make_device, make_telegram, item) ->
     known = device.channels[0].readings[spec.key]
 
     # Free text takes any non-empty string; the other kinds only listed values.
-    bad_values = ["", None, 1, {}, [], True]
+    is_json_bool = (
+        spec.kind == "bool"
+        and spec.true_values == ("true",)
+        and spec.false_values == ("false",)
+    )
+    bad_values: list[object] = ["", None, 1, {}, []]
+    if not is_json_bool:
+        bad_values.extend([True, False])
     if spec.kind != "text":
         bad_values.append("noChange")
     for bad in bad_values:
         device.update_from_telegram(make_telegram([{"key": spec.key, "value": bad}]))
         assert device.channels[0].readings[spec.key] == known
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        pair
+        for pair in ALL_SPECS
+        if pair[1].kind == "bool"
+        and pair[1].true_values == ("true",)
+        and pair[1].false_values == ("false",)
+    ],
+    ids=_id,
+)
+def test_true_false_bool_readings_accept_json_booleans(
+    make_device, make_telegram, item
+) -> None:
+    """Gateways encode true/false flags as native JSON booleans as well as strings."""
+    eep, spec = item
+    device = make_device(eep)
+
+    device.update_from_telegram(make_telegram([{"key": spec.key, "value": True}]))
+    assert device.channels[0].readings[spec.key] is True
+
+    device.update_from_telegram(make_telegram([{"key": spec.key, "value": False}]))
+    assert device.channels[0].readings[spec.key] is False
+
+    device.update_from_telegram(make_telegram([{"key": spec.key, "value": True}]))
+    assert device.channels[0].readings[spec.key] is True
 
 
 def test_values_of_other_profiles_are_not_taken_over(
@@ -287,6 +322,29 @@ def test_binary_reading_states(make_device, make_telegram) -> None:
     assert description.value_fn(device) is False
 
 
+def test_wind_detector_states(make_device, make_telegram) -> None:
+    device = make_device("F6-05-00")
+    wind, battery = (
+        next(
+            d
+            for d in BINARY_SENSOR_DESCRIPTIONS
+            if d.key == key and d.applies_to(device)
+        )
+        for key in ("wind_alarm", "battery_low")
+    )
+
+    def report(key: str, value: str) -> tuple[bool | None, bool | None]:
+        device.update_from_telegram(make_telegram([{"key": key, "value": value}]))
+        return wind.value_fn(device), battery.value_fn(device)
+
+    # Silence and unlisted values never read as "no alarm".
+    assert (wind.value_fn(device), battery.value_fn(device)) == (None, None)
+    assert report("wind", "strong") == (None, None)
+    assert report("wind", "exceeded") == (True, None)
+    assert report("energyStorage", "low") == (True, True)
+    assert report("wind", "below") == (False, True)
+
+
 def test_reading_sensor_metadata(make_device, make_telegram) -> None:
     device = make_device("D2-14-54")
     spec = next(s for s in READINGS["D2-14-54"] if s.key == "temperature")
@@ -334,7 +392,7 @@ def test_heat_area_3_virtual_is_a_read_only_climate(make_device, make_telegram) 
     assert (entity.min_temp, entity.max_temp) == (5, 30)
     assert entity.target_temperature_step == 0.2
     assert entity.hvac_mode is HVACMode.COOL
-    assert entity.current_temperature == 24.1
+    assert entity.native_current_temperature == 24.1
     assert descriptions == {"heat_circuits_error", "data_mismatch", "missing_data"}
     assert device.channels[0].readings["missingData"] is True
 

@@ -123,6 +123,8 @@ class FakeGateway:
         # (phase 21 hardware diagnostics); GET /devices carries it.
         self.stream_without_configuration = False
         self._streams: list[asyncio.Queue[str | None]] = []
+        # Streams opened with ``duplicates=true``; only they get unchanged reports.
+        self._duplicate_streams: list[asyncio.Queue[str | None]] = []
         self._stream_connected = asyncio.Event()
         self._stopping = False
         self._runner: web.AppRunner | None = None
@@ -179,10 +181,16 @@ class FakeGateway:
                 self._stream_connected.clear()
                 await self._stream_connected.wait()
 
-    async def push(self, document: dict[str, Any] | str) -> None:
-        """Send a document (or raw text) to every open stream."""
+    async def push(
+        self, document: dict[str, Any] | str, *, unchanged: bool = False
+    ) -> None:
+        """Send a document (or raw text) to every open stream.
+
+        ``unchanged`` marks a report that repeats the known value. Like the
+        real gateway, only streams with ``duplicates=true`` receive it.
+        """
         text = document if isinstance(document, str) else json.dumps(document)
-        for queue in list(self._streams):
+        for queue in list(self._duplicate_streams if unchanged else self._streams):
             await queue.put(text)
         # Let the server write and the client parse it.
         for _ in range(5):
@@ -221,7 +229,10 @@ class FakeGateway:
     async def _handle(self, request: web.Request) -> web.StreamResponse:
         response = await self._answer_request(request)
         path = f"/{request.match_info['path']}"
-        if (code := self.http_status.get(path)) is not None and not response.prepared:
+        code = self.http_status.get(
+            f"{request.method} {path}", self.http_status.get(path)
+        )
+        if code is not None and not response.prepared:
             response.set_status(code)
         return response
 
@@ -232,7 +243,11 @@ class FakeGateway:
         self.request_queries.append((request.method, path, request.query_string))
         if path == "/system/receiveMode":
             self.receive_mode_queries.append(request.query_string)
-        if path in self.drop_connection and request.transport is not None:
+        # Allow different replies for an inventory GET and a subsequent POST.
+        target_path = f"{request.method} {path}"
+        if (
+            target_path in self.drop_connection or path in self.drop_connection
+        ) and request.transport is not None:
             request.transport.close()
             return web.Response(status=500)
         if self.on_request is not None:
@@ -243,7 +258,7 @@ class FakeGateway:
             return web.Response(status=302, headers={"Location": target})
         if (delay := self.delays.get(path)) is not None:
             await asyncio.sleep(delay)
-        if (status := self.status.get(path)) is not None:
+        if (status := self.status.get(target_path, self.status.get(path))) is not None:
             header: dict[str, Any] = {"httpStatus": status, "message": "forced failure"}
             if path in self.error_codes:
                 header["code"] = self.error_codes[path]
@@ -266,8 +281,9 @@ class FakeGateway:
                     status=self.reject_status,
                 )
             return await self._stream(request)
-        if path in self.responses:
-            response = self.responses[path]
+        response_path = target_path if target_path in self.responses else path
+        if response_path in self.responses:
+            response = self.responses[response_path]
             if isinstance(response, str):
                 answer = web.Response(text=response, content_type="application/json")
             else:
@@ -314,6 +330,34 @@ class FakeGateway:
             if device is None:
                 return {"header": {"httpStatus": 404, "message": "unknown device"}}
             if len(parts) == 2:
+                if method == "POST":
+                    sent = (body or {}).get("device", {})
+                    # Seen on firmware 1.21.30 for a new name; not tried there
+                    # for taking over a device, so the strict reading.
+                    version = str(self.system_info.get("version", ""))
+                    if "deviceId" not in sent and (
+                        "1.21" in version
+                        or not (version.startswith("2.") or "operable" in sent)
+                    ):
+                        return {
+                            "header": {
+                                "httpStatus": 400,
+                                "message": "missing device ID",
+                            }
+                        }
+                    name = sent.get("friendlyId")
+                    # Seen on firmware 1.21.30: each name only once.
+                    if name is not None and any(
+                        d is not device and d.get("friendlyId") == name
+                        for d in self.devices
+                    ):
+                        return {
+                            "header": {
+                                "httpStatus": 400,
+                                "message": f"duplicated ID {name}",
+                            }
+                        }
+                    device.update(sent)
                 return {"header": {**ok, "content": "device"}, "device": device}
             if parts[2] == "configuration":
                 # The device's configuration: a PUT stores its parameters (like
@@ -337,6 +381,24 @@ class FakeGateway:
                 return {
                     "header": {**ok, "content": "configuration"},
                     "configuration": {"deviceId": parts[1], "parameters": stored},
+                }
+            if parts[2] == "linkTables" and "linkTables" in device:
+                # A PUT replaces the lists it names and keeps the others, as
+                # measured with firmware 1.21.30.
+                if method == "PUT":
+                    device["linkTables"] |= (body or {}).get("linkTables", {})
+                    return {"header": ok}
+                return {
+                    "header": {**ok, "content": "linkTables"},
+                    "linkTables": device["linkTables"],
+                }
+            if parts[2] == "repeaterState" and "repeaterState" in device:
+                if method == "PUT":
+                    device["repeaterState"] = (body or {}).get("repeaterState")
+                    return {"header": ok}
+                return {
+                    "header": {**ok, "content": "repeaterState"},
+                    "repeaterState": device["repeaterState"],
                 }
             if method == "PUT":
                 return {"header": ok}
@@ -383,6 +445,8 @@ class FakeGateway:
             await response.write_eof()
             return response
         self._streams.append(queue)
+        if request.query.get("duplicates") == "true":
+            self._duplicate_streams.append(queue)
         self._stream_connected.set()
         try:
             line_framed = self._line_framed(request)
@@ -394,4 +458,6 @@ class FakeGateway:
             pass
         finally:
             self._streams.remove(queue)
+            if queue in self._duplicate_streams:
+                self._duplicate_streams.remove(queue)
         return response

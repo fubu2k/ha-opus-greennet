@@ -71,3 +71,6 @@ venv.bak/
 # Home Assistant
 secrets.yaml
 .storage/
+
+# Checks of the page scripts
+node_modules/

@@ -8,18 +8,21 @@ notice in Repairs points out an enabled writing entity while write access is off
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
+from custom_components.opus_greennet.api import PRIORITY_COMMAND
 from custom_components.opus_greennet.const import (
     CONF_ALLOW_SETTING_WRITES,
     DOMAIN,
@@ -30,7 +33,7 @@ from custom_components.opus_greennet.write_access import (
     async_update_write_access_issue,
     setting_writes_allowed,
 )
-from tests.fake_gateway import FakeGateway
+from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import configure_bridge, setup_bridge
 from tests.test_coordinator_commands import (
     connected_coordinator as connected_coordinator,
@@ -64,6 +67,15 @@ async def test_a_new_entry_starts_without_write_access(
     assert setting_writes_allowed(result["result"]) is False
 
 
+async def _open_write_access(hass: HomeAssistant, entry: ConfigEntry) -> Any:
+    """Open the options dialog and choose write access in its menu."""
+    menu = await hass.config_entries.options.async_init(entry.entry_id)
+    assert menu["type"] is FlowResultType.MENU
+    return await hass.config_entries.options.async_configure(
+        menu["flow_id"], {"next_step_id": "write_access"}
+    )
+
+
 async def test_the_options_dialog_enables_and_disables_write_access(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
@@ -71,9 +83,9 @@ async def test_the_options_dialog_enables_and_disables_write_access(
     entry = result["result"]
     await hass.async_block_till_done()
 
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _open_write_access(hass, entry)
     assert flow["type"] is FlowResultType.FORM
-    assert flow["step_id"] == "init"
+    assert flow["step_id"] == "write_access"
     # The box is cleared as long as write access is off.
     assert flow["data_schema"]({}) == {CONF_ALLOW_SETTING_WRITES: False}
 
@@ -83,7 +95,7 @@ async def test_the_options_dialog_enables_and_disables_write_access(
     assert done["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_ALLOW_SETTING_WRITES] is True
 
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _open_write_access(hass, entry)
     assert flow["data_schema"]({}) == {CONF_ALLOW_SETTING_WRITES: True}
     await hass.config_entries.options.async_configure(
         flow["flow_id"], {CONF_ALLOW_SETTING_WRITES: False}
@@ -102,7 +114,7 @@ async def test_the_loaded_coordinator_follows_the_options_dialog_without_a_reloa
     assert coordinator._write_access_allowed() is False
 
     for allowed in (True, False):
-        flow = await hass.config_entries.options.async_init(entry.entry_id)
+        flow = await _open_write_access(hass, entry)
         await hass.config_entries.options.async_configure(
             flow["flow_id"], {CONF_ALLOW_SETTING_WRITES: allowed}
         )
@@ -241,13 +253,13 @@ async def test_the_notice_follows_the_entity_and_the_option(
 
     # Confirming the options dialog with write access on clears it; clearing the
     # box again shows it.
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _open_write_access(hass, entry)
     await hass.config_entries.options.async_configure(
         flow["flow_id"], {CONF_ALLOW_SETTING_WRITES: True}
     )
     assert issues.async_get_issue(DOMAIN, _issue_id(entry)) is None
 
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await _open_write_access(hass, entry)
     await hass.config_entries.options.async_configure(
         flow["flow_id"], {CONF_ALLOW_SETTING_WRITES: False}
     )
@@ -346,7 +358,7 @@ async def test_unloading_the_entry_removes_the_notice(
 )
 def test_the_warning_texts_exist_in_every_language(name: str) -> None:
     texts = json.loads((INTEGRATION / name).read_text(encoding="utf-8"))
-    step = texts["options"]["step"]["init"]
+    step = texts["options"]["step"]["write_access"]
     assert step["title"]
     assert step["description"]
     assert step["data"][CONF_ALLOW_SETTING_WRITES]
@@ -355,3 +367,28 @@ def test_the_warning_texts_exist_in_every_language(name: str) -> None:
     assert issue["title"]
     assert "{name}" in issue["description"]
     assert "{device_id}" in texts["exceptions"]["write_access_disabled"]["message"]
+
+
+@pytest.mark.parametrize("write", ["configuration", "repeater"])
+async def test_access_switched_off_while_a_write_waits(
+    hass: HomeAssistant, gateway: FakeGateway, write: str
+) -> None:
+    """The option is looked at once more right before sending."""
+    gateway.devices = [device_object("AABB1122", "D2-01-00", friendly_id="Desk")]
+    entry = await setup_bridge(hass, gateway)
+    coordinator = entry.runtime_data.coordinator
+    device = coordinator.devices["AABB1122"]
+    await coordinator._radio._queue.acquire(PRIORITY_COMMAND)
+    task = asyncio.create_task(
+        coordinator._settings._async_set_repeater_state(device, "level1")
+        if write == "repeater"
+        else coordinator.async_set_device_configuration("AABB1122", DIRECT_CONFIG)
+    )
+    await asyncio.sleep(0)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_ALLOW_SETTING_WRITES: False}
+    )
+    coordinator._radio._queue.release()
+    with pytest.raises(ServiceValidationError):
+        await task
+    assert [r for r in gateway.requests if r[0] == "PUT"] == []

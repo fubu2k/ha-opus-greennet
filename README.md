@@ -42,6 +42,84 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
   resynchronises every device.
 - **Diagnostics** with redacted downloads, plus actions for device
   configuration (ReCom) and [on-demand status queries](docs/examples.md#request-a-device-status-update).
+- **Gateway backup and restore.** Administrators can save encrypted backups
+  and preview changes. Writing names, settings and links back to a device
+  requires write access and confirmation. Start with **Thorough backup** off
+  to avoid extra radio traffic. See the [backup page](docs/backup-page.md). An opened
+  backup can be printed as an emergency sheet with all actuators by room, or
+  downloaded as a device list (CSV); both name the
+  [article number](docs/backup-page.md#article-numbers) of the actuators it is known for. A project file of the OPUS ConfigTool can be
+  compared with the gateway. A new actuator can take the place
+  of a broken one, with its settings, links and entity IDs.
+  If you like, it runs [at night, but only after a change](docs/backup-page.md#automatic-backup).
+  It can also [warn you](docs/backup-page.md#warning-about-unexpected-changes) if something
+  was changed on the gateway that you have not confirmed.
+- **Backup of what Home Assistant keeps around your devices:** names, areas,
+  helpers, automations and dashboards, for when the gateway entry was deleted.
+  Two backups of the same kind can be compared to see what changed.
+- **Copy settings** from one actuator to others of the same type, or keep them as a
+  template such as "Socket standard" and use it later. Old and new values are shown
+  first.
+- **A copy on your NAS.** Every encrypted backup can also go to a
+  [network storage of Home Assistant](docs/backup-page.md#copy-on-a-network-storage).
+- **Set up a new actuator step by step:** learn it in, give it a name and a room, set
+  it, check how well the gateway hears it, back up. Found devices are only taken over
+  if you choose them, and every later step can wait; see
+  [Backup page](docs/backup-page.md#setting-up-a-new-actuator).
+- **Undo for all of this.** The page saves the present state before it writes anything.
+- **Rooms as areas.** The rooms stored on the gateway can be
+  [taken over as areas](docs/devices.md#gateway-rooms-as-areas); you choose the
+  devices, nothing is assigned on its own.
+- **Find an actuator:** switches a chosen switch, socket or dimmer over for about
+  two seconds and restores its previous state, after a confirmation that names it.
+  See [docs/devices.md](docs/devices.md#finding-an-actuator).
+- **Start page.** The page in the sidebar opens with what waits for you and the
+  things you can do, so nobody has to know which tab a task belongs to.
+  Six tasks are in sight, the others fold out in groups. The page moves softly; a switch on it turns the animations off.
+- **Devices and system check.** A tab of the page in the sidebar shows for every device whether all is
+  right, something stands out or there is a problem, and what to do about it;
+  see [System check](docs/system-check.md). You can keep a note about each actuator there,
+  and tick off what stands out but is fine for you. The list shows what each device is doing, as the floor plan does:
+  a lamp glows, a blind tells how far it is open, an open window is orange.
+- **A message when something is wrong.** Sensors tell how the installation and its backups are doing,
+  and a ready-made blueprint sends a message to your phone; see
+  [Sensors for automations](docs/system-check.md#sensors-for-automations).
+- **Reception over the last days.** The same tab shows how strongly each device was received
+  on each day, directly and through a repeater, and suggests where a repeater may be worth it.
+  It counts the telegrams that arrive anyway and sends nothing;
+  see [Reception over the last days](docs/system-check.md#reception-over-the-last-days).
+- **Operating hours and switching.** Each light, switch and blind counts how long it was on
+  and how often it switched, from the update on;
+  see [Operating hours and switching](docs/system-check.md#operating-hours-and-switching).
+- **Who controls what.** Another tab shows which wall switch or sensor directly controls
+  which actuator; the tab with the devices shows how well the gateway receives each of them. Press a wall
+  switch to find it there, and give a name to one the gateway does not know. Nothing
+  is sent to the gateway or over the radio; see [Link plan](docs/link-plan.md).
+- **What works without Home Assistant.** For every lamp, socket and blind the page tells which
+  button still switches it when Home Assistant, or the gateway as well, is down, and which
+  automations are missing then; see
+  [When Home Assistant is down](docs/link-plan.md#when-home-assistant-is-down).
+- **Link wall switches, motion and smoke detectors** to actuators, also as *all off* for a
+  whole floor. Such a link works without Home Assistant and without the gateway; see
+  [Linking wall switches and sensors](docs/backup-page.md#linking-wall-switches-and-sensors).
+- **Floor plan.** Upload a picture of each floor. The page suggests the rooms, puts the
+  devices into them and shows in colour how well each one is received. Rooms can have any shape,
+  also with slanted walls and round corners. On the plan you see what a wall switch or sensor
+  controls directly, and link more by drawing a line. Plans can be saved as a file, are part of the backup and are printed on the emergency sheet; see [Floor plan](docs/floor-plan.md).
+- **House dashboard.** Show the floor plan as a page of its own to switch lights, blinds and heating,
+  also on a tablet at the wall. It switches all lights off at once, for the house or a room, starts the
+  scenes you choose, takes in devices of other brands and shows which automation switches
+  what; nothing of OPUS can be changed there. See [House dashboard](docs/house-dashboard.md).
+- **Measuring blinds.** *Calibrate a blind* measures how long a blind really
+  travels while you watch it, and stores the result after your yes; see
+  [Measuring the travel time](docs/blind-times.md).
+- **Support package.** One report for the support of the manufacturer or your electrician:
+  an overview in front, technical details for the developers of the gateway behind it,
+  without passwords and keys. You look at it and pass it on yourself;
+  see [Support package](docs/support-package.md).
+- **Testing a repeater.** *Test a repeater* switches the repeater of one device on and
+  off by days, asks up to eight actuators once an hour and says in the end whether it
+  helped. Afterwards the mode is as before; see [Testing a repeater](docs/repeater-trial.md).
 - **UI setup** with re-authentication and reconfiguration; English and German.
 
 ## Supported devices
@@ -60,15 +138,26 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 | OPUS motion detector | F6-02-01 + A5-04-01 | Motion, temperature, humidity |
 | Smoke detectors (RWM) | F6-05-02 | Smoke alarm, low battery |
 | Water sensors | F6-05-01 | Moisture |
+| Wind speed threshold detectors | F6-05-00 (from the gateway's profile, not tested with a real device) | Wind alarm, low battery |
 | Contacts | D5-00-01 | Contact |
 | HOPPE window handles | D2-06-40, F6-10-00, D2-03-10 | Handle position, open / tilted / closed, battery; AutoLock lock (D2-06-40) |
 | Rocker switches | F6-02-01, -02, -03; F6-03-01, -02 | Button events |
 
 Signal strength and battery level are available where the gateway reports them.
+Every output of a switch, dimmer or blind has a diagnostic **Last changed by**
+sensor: the button on the device, Home Assistant, another controller, or a wall
+switch or timer. It is worked out from the telegrams, without sending anything; see
+[docs/devices.md](docs/devices.md).
+
 Every device also has a diagnostic **Last seen** time, and the gateway's own
 device shows when it started (**Uptime**). Signal strength and Last seen are
 disabled by default because they change with every telegram; enable them where
 you need them.
+A **Transmit modes** sensor (also disabled by default, read only) shows the
+gateway's transmit switches per function.
+
+The model of a device is the product name from the gateway's product catalog with
+the EEP behind it, for example *ViACT-1C, 1-Kanal Schaltaktor (D2-01-01)*.
 
 The gateway's device information shows its **serial number** (as reported by
 `/system/info`, not the EURID). Further diagnostic sensors show the
@@ -91,7 +180,7 @@ Details per device type: [docs/devices.md](docs/devices.md).
 | | Requirement |
 |---|---|
 | Home Assistant | 2026.11.0 or newer |
-| Gateway | OPUS greenNet (`OPUS-GW`) and OPUS IQ-DOT (`OPUS-IQ-DOT`). Firmware 1.21.30 to 1.21.34 was tested over HTTP on port 8080. [WebUI 2026](#gateways-with-webui-2026) uses HTTPS on port 443 and is awaiting hardware verification; the manufacturer's REST description applies from firmware 2.1.002. |
+| Gateway | OPUS greenNet (`OPUS-GW`) and OPUS IQ-DOT (`OPUS-IQ-DOT`). Firmware 1.21.30 to 1.21.34 was tested over HTTP on port 8080. [WebUI 2026](#gateways-with-webui-2026) was tested over HTTPS on port 443 with integration v1.2.0 and firmware 2.1.002. The manufacturer documents the current REST API from firmware 2.1.002. |
 | Network | Home Assistant and the gateway in the same local network. Discovery uses mDNS; without it (for example Docker without host networking) enter the address once |
 | Devices | Paired with the gateway in the OPUS app |
 
@@ -148,22 +237,21 @@ you only enter the password. To add it by hand, use
 
 ### Write access to device settings
 
-Settings that change an actuator (the number and select entities, the repeater
-mode, ViNET and the action `opus_greennet.set_device_configuration`) are written
+Settings that change an actuator (the number and select entities except *Travel
+time (Home Assistant)*, the repeater mode, ViNET and the action `opus_greennet.set_device_configuration`) are written
 directly to the device by radio, and a wrong value can make it malfunction. A
 **new entry therefore starts with write access off**. Reading settings (the
 *Read settings* button) is not affected. To switch it on, open
-**Settings → Devices & services → Opus GreenNet Bridge → Configure**, read the
-warning and tick the confirmation. If you enable an entity that changes a setting
+**Settings → Devices & services → Opus GreenNet Bridge → Configure → Write access to
+device settings**, read the warning and tick the confirmation. If you enable an entity that changes a setting
 while write access is off, a notice appears under **Settings → System → Repairs**,
 and a change is refused with a message that says where to enable it. Command
 entities of a profile (for example the LEDs of a REG central unit) send a
 command, not a setting: write access does not block them, and they raise no
-notice. Adding a device by its IoT label (WebUI 2026 only, see
-[devices](docs/devices.md#adding-a-device-by-its-iot-label)) also needs write
-access. Entries set
-up before this option existed keep writing: nothing changes for them, and the same
-dialog switches write access off if you want that.
+notice. Taking over a discovered device in Repairs and adding a device by
+[IoT label](docs/devices.md#adding-a-device-by-its-iot-label) (WebUI 2026)
+also need write access. Older entries keep their existing write access.
+Use the same dialog to switch it off.
 
 ### Gateways with WebUI 2026
 
@@ -173,8 +261,13 @@ manufacturer's REST description guarantees every call for the `admin` role;
 its WebUI manual also allows the device API for the Installateur role and does
 not list Verwalter or Basic User for any API. If the gateway accepts the login
 but refuses a request for the user's role (HTTP 403), setup shows the reported
-role and asks for another user instead of a new password. This connection path
-is awaiting verification on a WebUI 2026 gateway.
+role and asks for another user instead of a new password.
+
+In a [hardware report on v1.2.0](https://github.com/kegelmeier/ha-opus-greennet/issues/170#issuecomment-7823307187),
+a user switched from HTTP to HTTPS with an Installateur account and kept all
+306 entities. Motion events and switching worked again after a gateway reboot
+without another login. The [corrected report](https://github.com/kegelmeier/ha-opus-greennet/issues/170#issuecomment-7883529423) confirms firmware 2.1.002 and API 2.6.9.0 after the WebUI update.
+Measurement corrections require firmware 2.1.002 or newer, link table capacity 1.21.30 or newer.
 
 The manufacturer documents WebUI 2026 and its REST API
 [online](https://enocean-gateway.eu/images/documents/Documentation/de/index.html).
@@ -189,7 +282,9 @@ are in [docs/how-it-works.md](docs/how-it-works.md#vendor-documentation).
 - **Firewall.** Home Assistant connects to the gateway on TCP 443 (or the
   port you entered), an earlier gateway on its HTTP port (8080 by default).
   An entry still on 8080 also checks 443 when it looks for a WebUI 2026
-  gateway, so keep both open during the switch. Discovery uses mDNS
+  gateway, so keep both open during the switch. Setting up any gateway
+  checks 443 first: if a firewall silently drops that request, the setup
+  stops there and says so. Discovery uses mDNS
   (UDP 5353). Across VLANs, allow only these from Home Assistant to the
   gateway, let the replies back (established/related) and reflect mDNS, or
   enter the address by hand.
@@ -209,8 +304,9 @@ are in [docs/how-it-works.md](docs/how-it-works.md#vendor-documentation).
   password is stored in the entry like before. A rejected token is requested
   again with the next request; the request that met the rejection is not
   repeated.
-- An existing entry whose gateway was updated asks to sign in again at the next
-  start of the integration. Devices and entities are kept.
+- After a [gateway upgrade](docs/upgrading.md#switching-to-webui-2026), choose
+  **Reconfigure** on the existing entry. Enter port 443 and the username and
+  password of the web interface. The old API password is no longer filled in.
 - If the gateway reports firmware 2.x but the entry still connects over HTTP,
   a notice appears under **Settings → System → Repairs**: a coming firmware
   update removes the old HTTP port. Choose **Reconfigure** and enter port 443
@@ -221,8 +317,10 @@ are in [docs/how-it-works.md](docs/how-it-works.md#vendor-documentation).
   start-time sensor shows `unknown`.
 
 The gateway's EURID becomes the stable identifier of the entry, its devices and
-entities. If the gateway gets a new IP address, discovery updates the entry
-automatically. To change the credentials, use **Reconfigure** on the entry.
+entities. If the gateway gets a new IP address, discovery checks a WebUI
+gateway against its saved certificate. For older HTTP gateways, confirm the
+new address in **Discovered** before Home Assistant sends any credentials.
+To change credentials, use **Reconfigure** on the entry.
 
 **Local addresses only:** gateways before WebUI 2026 speak unencrypted HTTP, so
 Home Assistant sends its credentials only to private addresses (`10/8`, `172.16/12`,
@@ -233,10 +331,9 @@ your home network works too). A host name must resolve only to such addresses. F
 not a port forward. Entries that already use a public address keep working and
 log a warning at setup.
 
-**Upgrading from an MQTT version (0.x):** nothing to enter in most cases. At the
-first start the integration finds the gateway in the local network and
-connects with the default credentials; all entities are kept. It asks only if
-the gateway cannot be found or its password was changed. See
+**Upgrading from an MQTT version (0.x)** requires confirming the address
+and credentials. Discovery can suggest a local address. The integration keeps
+your entities. See
 [docs/upgrading.md](docs/upgrading.md).
 
 ## Troubleshooting
@@ -259,12 +356,12 @@ diagnostics** on the integration entry). More in
 - An acknowledgement confirms the gateway, not the actuator; the actual state
   follows from the device's report or a status check.
 - Cover positions during movement are estimated from the configured travel
-  time.
+  time. For motors without one (for example Becker), a time can be
+  [entered in Home Assistant](docs/devices.md#travel-time-entered-in-home-assistant).
 - The gateway API before WebUI 2026 is plain HTTP with basic authentication (no
   TLS). Keep the gateway in a trusted network; new or changed addresses must be
   local, for both generations.
-- Devices cannot be added to or removed from the gateway yet, and some device
-  settings (the function of rocker A and B) are not offered yet (see [Roadmap](#roadmap)).
+- Manual pairing by EURID and EEP is not available.
 
 All limitations: [docs/how-it-works.md](docs/how-it-works.md#known-limitations).
 
@@ -273,10 +370,10 @@ All limitations: [docs/how-it-works.md](docs/how-it-works.md#known-limitations).
 | Status | Topic |
 |--------|-------|
 | ✅ Released | 1.0 with the REST API instead of MQTT |
-| 🚧 In progress | Device settings as Home Assistant entities. Available: blind times, dimmer times and switch timers as numbers, switch operation mode, LED, external input, routing (off/on; switches and blinds) and repeater mode (switches, dimmers, blinds) as selects, link tables read-only. The universal dimmer 563.076 (recognised by its product ID) gets four ramp times, dimming limits and the dimming principle instead of the three times (writing not yet verified on hardware). Setting entities are created only for keys the device reports, and writing an unreported key is refused. Still open: function of rocker A and B and gateway diagnostics (see below) |
-| 🚧 Untested | HTTPS for gateways with WebUI 2026 is implemented, but was never tried on a real gateway |
+| 🚧 In progress | Device settings as Home Assistant entities. Available: blind times, dimmer times and switch timers as numbers, switch operation mode, LED, external input, routing (off/on; switches and blinds), repeater mode (switches, dimmers, blinds) and the function of rocker A and B (switches, blinds, universal dimmer) as selects, link tables read-only. The universal dimmer 563.076 (recognised by its product ID) gets four ramp times, dimming limits and the dimming principle instead of the three times (writing not yet verified on hardware). Setting entities are created only for keys the device reports, and writing an unreported key is refused. Still open: gateway diagnostics (see below) |
+| ✅ Hardware tested | WebUI 2026 migration, certificate confirmation, event stream, switching and reconnect with v1.2.0 |
 | 🚧 Untested | Taking over a device the gateway has found (Repairs), following the REST API documentation for firmware 2.1.002 or newer; never tried on a real gateway |
-| 🔍 Investigating | Adding and removing devices from Home Assistant |
+| ✅ Released | Learn mode and QR onboarding with write access in 1.3.0 |
 | 🔍 Investigating | The OPUS REG multifunction actuator (CPU D2-70-00, blind D2-05-04, heating circuit D2-34-20 / D2-74-20): the gateway has no profiles for them yet, so support follows with a firmware that provides them |
 | 💡 Idea | Write support for the read-only device profiles (valve position, mode, setpoint), only after it was tested on hardware |
 
@@ -289,14 +386,15 @@ of blinds, the ramping, short-press and long-press time of D2-01-03 dimmers and
 the timer durations, switch-off warning, its signal duration and the
 illumination threshold of D2-01-01/-11 switches are already offered as number
 entities, and the operation mode, LED colour, LED channel and external input
-function of these switches as select entities (all disabled by default). What
-is still open is offered the same way once it is safe to write:
+function of these switches and the function of rocker A and B as select
+entities (all disabled by default). What is still open is offered the same way
+once it is safe to write:
 
 | Device | Settings |
 |--------|----------|
-| Switch actuators (D2-01-00/-01, 2-channel D2-01-11) | Function of rocker A and B (channel assignment). Available: timer durations, switch-off warning, its signal duration and illumination threshold are available as numbers; operation mode, LED colour, LED channel, external input function, routing off/on and repeater mode as selects |
-| Blinds (D2-05-02) | Function of rocker A and B (vertical movement time, rotation time and maximum holding time are available as numbers; ViNET routing off/on and repeater mode as selects) |
-| All actuators | Link tables (linked wall switches and their role, e.g. central on/off or up/down) can already be read with the `get_device_link_tables` action, and a diagnostic *Wall switch links* sensor and the diagnostics download show them without a radio request; writing them is not planned |
+| Switch actuators (D2-01-00/-01, 2-channel D2-01-11) | Available: timer durations, switch-off warning, its signal duration and illumination threshold as numbers; operation mode, LED colour, LED channel, external input function, function of rocker A and B (D2-01-01 and D2-01-11), routing off/on and repeater mode as selects |
+| Blinds (D2-05-02) | Available: vertical movement time, rotation time and maximum holding time as numbers; function of rocker A and B, ViNET routing off/on and repeater mode as selects |
+| All actuators | Link tables (linked wall switches and their role, e.g. central on/off or up/down) can already be read with the `get_device_link_tables` action, and a diagnostic *Wall switch links* sensor and the diagnostics download show them without a radio request. Links of wall switches and sensors can be changed on the backup page; on a real gateway (firmware 1.21.30) this was tried with one socket and one rocker, everything else with a simulated gateway |
 | Gateway | Services such as HomeKit, Alexa, MQTT, InfluxDB, scheduler and heating zones. Available as diagnostic sensors: firmware, app and API version, received telegrams and average signal strength, plus (disabled by default) the number of activated gateway processes that do not run |
 
 Settings are written over the radio, so a change can take several seconds and
@@ -328,7 +426,8 @@ written by the integration on hardware so far**: try a single device first.
 | Repeater mode (blinds) | Select | ✅ 24 blinds of a second installation: *off* on four blinds that had a repeater (two at level 2, two at level 1), level 2 on one blind and back to *off*, read back each time; the repeater indicator of the MyOPUS app disappeared. Whether the radio behaviour changes at level 2 was not verified |
 | ViNET Router (switches) | Select | ✅ *on* on 28 of 28 switches of a second installation (the gateway reported *on*); whether routing takes place was not verified |
 | ViNET routing (blinds) | Action `set_device_configuration` | ✅ 0.3 s accepted and read back by 22 of 24 blinds of a second installation; two did not answer radio configuration requests at first |
-| Link tables (wall switch links) | Action, sensor, diagnostics | read only, read on hardware |
+| Link table capacity (maximum and used entries) | Action `get_device_link_table_capacity`, sensor attributes, diagnostics | read only, on request; documented for gateway firmware 2.1.002 or later, 1.21.30 answered it too |
+| Link tables (wall switch links) | Action, sensor, diagnostics; changing them on the backup page | reading confirmed on hardware, changing them confirmed for switches, the rest with a simulated gateway |
 | Measurement corrections (factor, offset, decimal places, unit) | Action `get_device_measurement_corrections` | read only; gateway firmware 2.1.002 or later only (1.21.30 does not know the endpoint), not yet read on such a gateway |
 
 
@@ -344,31 +443,35 @@ buttons only work while write access to device settings is enabled (see
 [Devices](docs/devices.md#gateway-learn-mode)). Older firmware gets none of
 these entities.
 
-Otherwise new devices are taught in with the OPUS app. Deleting a device in
-Home Assistant removes it from the gateway only after a confirmation (see below).
-The EnOcean over IP REST API standard has no endpoints for this. The gateway advertises additional methods,
-and OPUS's own web tools use vendor extensions of the local REST API. The next
-step is to record what the OPUS app sends to the gateway when it teaches in and
-removes a device. If that turns out to be local and repeatable, the integration
-could offer:
+With write access enabled, use **Set up a new actuator** on the backup page or
+**Repairs** to take over devices found by the gateway. WebUI 2026 also supports [adding a device by its IoT label](docs/devices.md#adding-a-device-by-its-iot-label).
+The integration checks the gateway inventory before submitting a label.
 
-- **Add device:** manual entry of EURID and EEP for sensors and wall
-  switches.
-- **Remove device:** available. With write access enabled, the existing
-  **Delete** offers under **Repairs** to delete the device on the gateway as
-  well (gateway REST API 5.4, `DELETE /api/core/devices/{id}`); see
-  [Removing or replacing a device](docs/devices.md#removing-or-replacing-a-device).
+Removing a device in Home Assistant is local. With write access enabled,
+a separate [Repair](docs/devices.md#removing-or-replacing-a-device) offers
+permanent deletion on the gateway. **Deleting a host also deletes its
+associated devices without a further warning from the gateway.** Leave
+the checkbox unchecked and close the dialog to keep them. Save the gateway with
+the [backup page](docs/backup-page.md) before you delete anything there.
 
 ## Documentation
 
 Looking for an automation you can import? Browse the
-[blueprints](docs/examples.md#blueprints) for rockers, window handles and water leak warnings.
+[blueprints](docs/examples.md#blueprints) for rockers, window handles, water leak warnings, sun shading and a message to your phone when something is wrong.
 
 | Page | Contents |
 |------|----------|
 | [Devices](docs/devices.md) | Behaviour per device type, removing devices, actions |
 | [Examples and use cases](docs/examples.md) | Automations, actions and typical uses |
 | [How it works](docs/how-it-works.md) | Updates, availability, commands, all known limitations, REST API |
+| [Backup page](docs/backup-page.md) | Saving and restoring gateway and Home Assistant data, what stays manual |
+| [System check](docs/system-check.md) | What the check looks at, limits, age of the data |
+| [Link plan](docs/link-plan.md) | Direct links between wall switches, sensors and actuators, reception |
+| [Floor plan](docs/floor-plan.md) | Uploading plans, rooms and devices, reception in colour |
+| [House dashboard](docs/house-dashboard.md) | The plan as a page to switch from, other brands, tablet |
+| [Travel times of blinds](docs/blind-times.md) | Measuring a blind, safety, which blinds |
+| [Support package](docs/support-package.md) | A report for support or the electrician, what is in it and what is not |
+| [Testing a repeater](docs/repeater-trial.md) | How the days are compared, what the result means |
 | [Troubleshooting](docs/troubleshooting.md) | Diagnosis, diagnostics, debug logging, update lag |
 | [Upgrading](docs/upgrading.md) | From the MQTT versions and the community test versions |
 | [Development](docs/development.md) | Project structure, tests, CI, beta testing, contributing |
@@ -379,6 +482,11 @@ Looking for an automation you can import? Browse the
 1. **Settings → Devices & services → Opus GreenNet Bridge → ⋮ → Delete** removes
    the entry, its devices and entities. The gateway and the pairing of the
    EnOcean devices are not changed.
+   Home Assistant also deletes every helper built on these entities (for
+   example *Switch as X*), and device triggers in automations lose their
+   target. Before deleting an entry you want to add again, or before moving to
+   a replacement gateway, save these with the
+   [backup page](docs/backup-page.md) and restore them afterwards.
 2. Remove the integration in the Marketplace (or delete
    `custom_components/opus_greennet`)
    and restart Home Assistant.

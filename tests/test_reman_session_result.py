@@ -36,8 +36,8 @@ EARLIER = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
 @pytest.fixture
 def coord() -> Iterator[OpusGreenNetCoordinator]:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), EAG_ID)
-    coordinator._gateway_available = True  # noqa: SLF001
-    coordinator._apply_device_list(  # noqa: SLF001
+    coordinator._connection._available = True  # noqa: SLF001
+    coordinator._inventory.apply_list(  # noqa: SLF001
         {
             "header": {"content": "devices"},
             "devices": [
@@ -188,16 +188,16 @@ def test_a_session_end_of_an_unknown_device_changes_nothing(coord) -> None:
 
 
 async def test_an_earlier_stream_generation_overwrites_nothing(coord) -> None:
-    generation = coord._stream_generation  # noqa: SLF001
+    generation = coord._connection._stream_generation  # noqa: SLF001
 
     async def stream() -> AsyncIterator[dict[str, object]]:
         yield _session_end("0", dbm=-60)
         # A newer reader took over; this reader's documents are stale.
-        coord._stream_generation += 1  # noqa: SLF001
+        coord._connection._stream_generation += 1  # noqa: SLF001
         yield _session_end("2", dbm=-90)
 
     coord.client.async_stream = stream
-    await coord._async_run_stream(generation)  # noqa: SLF001
+    await coord._connection._async_run_stream(generation)  # noqa: SLF001
 
     session = coord.devices[DEVICE].reman_session
     assert session is not None

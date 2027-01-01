@@ -10,8 +10,9 @@ report success (2xx) and the document status must be 200, 201 or 202 (phase
 R3, finding B-1). ``GET /devices/stream`` keeps the response open and writes one
 JSON document per event: first the complete device list, then every telegram
 and device change as it happens. The client asks for one document per line
-(``delimited=newLine&output=singleLine``) and falls back to the plain stream
-only when the gateway refuses these parameters.
+(``delimited=newLine&output=singleLine``) and for unchanged reports
+(``duplicates=true``), and falls back to the plain stream only when the gateway
+refuses these parameters.
 
 This module only speaks HTTP. It knows nothing about Home Assistant entities
 and never repeats a request; the coordinator maps its exceptions to
@@ -24,13 +25,15 @@ import asyncio
 import base64
 import codecs
 import hashlib
-import heapq
 import itertools
 import logging
 import re
+import socket
 import ssl
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import aclosing
+from dataclasses import dataclass, field
+from enum import IntEnum
 from math import ceil, isfinite
 from time import monotonic
 from typing import Final
@@ -60,6 +63,15 @@ LOGOUT_TIMEOUT: Final = 5.0
 # After this many seconds without data it is reopened; the fresh device list
 # that every new stream starts with also resynchronises all state.
 STREAM_IDLE_TIMEOUT: Final = 900.0
+# TCP keepalive of the stream connection (seconds, seconds, count). When a
+# firewall drops only this connection, no data and no error arrives while the
+# health probe still succeeds. The operating system then ends the connection
+# after about 60 + 3 * 10 = 90 s. An empty TCP packet per idle minute, no HTTP
+# request and no radio telegram. It proves the connection, not the gateway
+# process, so the idle timeout stays.
+STREAM_KEEPALIVE_IDLE: Final = 60
+STREAM_KEEPALIVE_INTERVAL: Final = 10
+STREAM_KEEPALIVE_COUNT: Final = 3
 # Maximum length of a gateway message included in an error text.
 MAX_GATEWAY_MESSAGE_LENGTH: Final = 200
 # Longest ``header.code`` read from a string (documented codes have four digits).
@@ -80,7 +92,7 @@ _LOGIN_PATH: Final = "/auth/login"
 # Ends the session of a token (Gateway REST API 1.0, section 2.3). Without it
 # every login stays on the gateway as a session for 30 days.
 _LOGOUT_PATH: Final = "/auth/logout"
-_LOGIN_TOKEN_KEY: Final = "token"
+_LOGIN_TOKEN_KEY: Final = "token"  # noqa: S105 - JSON key, not a secret
 # The login answer names the user's role (REST API 2.5). It is gateway text:
 # kept only when it looks like a role name, and used for messages only.
 _LOGIN_ROLE_KEY: Final = "role"
@@ -99,7 +111,10 @@ _RETRY_AFTER_KEY: Final = "retryAfter"
 # (section 5.7, firmware 2.1.002 and later) pairs ``delimited=newLine`` with
 # ``output=singleLine``; its default is ``output=formatted``. ``direction`` and
 # ``levelOfDetail`` are deliberately not requested (docs/quality/phases).
-_LINE_FRAMING_QUERY: Final = "delimited=newLine&output=singleLine"
+# ``duplicates=true``: by default the gateway leaves out reports that repeat the
+# known value, so the answer to a status query after a missed command never
+# arrived (firmware 1.21.31).
+_LINE_FRAMING_QUERY: Final = "delimited=newLine&output=singleLine&duplicates=true"
 # A line-framed request answered with any other status than 200 is tried once
 # more without the parameter, in the same attempt: firmware that does not know
 # it may answer 400, 404 or 500 alike. Rejected credentials (401/403) and rate
@@ -123,7 +138,13 @@ PRIORITY_BACKGROUND: Final = 20
 
 
 class OpusApiError(Exception):
-    """Base class for gateway API failures."""
+    """Base class for gateway API failures.
+
+    ``not_sent`` is set when the request certainly never left: the login before
+    it or the connection failed.
+    """
+
+    not_sent = False
 
 
 class OpusConnectionError(OpusApiError):
@@ -149,6 +170,7 @@ class OpusPermissionError(OpusApiError):
     """
 
     def __init__(self, reason: str, role: str | None = None) -> None:
+        """Store the reason and the user's role, if the gateway named it."""
         super().__init__(reason)
         self.role = role
 
@@ -177,6 +199,7 @@ class OpusRateLimitedError(OpusConnectionError):
     """
 
     def __init__(self, reason: str, retry_after: float) -> None:
+        """Store the reason and the pause the gateway asks for."""
         super().__init__(reason)
         self.retry_after = retry_after
 
@@ -205,6 +228,7 @@ class OpusResponseError(OpusApiError):
         gateway_status: int | None = None,
         gateway_code: int | None = None,
     ) -> None:
+        """Store the reason and what the gateway answered."""
         super().__init__(reason)
         self.reason = reason
         self.status = status
@@ -263,7 +287,8 @@ def response_status(data: JsonObject) -> int:
         raise ValueError("The gateway response is missing its status")
     raw_status = header.get("httpStatus")
     if isinstance(raw_status, bool) or not isinstance(raw_status, int | float | str):
-        raise ValueError("The gateway returned an invalid status")
+        # ValueError on purpose: callers treat every malformed answer alike.
+        raise ValueError("The gateway returned an invalid status")  # noqa: TRY004
     if isinstance(raw_status, float) and not raw_status.is_integer():
         raise ValueError("The gateway returned an invalid status")
     try:
@@ -446,6 +471,7 @@ class JsonDocumentSplitter:
     """
 
     def __init__(self, max_size: int = MAX_DOCUMENT_SIZE) -> None:
+        """Start with an empty buffer."""
         self._max_size = max_size
         self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         self._parts: list[str] = []
@@ -517,13 +543,26 @@ class _LineFramingRefused(Exception):
     """The gateway refused the line-framing parameters before any document."""
 
 
+class RadioHold(IntEnum):
+    """What has to wait although the radio is free."""
+
+    NONE = 0
+    # Everything that can occupy the radio for up to 45 seconds.
+    LONG_REQUESTS = 1
+    # Everything but commands, which take a moment only.
+    ALL_BUT_COMMANDS = 2
+
+
 class PriorityLock:
     """An asyncio lock whose waiters are woken by priority, then FIFO."""
 
     def __init__(self) -> None:
+        """Create an unlocked lock without waiters."""
         self._locked = False
-        self._waiters: list[tuple[int, int, asyncio.Future[None]]] = []
+        # Priority, running number, long request, future.
+        self._waiters: list[tuple[int, int, bool, asyncio.Future[None]]] = []
         self._counter = itertools.count()
+        self._hold = RadioHold.NONE
 
     @property
     def queue_depth(self) -> int:
@@ -534,14 +573,25 @@ class PriorityLock:
         """Return whether the lock is currently held."""
         return self._locked
 
-    async def acquire(self, priority: int = PRIORITY_COMMAND) -> None:
-        """Acquire the lock, queueing by priority while it is held."""
-        if not self._locked and not self._waiters:
+    def _held_back(self, priority: int, long: bool) -> bool:
+        if self._hold is RadioHold.ALL_BUT_COMMANDS:
+            return long or priority != PRIORITY_COMMAND
+        return long and self._hold is RadioHold.LONG_REQUESTS
+
+    async def acquire(
+        self, priority: int = PRIORITY_COMMAND, *, long: bool = False
+    ) -> None:
+        """Acquire the lock, queueing by priority while it is held.
+
+        ``long`` marks a request that can occupy the radio for many seconds.
+        """
+        # Waiters of an unlocked lock are all held back.
+        if not self._locked and not self._held_back(priority, long):
             self._locked = True
             return
         future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        entry = (priority, next(self._counter), future)
-        heapq.heappush(self._waiters, entry)
+        entry = (priority, next(self._counter), long, future)
+        self._waiters.append(entry)
         try:
             await future
         except BaseException:
@@ -552,18 +602,36 @@ class PriorityLock:
                 # ``release`` may already have dropped the cancelled entry
                 # before this task resumed; then there is nothing to remove.
                 self._waiters.remove(entry)
-                heapq.heapify(self._waiters)
             raise
 
+    def set_hold(self, hold: RadioHold) -> None:
+        """Hold back some requests, and let those go that need not wait now."""
+        self._hold = hold
+        if not self._locked:
+            self.release()
+
     def release(self) -> None:
-        """Hand the lock to the highest-priority waiter, if any."""
-        while self._waiters:
-            _, _, future = heapq.heappop(self._waiters)
-            if not future.done():
-                # Ownership transfers directly; the lock stays held.
+        """Hand the lock to the highest-priority waiter that may go, if any."""
+        for entry in sorted(self._waiters, key=lambda waiter: waiter[:2]):
+            priority, _, long, future = entry
+            if future.done():
+                self._waiters.remove(entry)
+            elif not self._held_back(priority, long):
+                self._waiters.remove(entry)
+                # Ownership transfers directly. The lock is usually still held,
+                # but not when a hold ends.
+                self._locked = True
                 future.set_result(None)
                 return
         self._locked = False
+
+
+@dataclass(slots=True)
+class GatewayLoginState:
+    """Serialize login attempts and respect HTTP 429 across client lifetimes."""
+
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    blocked_until: float = 0.0
 
 
 class OpusGatewayClient:
@@ -587,7 +655,9 @@ class OpusGatewayClient:
         *,
         generation: str = GENERATION_LEGACY,
         fingerprint: str | None = None,
+        login_state: GatewayLoginState | None = None,
     ) -> None:
+        """Remember the connection details; nothing is sent yet."""
         self._session = session
         self._line_framing_rejected = False
         self._stream_framing: str | None = None
@@ -599,9 +669,7 @@ class OpusGatewayClient:
         self._token: str | None = None
         self._role: str | None = None
         self._logged_out = False
-        self._login_lock = asyncio.Lock()
-        # Monotonic time before which no login is sent (HTTP 429).
-        self._login_blocked_until = 0.0
+        self._login_state = login_state or GatewayLoginState()
         self._pin: aiohttp.Fingerprint | None = None
         if generation == GENERATION_WEBUI_2026:
             self._base_url = f"https://{url_host}:{port}"
@@ -632,15 +700,15 @@ class OpusGatewayClient:
         """Return whether ``async_logout`` ran (read anew after every await)."""
         return self._logged_out
 
-    async def _async_auth_headers(self) -> dict[str, str]:
-        """Return the headers that authenticate a request, logging in if needed."""
+    async def _async_auth_headers(self) -> tuple[dict[str, str], str | None]:
+        """Return auth headers and the WebUI token they use, logging in if needed."""
         if self._credentials is None:
-            return self._headers
+            return self._headers, None
         if self._has_logged_out():
             # A new login would open a session that nothing ends any more.
             raise _logged_out_error()
         if self._token is None:
-            async with self._login_lock:
+            async with self._login_state.lock:
                 # A request that waited for the lock may find a logout.
                 if self._has_logged_out():
                     raise _logged_out_error()
@@ -653,11 +721,12 @@ class OpusGatewayClient:
                         await self._async_send_logout(token)
                         raise _logged_out_error()
                     self._token = token
-        return {"Authorization": f"Bearer {self._token}"}
+        token = self._token
+        return {"Authorization": f"Bearer {token}"}, token
 
     def _raise_if_login_blocked(self) -> None:
         """Refuse to log in while the gateway's waiting time runs (HTTP 429)."""
-        remaining = self._login_blocked_until - monotonic()
+        remaining = self._login_state.blocked_until - monotonic()
         if remaining > 0:
             raise OpusRateLimitedError(
                 "The gateway asked to wait before the next login "
@@ -695,7 +764,7 @@ class OpusGatewayClient:
         # it was for.
         if status == 429:
             wait = _retry_after_seconds(retry_header, text)
-            self._login_blocked_until = monotonic() + wait
+            self._login_state.blocked_until = monotonic() + wait
             raise OpusRateLimitedError(
                 f"The gateway refused the login for now (status 429), "
                 f"next login in {wait:g} s",
@@ -769,14 +838,19 @@ class OpusGatewayClient:
         if not 200 <= status < 300:
             _LOGGER.debug("OPUS gateway logout answered with HTTP %s", status)
 
-    def _check_auth(self, response: aiohttp.ClientResponse) -> None:
+    def _check_auth(
+        self, response: aiohttp.ClientResponse, token: str | None = None
+    ) -> None:
         """Map 401/403. A token the gateway rejects is dropped, not retried.
 
-        On WebUI 2026, 403 means the user's role is not allowed (REST API 2.4):
-        the token stays valid and no new login is asked for.
+        Only the rejected token itself is dropped: a stale 401 from an older
+        request must not clear a newer token that another request already
+        obtained. On WebUI 2026, 403 means the user's role is not allowed
+        (REST API 2.4): the token stays valid and no new login is asked for.
         """
         if self._credentials is not None and response.status == 401:
-            self._token = None
+            if self._token == token:
+                self._token = None
             raise OpusTokenExpiredError("The access token was rejected (status 401)")
         if self._credentials is not None and response.status == 403:
             raise OpusPermissionError(
@@ -832,7 +906,11 @@ class OpusGatewayClient:
         body: Mapping[str, object] | None,
         timeout: float,
     ) -> JsonObject:
-        headers = await self._async_auth_headers()
+        try:
+            headers, token = await self._async_auth_headers()
+        except OpusApiError as err:
+            err.not_sent = True
+            raise
         # A command or a radio read is never sent again by aiohttp if the
         # connection breaks after the gateway may have taken it.
         radio = method != "GET" or timeout > REQUEST_TIMEOUT
@@ -847,13 +925,21 @@ class OpusGatewayClient:
                 # The gateway never redirects. Following one could send the
                 # Authorization header to another host.
                 allow_redirects=False,
-                timeout=aiohttp.ClientTimeout(total=timeout, connect=CONNECT_TIMEOUT),
+                # The connection gets a little less time than the request:
+                # only then does a failed connection show that nothing was
+                # sent. aiohttp rounds long timeouts to whole seconds.
+                timeout=aiohttp.ClientTimeout(
+                    total=timeout,
+                    connect=min(CONNECT_TIMEOUT, max(timeout - 1.0, timeout / 2)),
+                ),
                 ssl=tls,
             ) as response:
-                self._check_auth(response)
+                self._check_auth(response, token)
                 text = await _read_bounded_text(response)
         except TimeoutError as err:
-            raise OpusTimeoutError(f"{method} {path} timed out") from err
+            error = OpusTimeoutError(f"{method} {path} timed out")
+            error.not_sent = isinstance(err, aiohttp.ConnectionTimeoutError)
+            raise error from err
         except aiohttp.ServerFingerprintMismatch as err:
             raise OpusCertificateError("The gateway certificate changed") from err
         except _NotRepeated as err:
@@ -861,7 +947,9 @@ class OpusGatewayClient:
                 f"{method} {path} lost its connection and is not sent again"
             ) from err
         except aiohttp.ClientError as err:
-            raise OpusConnectionError(f"{method} {path} failed: {err}") from err
+            failure = OpusConnectionError(f"{method} {path} failed: {err}")
+            failure.not_sent = isinstance(err, aiohttp.ClientConnectorError)
+            raise failure from err
         # Transport success (2xx) and gateway success (document status 200 or
         # 201) are separate conditions; both must hold (B-1). The request is
         # never repeated, whatever the outcome.
@@ -897,7 +985,8 @@ class OpusGatewayClient:
 
         The stream is first requested with ``delimited=newLine`` and
         ``output=singleLine`` (one document per line; line framing is
-        hardware-verified on 1.21.30). Firmware that ignores either parameter
+        hardware-verified on 1.21.30), and with ``duplicates=true`` so that
+        unchanged reports arrive too. Firmware that ignores a framing parameter
         answers in the legacy or pretty-printed format, which the same splitter
         cuts.
         Any other status than 200 (except rejected credentials, 429 and the
@@ -914,9 +1003,10 @@ class OpusGatewayClient:
                 async with aclosing(self._async_stream_documents(True)) as documents:
                     async for document in documents:
                         yield document
-                return
             except _LineFramingRefused:
                 pass
+            else:
+                return
             async with aclosing(self._async_stream_documents(False)) as documents:
                 async for document in documents:
                     # Plain works where line framing did not: remember it.
@@ -939,7 +1029,7 @@ class OpusGatewayClient:
             "OPUS event stream requested with %s framing",
             "line" if line_framing else "plain",
         )
-        headers = await self._async_auth_headers()
+        headers, token = await self._async_auth_headers()
         tls = self._tls
         try:
             async with self._session.get(
@@ -954,7 +1044,7 @@ class OpusGatewayClient:
                 ),
                 ssl=tls,
             ) as response:
-                self._check_auth(response)
+                self._check_auth(response, token)
                 if await _is_stream_limit(response):
                     # Checked before the fallback: a plain request would be
                     # one more stream the gateway has no room for.
@@ -982,6 +1072,7 @@ class OpusGatewayClient:
                         http_status=response.status,
                     )
                 self._stream_framing = "line" if line_framing else "plain"
+                _enable_stream_keepalive(response)
                 async for chunk in response.content.iter_any():
                     for text in splitter.feed(chunk):
                         document = as_object(parse_json(text))
@@ -996,6 +1087,31 @@ class OpusGatewayClient:
             raise OpusConnectionError(f"The event stream failed: {err}") from err
         except ValueError as err:
             raise OpusResponseError("The event stream contains invalid JSON") from err
+
+
+def _enable_stream_keepalive(response: aiohttp.ClientResponse) -> None:
+    """Let the operating system detect a dead stream connection.
+
+    Set on this one socket only: the session is shared with Home Assistant.
+    Best effort: without it the idle timeout still ends a silent stream.
+    """
+    connection = response.connection
+    transport = connection.transport if connection is not None else None
+    sock = transport.get_extra_info("socket") if transport is not None else None
+    if sock is None:
+        return
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        for name, value in (
+            ("TCP_KEEPIDLE", STREAM_KEEPALIVE_IDLE),
+            ("TCP_KEEPINTVL", STREAM_KEEPALIVE_INTERVAL),
+            ("TCP_KEEPCNT", STREAM_KEEPALIVE_COUNT),
+        ):
+            # Not every platform has all three constants.
+            if (option := getattr(socket, name, None)) is not None:
+                sock.setsockopt(socket.IPPROTO_TCP, option, value)
+    except OSError as err:
+        _LOGGER.debug("TCP keepalive for the event stream is unavailable: %s", err)
 
 
 def _logged_out_error() -> OpusConnectionError:
@@ -1100,14 +1216,17 @@ async def async_read_certificate_fingerprint(host: str, port: int) -> str:
     return hashlib.sha256(certificate).hexdigest()
 
 
-async def async_probe_webui_2026(
+async def async_probe_webui_2026_status(
     session: aiohttp.ClientSession, host: str, port: int
-) -> bool:
+) -> bool | None:
     """Return whether a WebUI 2026 gateway answers at ``host``:``port``.
 
     ``GET /auth/setup-status`` needs no login and carries no credentials. The
     certificate is not checked here (it is not known yet); a successful answer
     only tells the generation apart from other devices.
+
+    True identifies WebUI 2026. False permits the legacy path. None means
+    the generation is uncertain and setup must withhold credentials.
     """
     url_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
     try:
@@ -1120,12 +1239,35 @@ async def async_probe_webui_2026(
             ),
         ) as response:
             if response.status != 200:
-                return False
+                return None
             text = await _read_bounded_text(response)
         data = as_object(parse_json(text)) or {}
-        return any(
+        if any(
             isinstance(data.get(key), bool)
             for key in ("setup_required", "setupRequired")
-        )
+        ):
+            return True
+    except aiohttp.ClientConnectorSSLError as err:
+        # On an explicitly selected HTTP port a plain server answers our
+        # TLS handshake with HTTP. Other handshake failures are ambiguous.
+        if (
+            port != 443
+            and getattr(err.os_error, "reason", None) == "WRONG_VERSION_NUMBER"
+        ):
+            return False
+        return None
+    except aiohttp.ClientSSLError:
+        return None
+    except aiohttp.ClientConnectorError as err:
+        return False if isinstance(err.os_error, ConnectionRefusedError) else None
     except TimeoutError, aiohttp.ClientError, OpusApiError, ValueError:
-        return False
+        return None
+    else:
+        return None
+
+
+async def async_probe_webui_2026(
+    session: aiohttp.ClientSession, host: str, port: int
+) -> bool:
+    """Return whether a WebUI 2026 gateway answers at ``host``:``port``."""
+    return await async_probe_webui_2026_status(session, host, port) is True

@@ -1,6 +1,6 @@
 {
   "config": {
-    "flow_title": "{host}",
+    "flow_title": "{name}",
     "step": {
       "user": {
         "title": "Opus GreenNet Bridge",
@@ -20,7 +20,7 @@
       },
       "reauth_confirm": {
         "title": "Mit Gateway {eag_id} verbinden",
-        "description": "Gib die Adresse und die API-Zugangsdaten von Gateway {eag_id} ein. Mit einer früheren Version dieser Integration eingerichtete Gateways waren über MQTT verbunden; diese Version verbindet sich direkt mit dem Gateway. Mit seinen Standard-Zugangsdaten wurde es im lokalen Netzwerk nicht gefunden. Gib deshalb einmalig seine Adresse ein, oder das Passwort, falls du es geändert hast. Alle Geräte und Entitäten bleiben erhalten.",
+        "description": "Melde dich erneut am Gateway {eag_id} an. Geräte und Entitäten bleiben erhalten. Nach einem Wechsel zu WebUI 2026 gib Port 443 und die Zugangsdaten der Weboberfläche ein. Das bisherige API-Passwort ist oft die EURID.",
         "data": {
           "host": "Host",
           "port": "Port",
@@ -36,7 +36,7 @@
       },
       "reconfigure": {
         "title": "Verbindung zu Gateway {eag_id} ändern",
-        "description": "Ändere die Adresse oder die API-Zugangsdaten von Gateway {eag_id}.",
+        "description": "Ändere die Adresse oder die API-Zugangsdaten von Gateway {eag_id}. Nach einem Wechsel zu WebUI 2026 gib Port 443 und die Zugangsdaten der Weboberfläche ein. Das bisherige API-Passwort ist oft die EURID.",
         "data": {
           "host": "Host",
           "port": "Port",
@@ -57,25 +57,40 @@
       "certificate_new": {
         "title": "Gateway-Zertifikat bestätigen",
         "description": "Das Gateway unter {host} verwendet WebUI 2026 und zeigt ein selbstsigniertes Zertifikat, das Home Assistant nicht prüfen kann. Es wird gemerkt, spätere Verbindungen akzeptieren nur dieses Zertifikat. Es wurde noch nichts an das Gateway gesendet. Fingerabdruck (SHA-256): {fingerprint}. Fahre nur fort, wenn es dein Gateway ist; vergleiche den Fingerabdruck wenn möglich mit dem in der Weboberfläche des Gateways."
+      },
+      "adopt_address": {
+        "title": "Neue Gateway-Adresse übernehmen?",
+        "description": "Unter {host} hat sich ein OPUS-Gateway im Netzwerk gemeldet, während Home Assistant die Gateways unten nicht erreicht. Wählst du eines davon, fragt Home Assistant die Adresse nur mit den gespeicherten Zugangsdaten dieses Gateways an. Gateways vor WebUI 2026 senden das Passwort unverschlüsselt, wähle also nur eines, das du unter der neuen Adresse erwartest.",
+        "data": {
+          "announced_gateway": "Welches Gateway ist es?"
+        },
+        "data_description": {
+          "announced_gateway": "Bist du nicht sicher, richte es als neues ein. Dann wird nichts Gespeichertes gesendet."
+        }
       }
     },
     "error": {
       "cannot_connect": "Verbindung zum Gateway fehlgeschlagen. Prüfe Host und Port.",
+      "https_unclear": "Auf dem HTTPS-Port (443 oder dein eingetragener Port) kam keine eindeutige Antwort, deshalb wurde kein Passwort gesendet. Prüfe, ob das Gateway eingeschaltet ist und die Adresse stimmt. Liegt eine Firewall dazwischen, erlaube Home Assistant diesen Port zum Gateway, auch wenn das Gateway nur 8080 nutzt.",
       "invalid_host": "Gib nur die IP-Adresse oder den Hostnamen des Gateways ein, ohne http://, Port oder Pfad.",
       "host_not_local": "Gib eine Adresse in deinem lokalen Netzwerk ein (privat, Link-Local, VPN oder das Netzwerk, in dem Home Assistant ist). Das Gateway spricht nur unverschlüsseltes HTTP, daher werden öffentliche Adressen nicht unterstützt. Wenn ein Hostname nicht klappt, gib die IPv4-Adresse des Gateways ein.",
       "invalid_auth": "Das Gateway hat Benutzername oder Passwort abgelehnt.",
       "insufficient_role": "Das Gateway hat die Anmeldung angenommen, aber die Rolle dieses Benutzers (gemeldete Rolle: {role}) darf die API nicht nutzen. Melde dich mit einem Benutzer mit der Rolle admin an.",
       "unsupported_gateway": "Das Gerät unter dieser Adresse hat nicht wie ein OPUS-Gateway geantwortet.",
       "setup_required": "Auf dem Gateway ist noch kein Benutzer eingerichtet. Richte ihn zuerst im WebUI des Gateways ein und versuche es dann erneut.",
+      "address_not_checked": "Die Adresse konnte nicht geprüft werden, deshalb wurde nichts geändert. Versuche es noch einmal oder richte es als neues Gateway ein.",
+      "another_gateway": "Das gewählte Gateway ist nicht unter dieser Adresse, oder sein Passwort wurde geändert. Es wurde nichts geändert. Wähle noch einmal oder richte es als neues Gateway ein.",
       "wrong_gateway": "Diese Adresse gehört zu einem anderen Gateway als {eag_id}.",
-      "unknown": "Unerwarteter Fehler"
+      "unknown": "Unerwarteter Fehler",
+      "password_required": "Gib das Passwort für den ausgewählten Gateway-Benutzer ein."
     },
     "abort": {
       "already_configured": "Dieses Gateway ist bereits eingerichtet. Seine Verbindungseinstellungen wurden aktualisiert.",
       "reauth_successful": "Die Verbindung zum Gateway wurde aktualisiert.",
       "reconfigure_successful": "Die Verbindung zum Gateway wurde aktualisiert.",
       "not_ipv4_address": "Es werden nur Gateways mit einer IPv4-Adresse unterstützt.",
-      "not_local_address": "Die angekündigte Adresse liegt nicht im lokalen Netzwerk und wird ignoriert."
+      "not_local_address": "Die angekündigte Adresse liegt nicht im lokalen Netzwerk und wird ignoriert.",
+      "address_updated": "Die Adresse des Gateways wurde aktualisiert."
     }
   },
   "config_subentries": {
@@ -108,6 +123,8 @@
         "unknown_product": "Das Gateway kennt das Produkt dieses Labels nicht.",
         "friendly_id_taken": "Ein anderes Gerät trägt diesen Namen schon. Groß- und Kleinschreibung zählen dabei nicht.",
         "add_device_rejected": "Das Gateway hat das Gerät abgelehnt (Status {status}, Code {code}).",
+        "inventory_unavailable": "Die Geräteliste konnte nicht geprüft werden. Es wurde kein Gerät hinzugefügt.",
+        "permission_denied": "Das Gateway erlaubt diesem Benutzer diese Aktion nicht.",
         "add_device_result_unknown": "Das Gateway hat nicht geantwortet. Vielleicht hat es das Gerät trotzdem angelegt: Prüfe die Geräteliste in der Weboberfläche des Gateways, bevor du es erneut versuchst.",
         "invalid_auth": "Das Gateway hat die Zugangsdaten abgelehnt.",
         "login_expired": "Das Gateway verlangt eine neue Anmeldung und hat das Gerät nicht angelegt. Versuche es erneut."
@@ -115,22 +132,137 @@
       "abort": {
         "device_added": "Das Gateway hat das Gerät {friendly_id} angelegt. Es erscheint in Home Assistant, sobald das Gateway es meldet.",
         "entry_not_loaded": "Das Gateway ist nicht verbunden. Versuche es erneut, sobald es verbunden ist.",
-        "write_access_disabled": "Ein Gerät hinzuzufügen schreibt auf das Gateway. Aktiviere zuerst den Schreibzugriff unter Konfigurieren."
+        "write_access_disabled": "Ein Gerät hinzuzufügen schreibt auf das Gateway. Aktiviere zuerst den Schreibzugriff unter Konfigurieren → Schreibzugriff auf Geräteeinstellungen."
+      }
+    },
+    "find_actuator": {
+      "initiate_flow": {
+        "user": "Gerät finden"
+      },
+      "entry_type": "Gerätesuche",
+      "step": {
+        "user": {
+          "title": "Gerät finden",
+          "description": "Home Assistant schaltet ein Gerät für etwa zwei Sekunden um und stellt danach den vorherigen Zustand wieder her. So siehst oder hörst du, welches es ist.",
+          "menu_options": {
+            "select": "Ein Gerät finden",
+            "exclude": "Geräte ausschließen"
+          }
+        },
+        "select": {
+          "title": "Gerät auswählen",
+          "description": "Zur Auswahl stehen Schalter, Steckdosen und Dimmer. Ausgeschlossene Geräte und Geräte mit gesperrter Bedienung fehlen hier. Geschaltet wird noch nichts.",
+          "data": {
+            "actuator": "Gerät"
+          },
+          "data_description": {
+            "actuator": "Der Raum steht in Klammern."
+          }
+        },
+        "confirm": {
+          "title": "{name} schalten?",
+          "description": "**{name_markdown}** wird für etwa zwei Sekunden umgeschaltet und danach wieder zurück.\n\n- Prüfe vorher, was daran hängt. Eine Alarmsirene würde kurz losgehen. Ein Gefrierschrank, ein Server oder eine Maschine verträgt es vielleicht nicht, kurz aus- oder anzugehen.\n- Automationen können auf das Schalten reagieren.\n- Meldet das Gerät seinen aktuellen Zustand nicht, wird nichts geschaltet."
+        },
+        "done": {
+          "title": "Gerät geschaltet",
+          "description": "{name_markdown} wurde kurz umgeschaltet und hat den vorherigen Zustand wieder bestätigt.",
+          "menu_options": {
+            "confirm": "Noch einmal schalten",
+            "select": "Anderes Gerät auswählen",
+            "finish": "Fertig"
+          }
+        },
+        "exclude": {
+          "title": "Geräte ausschließen",
+          "description": "Ausgeschlossene Geräte schaltet die Suche nie. Schließe alle aus, die auch nicht kurz schalten dürfen, zum Beispiel ein Gerät mit Alarmsirene, Gefrierschrank oder Server. Alles andere funktioniert wie bisher.",
+          "data": {
+            "excluded": "Ausgeschlossene Geräte"
+          },
+          "data_description": {
+            "excluded": "Wähle alle Geräte aus, die die Suche nie schalten darf."
+          }
+        }
+      },
+      "error": {
+        "find_unsupported": "Dieses Gerät steht für die Suche nicht mehr zur Verfügung. Es wurde nichts geschaltet.",
+        "find_locked": "Das Gerät ist gesperrt. Es wurde nichts geschaltet.",
+        "find_excluded": "Das Gerät ist von der Suche ausgeschlossen. Es wurde nichts geschaltet.",
+        "find_busy": "Eine Suche läuft noch oder ist gerade erst zu Ende. Warte ein paar Sekunden. Es wurde nichts geschaltet.",
+        "find_unavailable": "Das Gateway ist nicht erreichbar. Es wurde nichts geschaltet.",
+        "find_state_unknown": "Das Gerät hat seinen aktuellen Zustand nicht gemeldet. Es wurde nichts geschaltet, weil sonst unklar wäre, welcher Zustand wiederherzustellen ist.",
+        "find_state_changed": "Das Gerät wurde gerade anderweitig bedient. Es wurde nichts geschaltet. Versuche es noch einmal.",
+        "find_not_sent": "Der Funk ist noch mit einer anderen Anfrage beschäftigt. Es wurde nichts geschaltet. Versuche es gleich noch einmal.",
+        "find_refused": "Das Gateway hat den Befehl abgelehnt. Es wurde nichts geschaltet.",
+        "find_unconfirmed": "Das Gerät hat das Umschalten nicht bestätigt, vielleicht hat es nicht reagiert. Sein vorheriger Zustand ist bestätigt.",
+        "find_superseded": "Home Assistant hat diesem Gerät einen anderen Befehl geschickt, während die Suche den vorherigen Zustand wiederherstellen wollte. Dieser Befehl gilt, darum wurde der vorherige Zustand nicht weiter wiederhergestellt.",
+        "find_changed": "Das Gateway war eine Weile nicht erreichbar. In der Zeit hat jemand das Gerät auf eine andere Helligkeit gestellt. Das bleibt so, der vorherige Zustand wurde nicht wiederhergestellt.",
+        "find_notice_open": "Zu diesem Gerät gibt es noch einen offenen Hinweis unter Reparaturen, weil eine frühere Suche den vorherigen Zustand nicht bestätigt bekam. Prüfe das Gerät und schließe zuerst den Hinweis. Es wurde nichts geschaltet."
+      },
+      "abort": {
+        "entry_not_loaded": "Das Gateway ist nicht verbunden. Versuche es erneut, sobald es verbunden ist.",
+        "no_actuators": "Es gibt kein Gerät zum Suchen. Möglich sind nur Schalter, Steckdosen und Dimmer, die weder ausgeschlossen noch gesperrt sind.",
+        "find_running": "{name_markdown} hat den vorherigen Zustand noch nicht bestätigt. Home Assistant versucht es noch einen Moment weiter. Klappt es nicht, erscheint ein Hinweis unter Reparaturen.",
+        "find_not_restored": "{name_markdown} hat den vorherigen Zustand nicht bestätigt. Sieh am Gerät nach. Welcher Zustand es war, steht im Hinweis unter Reparaturen.",
+        "exclusions_saved": "Die ausgeschlossenen Geräte wurden gespeichert.",
+        "finished": "Die Suche ist beendet."
       }
     }
   },
   "options": {
     "step": {
       "init": {
+        "title": "Opus GreenNet",
+        "description": "Was möchtest du tun?",
+        "menu_options": {
+          "write_access": "Schreibzugriff auf Geräteeinstellungen",
+          "rooms": "Gateway-Räume als Bereiche"
+        }
+      },
+      "write_access": {
         "title": "Schreibzugriff auf Geräteeinstellungen",
-        "description": "**Achtung: Diese Einstellungen werden direkt auf den Aktor geschrieben.**\n\nFehlerhafte Werte können:\n\n- Fehlfunktionen oder den Ausfall des Geräts verursachen\n- den Aktor oder angeschlossene Geräte beschädigen\n\nAktiviere den Schreibzugriff nur, wenn du die Auswirkungen der Änderungen kennst.",
+        "description": "**Achtung: Diese Einstellungen werden direkt auf das Gerät geschrieben.**\n\nFehlerhafte Werte können:\n\n- Fehlfunktionen oder den Ausfall des Geräts verursachen\n- das Gerät oder angeschlossene Geräte beschädigen\n\nAktiviere den Schreibzugriff nur, wenn du die Auswirkungen der Änderungen kennst.",
         "data": {
           "allow_setting_writes": "Ich verstehe die Risiken und möchte den Schreibzugriff aktivieren."
         },
         "data_description": {
           "allow_setting_writes": "Gilt für alle Geräte dieses Gateways. Das Lesen der Einstellungen bleibt davon unberührt."
         }
+      },
+      "room": {
+        "title": "Welcher Bereich ist dieser Raum?",
+        "description": "Im Gateway gibt es den Raum **{room}**. Kein Bereich heißt genau so. Welcher ist gemeint? Zur Wahl stehen die Bereiche, in denen seine Geräte schon sind, und Bereiche mit ähnlichem Namen. Vorausgewählt ist ein Bereich nur, wenn die meisten Geräte des Raums schon darin sind.\n\nGeräte dieses Raums je Bereich heute (– = ohne Bereich): {areas}\n\nEin Name mit + ist ein Bereich, den es noch nicht gibt. Er wird erst angelegt, wenn du am Ende ein Gerät dafür auswählst.",
+        "data": {
+          "area": "Bereich für diesen Raum"
+        },
+        "data_description": {
+          "area": "Das legt nur den Vorschlag fest. Die Geräte wählst du im letzten Schritt aus."
+        }
+      },
+      "room_devices": {
+        "title": "Räume als Bereiche",
+        "description": "Nur die Geräte, die du auswählst, bekommen einen neuen Bereich. Am Gateway wird nichts geändert. Automationen, Dashboards und Sprachbefehle, die einen Bereich verwenden, schließen seine Geräte ein.\n\n| Gerät | Raum im Gateway | Bereich heute | Vorschlag |\n| --- | --- | --- | --- |\n{devices}\n\n✓ passt schon, + neuer Bereich, – keiner",
+        "data": {
+          "all_without_area": "Alle Geräte zuordnen, die noch keinen Bereich haben",
+          "devices_without_area": "Geräte ohne Bereich",
+          "devices_with_area": "Vorhandenen Bereich ersetzen"
+        },
+        "data_description": {
+          "all_without_area": "Übernimmt jeden Vorschlag der nächsten Liste. Geräte, die schon einen Bereich haben, bleiben unverändert.",
+          "devices_without_area": "Oder wähle einzelne Geräte aus.",
+          "devices_with_area": "Diese Geräte sind heute in einem anderen Bereich. Wähle nur die aus, die du verschieben möchtest."
+        }
       }
+    },
+    "error": {
+      "room_area_required": "Wähle einen Bereich, einen neuen Bereich oder lass den Raum aus."
+    },
+    "abort": {
+      "entry_not_loaded": "Das Gateway ist nicht verbunden. Versuche es noch einmal, wenn die Integration läuft.",
+      "rooms_without_device": "Im Gateway sind Räume hinterlegt, aber nur bei Geräten, die Home Assistant nicht hat. Wenn du gerade ein Gerät hinzugefügt hast, versuche es gleich noch einmal.",
+      "no_rooms": "Im Gateway ist bei keinem Gerät ein Raum hinterlegt. Es gibt also nichts vorzuschlagen.",
+      "rooms_unavailable": "Die Räume ließen sich nicht vom Gateway lesen. Es wurde nichts geändert. Prüfe, ob es erreichbar ist, und versuche es später noch einmal.",
+      "rooms_unchanged": "Es wurde kein Gerät ausgewählt. Nichts wurde geändert.",
+      "rooms_applied": "Fertig. Zugeordnete Geräte: {assigned}. Neue Bereiche: {created}. Übersprungen, weil sich inzwischen etwas geändert hat: {skipped}."
     }
   },
   "entity": {
@@ -155,6 +287,9 @@
       },
       "water_leak": {
         "name": "Wasserleck"
+      },
+      "wind_alarm": {
+        "name": "Windalarm"
       },
       "window": {
         "name": "Fenster"
@@ -280,7 +415,34 @@
         "name": "Leistungsaufnahme"
       },
       "signal_strength": {
-        "name": "Signalstärke"
+        "name": "Signalstärke",
+        "state_attributes": {
+          "path": {
+            "name": "Funkweg des letzten Telegramms",
+            "state": {
+              "direct": "Direkt",
+              "repeater": "Über Repeater"
+            }
+          },
+          "direct_last": {
+            "name": "Direkt: letzter Wert"
+          },
+          "direct_median": {
+            "name": "Direkt: Median"
+          },
+          "direct_received": {
+            "name": "Direkt: zuletzt empfangen"
+          },
+          "repeater_last": {
+            "name": "Über Repeater: letzter Wert"
+          },
+          "repeater_median": {
+            "name": "Über Repeater: Median"
+          },
+          "repeater_received": {
+            "name": "Über Repeater: zuletzt empfangen"
+          }
+        }
       },
       "last_seen": {
         "name": "Zuletzt gesehen"
@@ -289,7 +451,27 @@
         "name": "Einstellungen gelesen"
       },
       "wall_switch_links": {
-        "name": "Wandtaster-Verknüpfungen"
+        "name": "Wandtaster-Verknüpfungen",
+        "state_attributes": {
+          "inbound_max_size": {
+            "name": "Wandtaster-Verknüpfungen: maximale Einträge"
+          },
+          "inbound_current_length": {
+            "name": "Wandtaster-Verknüpfungen: belegte Einträge"
+          },
+          "outbound_max_size": {
+            "name": "Ausgehende Verknüpfungen: maximale Einträge"
+          },
+          "outbound_current_length": {
+            "name": "Ausgehende Verknüpfungen: belegte Einträge"
+          },
+          "capacity_read_at": {
+            "name": "Kapazität gelesen"
+          }
+        }
+      },
+      "transmit_modes": {
+        "name": "Übertragungsmodi"
       },
       "illuminance": {
         "name": "Beleuchtungsstärke"
@@ -315,8 +497,86 @@
           "not_requested": "Nicht angefordert"
         }
       },
+      "last_changed_by": {
+        "name": "Zuletzt geschaltet durch",
+        "state": {
+          "device_button": "Taste am Gerät",
+          "home_assistant": "Home Assistant",
+          "other_controller": "Andere Steuerung über das Gateway",
+          "wireless_or_timer": "Funktaster oder Zeitschaltung"
+        },
+        "state_attributes": {
+          "changed_at": {
+            "name": "Geschaltet am"
+          }
+        }
+      },
+      "last_changed_by_channel": {
+        "name": "Kanal {channel} zuletzt geschaltet durch",
+        "state": {
+          "device_button": "Taste am Gerät",
+          "home_assistant": "Home Assistant",
+          "other_controller": "Andere Steuerung über das Gateway",
+          "wireless_or_timer": "Funktaster oder Zeitschaltung"
+        },
+        "state_attributes": {
+          "changed_at": {
+            "name": "Geschaltet am"
+          }
+        }
+      },
       "last_run_time": {
         "name": "Letzte Fahrzeit"
+      },
+      "system_state": {
+        "name": "Zustand der Anlage",
+        "state": {
+          "ok": "In Ordnung",
+          "attention": "Einen Blick wert",
+          "problem": "Problem",
+          "offline": "Keine Verbindung zum Gateway"
+        },
+        "state_attributes": {
+          "devices": {
+            "name": "Auffällige Geräte"
+          },
+          "unexpected_changes": {
+            "name": "Unerwartet geändert"
+          },
+          "problems": {
+            "name": "Probleme"
+          },
+          "problem_since": {
+            "name": "Zuletzt neues Problem"
+          },
+          "since": {
+            "name": "Zuletzt dazugekommen"
+          }
+        }
+      },
+      "backup_state": {
+        "name": "Zustand der Sicherung",
+        "state": {
+          "ok": "In Ordnung",
+          "not_copied": "Nicht auf den Netzwerkspeicher kopiert",
+          "missing": "Noch keine Sicherung",
+          "incomplete": "Letzte Sicherung unvollständig",
+          "failed": "Automatische Sicherung fehlgeschlagen",
+          "damaged": "Letzte Sicherung beschädigt"
+        },
+        "state_attributes": {
+          "problems": {
+            "name": "Probleme"
+          }
+        }
+      },
+      "last_backup": {
+        "name": "Letzte Sicherung",
+        "state_attributes": {
+          "home_assistant": {
+            "name": "Home Assistant"
+          }
+        }
       },
       "gateway_uptime": {
         "name": "Betriebszeit"
@@ -720,6 +980,12 @@
       }
     },
     "number": {
+      "local_travel_time": {
+        "name": "Fahrzeit (Home Assistant)"
+      },
+      "local_travel_time_channel": {
+        "name": "Kanal {channel} Fahrzeit (Home Assistant)"
+      },
       "vertical_movement_time": {
         "name": "Fahrzeit vertikal"
       },
@@ -881,7 +1147,13 @@
       "message": "Gerät {device_id} wurde auf dem ausgewählten Gateway nicht gefunden."
     },
     "gateway_address_required": {
-      "message": "Diese Version verbindet sich direkt statt über MQTT mit dem OPUS-Gateway. Gib die Adresse des Gateways ein, um fortzufahren."
+      "message": "Diese Version verbindet sich direkt statt über MQTT mit dem OPUS-Gateway. Gib die Adresse und das Passwort des Gateways ein oder bestätige sie, um fortzufahren."
+    },
+    "command_expired": {
+      "message": "Das OPUS-Gateway war zu lange beschäftigt, der Befehl für das Gerät {device_id} wurde deshalb nicht gesendet. Versuche es noch einmal."
+    },
+    "gateway_busy": {
+      "message": "Zu viele Befehle warten auf das OPUS-Gateway, der für das Gerät {device_id} wurde deshalb nicht gesendet. Warte einen Moment und versuche es noch einmal."
     },
     "gateway_unavailable": {
       "message": "Das OPUS-Gateway ist nicht erreichbar. Prüfe seine Netzwerkverbindung und versuche es erneut."
@@ -900,6 +1172,12 @@
     },
     "invalid_auth": {
       "message": "Das OPUS-Gateway hat die konfigurierten Zugangsdaten abgelehnt."
+    },
+    "empty_link_table": {
+      "message": "Eine leere Verknüpfungsliste wird nicht geschrieben, weil manche Geräte danach falsch antworten könnten."
+    },
+    "link_table_capacity_not_supported": {
+      "message": "Die Kapazität der Linktabellen lässt sich erst ab Gateway-Firmware 1.21.30 lesen."
     },
     "no_loaded_config_entry": {
       "message": "Es ist kein Opus-GreenNet-Gateway geladen."
@@ -974,13 +1252,13 @@
       "message": "Diese Heizzone meldet Heizen oder Kühlen, lässt sich aber nicht von Home Assistant umschalten."
     },
     "write_access_disabled": {
-      "message": "{device_id}: Nicht geschrieben. Der Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert. Aktiviere ihn unter Einstellungen → Geräte & Dienste → Opus GreenNet → Konfigurieren."
+      "message": "{device_id}: Nicht geschrieben. Der Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert. Aktiviere ihn unter Einstellungen → Geräte & Dienste → Opus GreenNet → Konfigurieren → Schreibzugriff auf Geräteeinstellungen."
     },
     "learn_mode_not_supported": {
       "message": "Der Lernmodus ist erst ab Gateway-Firmware 1.21 verfügbar."
     },
     "learn_mode_write_access_disabled": {
-      "message": "Lernmodus nicht geändert. Der Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert. Aktiviere ihn unter Einstellungen → Geräte & Dienste → Opus GreenNet → Konfigurieren."
+      "message": "Lernmodus nicht geändert. Der Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert. Aktiviere ihn unter Einstellungen → Geräte & Dienste → Opus GreenNet → Konfigurieren → Schreibzugriff auf Geräteeinstellungen."
     },
     "learn_mode_rejected": {
       "message": "Das Gateway hat den Lernmodus nicht geändert: {reason}"
@@ -1009,6 +1287,20 @@
         }
       },
       "name": "Gerätekonfiguration abrufen"
+    },
+    "get_device_link_table_capacity": {
+      "description": "Liest, wie viele Einträge die Linktabellen eines EnOcean-Geräts fassen und wie viele belegt sind. Die Werte erscheinen auch als Attribute des Sensors Wandtaster-Verknüpfungen. Nur lesend; die Abfrage kann über Funk laufen.",
+      "fields": {
+        "config_entry_id": {
+          "description": "Zu verwendendes Gateway. Auswahl erforderlich, wenn mehrere Gateways geladen sind.",
+          "name": "Gateway"
+        },
+        "device_id": {
+          "description": "EURID des EnOcean-Geräts.",
+          "name": "Geräte-ID"
+        }
+      },
+      "name": "Kapazität der Linktabellen abrufen"
     },
     "get_device_link_tables": {
       "description": "Liest die auf einem EnOcean-Gerät gespeicherten Linktabellen über die ReCom-API: die Wandtaster, auf die es hört, und die Geräte, an die es meldet. Nur lesend. Die eigene Adresse des Gateways wird als \"gateway\" angezeigt.",
@@ -1120,7 +1412,7 @@
         },
         "channel": {
           "name": "Kanal",
-          "description": "Ausgangskanal des Jalousieaktors."
+          "description": "Ausgangskanal der Jalousie."
         },
         "config_entry_id": {
           "name": "Gateway",
@@ -1149,13 +1441,25 @@
         }
       }
     },
+    "blind_times_not_restored": {
+      "title": "Fahrzeit der Jalousie {name} ist noch verlängert",
+      "description": "Beim Einmessen wurde die Fahrzeit der Jalousie vorübergehend verlängert. Die früheren Werte ließen sich nicht zurückschreiben: Fahrzeit {travel} s, maximale Haltezeit {holding} s. Bis dahin stimmen Zwischenpositionen nicht.\n\nÖffne **Opus GreenNet Bridge** in der Seitenleiste, klappe dort auf der Startseite **Weitere Aufgaben** auf, wähle **Jalousie einmessen** und tippe auf **Jetzt zurückschreiben**. Beim nächsten Start von Home Assistant wird es ebenfalls noch einmal versucht."
+    },
+    "repeater_trial_not_restored": {
+      "title": "Der Repeater von {name} ist noch nicht zurückgestellt",
+      "description": "Der Repeater von {name} wurde für einen Test ein- und ausgeschaltet. Das Zurückstellen auf *{mode}* hat noch nicht geklappt. Home Assistant versucht es alle 10 Minuten wieder.\n\nHilft das nicht, prüfe, ob das Gerät Strom hat und der Schreibzugriff auf Geräteeinstellungen eingeschaltet ist. Du kannst auch in der Seitenleiste **Opus GreenNet Bridge** öffnen, dort auf der Startseite **Weitere Aufgaben** aufklappen, **Repeater testen** wählen und **Jetzt zurückstellen** drücken."
+    },
     "write_access_off": {
       "title": "Schreibzugriff auf Geräteeinstellungen ist nicht aktiviert",
-      "description": "Eine Entität, die eine Geräteeinstellung von {name} ändert, ist aktiviert, der Schreibzugriff aber nicht. Änderungen werden abgelehnt, bis du den Schreibzugriff aktivierst: Öffne Einstellungen → Geräte & Dienste → Opus GreenNet, wähle Konfigurieren und bestätige den Warnhinweis.\n\nDer Schreibzugriff ermöglicht das direkte Schreiben der Gerätekonfiguration auf den Aktor. Fehlerhafte Einstellungen können zu Fehlfunktionen, Geräteausfällen oder Schäden an angeschlossenen Geräten führen. Der Hinweis verschwindet, wenn der Schreibzugriff aktiviert oder die Entität wieder deaktiviert wird."
+      "description": "Eine Entität, die eine Geräteeinstellung von {name} ändert, ist aktiviert, der Schreibzugriff aber nicht. Änderungen werden abgelehnt, bis du den Schreibzugriff aktivierst: Öffne Einstellungen → Geräte & Dienste → Opus GreenNet, wähle Konfigurieren und dann Schreibzugriff auf Geräteeinstellungen, und bestätige den Warnhinweis.\n\nDer Schreibzugriff ermöglicht das direkte Schreiben der Gerätekonfiguration auf das Gerät. Fehlerhafte Einstellungen können zu Fehlfunktionen, Geräteausfällen oder Schäden an angeschlossenen Geräten führen. Der Hinweis verschwindet, wenn der Schreibzugriff aktiviert oder die Entität wieder deaktiviert wird."
     },
     "device_deleted_on_gateway": {
       "title": "Gerät am Gateway gelöscht: {device_name}",
-      "description": "Das Gateway meldet, dass das Gerät {device_name} ({device_id}) gelöscht wurde. Seine Entitäten bleiben nicht verfügbar; Namen, Entitäts-IDs und Einstellungen bleiben erhalten.\n\nWird das Gerät mit derselben ID wieder am Gateway angelegt, ist es wieder verfügbar und dieser Hinweis verschwindet. Brauchst du es nicht mehr, öffne das Gerät in Home Assistant und wähle Löschen. Das entfernt es nur aus Home Assistant und sendet nichts an das Gateway."
+      "description": "Das Gateway meldet, dass das Gerät {device_name_markdown} ({device_id_markdown}) gelöscht wurde. Seine Entitäten bleiben nicht verfügbar; Namen, Entitäts-IDs und Einstellungen bleiben erhalten.\n\nWird das Gerät mit derselben ID wieder am Gateway angelegt, ist es wieder verfügbar und dieser Hinweis verschwindet. Brauchst du es nicht mehr, öffne das Gerät in Home Assistant und wähle Löschen. Das entfernt es nur aus Home Assistant und sendet nichts an das Gateway."
+    },
+    "device_missing_on_gateway": {
+      "title": "Gerät nicht mehr am Gateway: {device_name}",
+      "description": "Das Gateway führt das Gerät {device_name_markdown} ({device_id_markdown}) nicht mehr in seiner Liste. Vermutlich wurde es dort gelöscht, während Home Assistant nicht lief. Es wurde nichts entfernt: Namen, Entitäts-IDs und Einstellungen bleiben erhalten.\n\nFührt das Gateway das Gerät mit derselben ID wieder auf, verschwindet dieser Hinweis. Brauchst du es nicht mehr, öffne das Gerät in Home Assistant und wähle Löschen. Das entfernt es nur aus Home Assistant und sendet nichts an das Gateway."
     },
     "new_device": {
       "title": "Neues Gerät {name} ({device_id}) gefunden",
@@ -1163,7 +1467,7 @@
         "step": {
           "adopt": {
             "title": "{name} ({device_id}) übernehmen",
-            "description": "Das Gateway hat das Gerät {device_id} gefunden, aber noch nicht übernommen. Deshalb zeigt Home Assistant es nicht an. Beim Übernehmen wird es am Gateway betriebsbereit, wie in der Weboberfläche des Gateways, und erscheint in Home Assistant.\n\nGib den Namen ein, unter dem das Gateway das Gerät speichert, und wähle Absenden. Die Anfrage wird einmal gesendet und nicht wiederholt. Wenn das Gerät nicht dazugehören soll, ignoriere diesen Hinweis.",
+            "description": "Das Gateway hat das Gerät {device_id_markdown} gefunden, aber noch nicht übernommen. Deshalb zeigt Home Assistant es nicht an. Beim Übernehmen wird es am Gateway betriebsbereit, wie in der Weboberfläche des Gateways, und erscheint in Home Assistant.\n\nGib den Namen ein, unter dem das Gateway das Gerät speichert, und wähle Absenden. Die Anfrage wird einmal gesendet und nicht wiederholt. Wenn das Gerät nicht dazugehören soll, ignoriere diesen Hinweis.",
             "data": {
               "friendly_id": "Name am Gateway"
             },
@@ -1176,6 +1480,8 @@
           "invalid_friendly_id": "Verwende 1 bis 60 Zeichen: Buchstaben a-z und A-Z, Ziffern, _ und -."
         },
         "abort": {
+          "write_access_disabled": "Aktiviere zuerst den Schreibzugriff unter Konfigurieren → Schreibzugriff auf Geräteeinstellungen, um ein Gerät zu übernehmen.",
+          "no_longer_pending": "Das Gerät wartet nicht mehr auf die Übernahme. Es wurde nichts gesendet.",
           "adoption_failed": "Das Gerät wurde nicht übernommen: {error}",
           "adoption_outcome_unknown": "Das Gateway hat die Übernahme nicht bestätigt; sie kann trotzdem stattgefunden haben: {error}\n\nPrüfe die Geräteliste in der Weboberfläche des Gateways, bevor du erneut absendest. Wurde das Gerät übernommen, verschwindet der Hinweis mit der nächsten Geräteliste.",
           "not_loaded": "Der Integrationseintrag dieses Gateways ist nicht geladen. Lade ihn und versuche es erneut."
@@ -1188,11 +1494,17 @@
         "step": {
           "confirm": {
             "title": "{name} am Gateway löschen",
-            "description": "{name} ({device_id}) wurde aus Home Assistant entfernt. Am Gateway ist das Gerät weiter gespeichert, deshalb taucht es nach dem nächsten Neuladen der Integration wieder auf.\n\nWähle Absenden, um es auch am Gateway zu löschen. Das Gateway löscht das Gerät mit Zuständen und Konfiguration und versucht, es aus den Linktabellen seiner Aktoren auszutragen. Das lässt sich nicht rückgängig machen: Wer das Gerät wieder nutzen will, muss es neu am Gateway anlegen.\n\nSoll das Gerät am Gateway bleiben, ignoriere diesen Hinweis. Er verschwindet mit dem nächsten Neustart von Home Assistant."
+            "description": "{name_markdown} ({device_id_markdown}) wurde aus Home Assistant entfernt. Wenn du das Gerät auf dem Gateway behältst, erscheint es beim nächsten Laden wieder.\n\nBeim Löschen eines Host-Geräts löscht das Gateway auch alle zugehörigen Geräte ohne weitere Rückfrage. Zustände, Konfiguration und Kalender gehen dauerhaft verloren.\n\nSchließe den Dialog, um die Geräte auf dem Gateway zu behalten.",
+            "data": {
+              "confirm_delete": "Dieses Gerät und gegebenenfalls alle zugehörigen Geräte dauerhaft vom Gateway löschen"
+            }
           },
           "force": {
             "title": "{name} gehört zu einem Host-Gerät",
-            "description": "Das Gateway hat {name} ({device_id}) nicht gelöscht: Es gehört zu einem Host-Gerät, das aus mehreren Geräten besteht.\n\nWenn du fortfährst, löscht das Gateway auch das Host-Gerät und alle seine übrigen Geräte. Das lässt sich nicht rückgängig machen.\n\nWähle Absenden nur, wenn das gewollt ist. Sonst schließe diesen Dialog; es wird nichts weiter gesendet."
+            "description": "Das Gateway hat {name_markdown} ({device_id_markdown}) nicht gelöscht: Es gehört zu einem Host-Gerät, das aus mehreren Geräten besteht.\n\nWenn du fortfährst, löscht das Gateway auch das Host-Gerät und alle seine übrigen Geräte. Das lässt sich nicht rückgängig machen.\n\nWähle Absenden nur, wenn das gewollt ist. Sonst schließe diesen Dialog; es wird nichts weiter gesendet.",
+            "data": {
+              "confirm_delete": "Das Host-Gerät und alle zugehörigen Geräte dauerhaft löschen"
+            }
           }
         },
         "abort": {
@@ -1201,16 +1513,67 @@
           "device_read_only": "Das Gateway hat das Gerät nicht gelöscht, weil es schreibgeschützt ist. Lösche es in der Weboberfläche des Gateways, wenn das gewollt ist.",
           "removal_failed": "Das Gateway hat das Gerät nicht gelöscht: {error}",
           "removal_outcome_unknown": "Ob das Gateway das Gerät gelöscht hat, ist unbekannt: {error}\n\nPrüfe die Geräteliste in der Weboberfläche des Gateways, bevor du es erneut versuchst."
+        },
+        "error": {
+          "confirmation_required": "Bestätige die Löschung oder schließe den Dialog."
         }
       }
+    },
+    "actuator_not_restored_on": {
+      "title": "{name} prüfen",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name} ist vielleicht noch umgeschaltet",
+            "description": "„Gerät finden“ hat {name_markdown} kurz umgeschaltet und danach den vorherigen Zustand gesendet, das Gerät hat ihn aber nicht bestätigt.\n\nVor der Suche war es **eingeschaltet**. Sieh am Gerät nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
+          }
+        }
+      }
+    },
+    "actuator_not_restored_off": {
+      "title": "{name} prüfen",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name} ist vielleicht noch umgeschaltet",
+            "description": "„Gerät finden“ hat {name_markdown} kurz umgeschaltet und danach den vorherigen Zustand gesendet, das Gerät hat ihn aber nicht bestätigt.\n\nVor der Suche war es **ausgeschaltet**. Sieh am Gerät nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
+          }
+        }
+      }
+    },
+    "actuator_not_restored_dimmed": {
+      "title": "{name} prüfen",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name} ist vielleicht noch umgeschaltet",
+            "description": "„Gerät finden“ hat {name_markdown} kurz umgeschaltet und danach den vorherigen Zustand gesendet, das Gerät hat ihn aber nicht bestätigt.\n\nVor der Suche war es **auf {level} % eingeschaltet**. Sieh am Gerät nach und stelle den Zustand bei Bedarf selbst ein. Wähle dann Absenden, um diesen Hinweis zu schließen. Dabei wird nichts gesendet."
+          }
+        }
+      }
+    },
+    "automatic_backup_failed": {
+      "title": "Die automatische Gateway-Sicherung hat nicht geklappt",
+      "description": "Der nächtliche Blick ins Gateway oder die Sicherung nach einer Änderung ist mehrmals fehlgeschlagen oder unvollständig geblieben. Deine bisherigen Sicherungen sind noch da.\n\nÖffne Opus GreenNet Bridge in der Seitenleiste: Bei der Gateway-Karte steht der Grund. Der nächste Versuch folgt in der nächsten Nacht. Der Hinweis verschwindet, sobald es klappt oder wenn du die automatische Sicherung ausschaltest."
     }
   },
   "selector": {
+    "announced_gateway": {
+      "options": {
+        "new": "Ein anderes Gateway, als neues einrichten"
+      }
+    },
     "repositioning": {
       "options": {
         "direct": "Direkt",
         "first_up": "Zuerst nach oben (obere Endlage)",
         "first_down": "Zuerst nach unten (untere Endlage)"
+      }
+    },
+    "room_area": {
+      "options": {
+        "new_area": "Neuen Bereich mit dem Namen des Raums anlegen",
+        "leave_out": "Diesen Raum auslassen"
       }
     }
   }

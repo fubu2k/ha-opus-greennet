@@ -43,8 +43,13 @@ RUNTIME_FIELDS = {
     "last_command_error",
     "channels",
     "_switch_estimates",
+    "_dim_estimates",
+    "_cover_estimates",
     # Gateway profile read at setup; dropped when the announced EEPs change.
     "profile",
+    # Size of the link tables, read on request only; a list does not carry it.
+    "link_table_capacity",
+    "local_travel_times",
     # Read time of the settings: a list moves it forward only, never back past
     # a "Read settings" made since (see apply_listed_metadata).
     "settings_read_at",
@@ -55,13 +60,15 @@ RUNTIME_FIELDS = {
     # End of the last remote management session, reported by a telegram; a
     # list carries no such report and keeps it.
     "reman_session",
+    # Signal strength by radio path: only telegrams tell it.
+    "reception",
 }
 
 
 @pytest.fixture
 def coord() -> Iterator[OpusGreenNetCoordinator]:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), "AABB0011")
-    coordinator._gateway_available = True  # noqa: SLF001
+    coordinator._connection._available = True  # noqa: SLF001
     with patch(f"{MODULE}.async_dispatcher_send"):
         yield coordinator
 
@@ -91,7 +98,7 @@ def test_every_device_field_is_classified() -> None:
 
 
 def test_list_updates_the_same_object_and_keeps_runtime_state(coord) -> None:
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(_cover(dbm=-70, lastSeen="2026-10-20T10:00:00")), authoritative=True
     )
     device = coord.devices[COVER]
@@ -99,7 +106,7 @@ def test_list_updates_the_same_object_and_keeps_runtime_state(coord) -> None:
     device.last_command_error = "status 500"
     device.last_update_received_monotonic = 12.5
 
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(
             _cover(
                 friendlyId="Kitchen blind",
@@ -131,39 +138,39 @@ def test_list_updates_the_same_object_and_keeps_runtime_state(coord) -> None:
 
 def test_error_on_a_held_device_is_not_lost(coord) -> None:
     """B-4: a command holding the device writes to the object the entry keeps."""
-    coord._apply_device_list(_list(_cover()), authoritative=True)  # noqa: SLF001
+    coord._inventory.apply_list(_list(_cover()), authoritative=True)  # noqa: SLF001
     held = coord.devices[COVER]
-    coord._apply_device_list(_list(_cover()), authoritative=True)  # noqa: SLF001
+    coord._inventory.apply_list(_list(_cover()), authoritative=True)  # noqa: SLF001
     held.last_command_error = "request_timeout"
     assert coord.devices[COVER].last_command_error == "request_timeout"
 
 
 def test_missing_list_metadata_keeps_the_stored_values(coord) -> None:
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(_cover(dbm=-70, lastSeen="2026-10-20T10:00:00")), authoritative=True
     )
-    coord._apply_device_list(_list(_cover()), authoritative=False)  # noqa: SLF001
+    coord._inventory.apply_list(_list(_cover()), authoritative=False)  # noqa: SLF001
     device = coord.devices[COVER]
     assert (device.dbm, device.last_seen) == (-70, "2026-10-20T10:00:00")
 
 
 def test_list_never_replays_a_button_occurrence(coord) -> None:
-    coord._apply_device_list(_list(_cover()), authoritative=True)  # noqa: SLF001
+    coord._inventory.apply_list(_list(_cover()), authoritative=True)  # noqa: SLF001
     channel = coord.devices[COVER].channels[0]
     channel.last_button, channel.last_button_action = "buttonA0", "pressed"
-    coord._apply_device_list(_list(_cover()), authoritative=True)  # noqa: SLF001
+    coord._inventory.apply_list(_list(_cover()), authoritative=True)  # noqa: SLF001
     assert (channel.last_button, channel.last_button_action) == (None, None)
 
 
 def test_device_without_profiles_is_discovered_once_profiles_arrive(coord) -> None:
     with patch(f"{MODULE}.async_dispatcher_send") as send:
-        coord._apply_device_object(  # noqa: SLF001
+        coord._inventory.apply_device(  # noqa: SLF001
             {"deviceId": "LATE", "eeps": []}, authoritative=True
         )
-        coord._apply_device_object(  # noqa: SLF001
+        coord._inventory.apply_device(  # noqa: SLF001
             device_object("LATE", "D2-01-01"), authoritative=True
         )
-        coord._apply_device_object(  # noqa: SLF001
+        coord._inventory.apply_device(  # noqa: SLF001
             device_object("LATE", "D2-01-01"), authoritative=True
         )
     discovered = [c for c in send.call_args_list if "discovered" in c.args[1]]
@@ -208,7 +215,7 @@ def test_last_vertical_movement_time_per_channel_parameter() -> None:
 
 
 def test_last_run_duration_is_stored_but_never_used_as_state(coord) -> None:
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(_configured_cover(31.14)), authoritative=False
     )
     channel = coord.devices[COVER].channels[0]
@@ -216,7 +223,7 @@ def test_last_run_duration_is_stored_but_never_used_as_state(coord) -> None:
     # The configured movement time still drives the estimate.
     assert channel.vertical_movement_time == 25.42
     # A later list without the key keeps the last known value.
-    coord._apply_device_list(_list(_cover()), authoritative=False)  # noqa: SLF001
+    coord._inventory.apply_list(_list(_cover()), authoritative=False)  # noqa: SLF001
     assert coord.last_vertical_movement_times == {COVER: {0: 31.14}}
     coord.async_forget_device(COVER)
     assert coord.last_vertical_movement_times == {}
@@ -237,7 +244,7 @@ async def test_diagnostics_show_the_last_run_duration(
 
 
 def _report(coord, value: object, *, direction: str = "from") -> None:
-    coord._handle_telegram(  # noqa: SLF001
+    coord._telegrams.handle(  # noqa: SLF001
         telegram(COVER, [{"key": "position", "value": value}], direction=direction)[
             "telegram"
         ]
@@ -246,7 +253,7 @@ def _report(coord, value: object, *, direction: str = "from") -> None:
 
 def test_position_origin_follows_the_source(coord) -> None:
     assert coord.position_origin(COVER, 0) is None
-    coord._apply_device_list(_list(_cover()), authoritative=True)  # noqa: SLF001
+    coord._inventory.apply_list(_list(_cover()), authoritative=True)  # noqa: SLF001
     assert coord.position_origin(COVER, 0) == "device list"
     _report(coord, 40)
     assert coord.position_origin(COVER, 0) == "reported"
@@ -261,8 +268,8 @@ def test_position_origin_follows_the_source(coord) -> None:
 
 
 def test_foreign_command_and_entity_estimate_are_estimated(coord) -> None:
-    coord._apply_device_list(_list(_cover()), authoritative=True)  # noqa: SLF001
-    with patch.object(coord, "_schedule_reconciliation_queries"):
+    coord._inventory.apply_list(_list(_cover()), authoritative=True)  # noqa: SLF001
+    with patch.object(coord._feedback, "expect"):
         _report(coord, 30, direction="to")
     assert coord.devices[COVER].channels[0].position == 30
     assert coord.position_origin(COVER, 0) == "estimated"
@@ -274,19 +281,19 @@ def test_foreign_command_and_entity_estimate_are_estimated(coord) -> None:
 
 
 def test_elapsed_movement_is_assumed_and_forget_clears(coord) -> None:
-    coord._apply_device_list(_list(_cover()), authoritative=True)  # noqa: SLF001
+    coord._inventory.apply_list(_list(_cover()), authoritative=True)  # noqa: SLF001
     movement = CoverMovement(100, 20, 0.0, 1.0)
-    coord._cover_movements[(COVER, 0)] = movement  # noqa: SLF001
-    coord._finish_cover_movement(COVER, 0, movement)  # noqa: SLF001
+    coord._feedback._cover_movements[(COVER, 0)] = movement  # noqa: SLF001
+    coord._feedback._finish_movement(COVER, 0, movement)  # noqa: SLF001
     assert coord.devices[COVER].channels[0].position == 20
     assert coord.position_origin(COVER, 0) == "assumed"
     coord.async_forget_device(COVER)
-    assert coord._position_origins == {}  # noqa: SLF001
+    assert coord._feedback._position_origins == {}  # noqa: SLF001
 
 
 def test_device_document_is_reported(coord) -> None:
-    coord._apply_device_list(_list(_cover()), authoritative=True)  # noqa: SLF001
-    coord._apply_device_object(  # noqa: SLF001
+    coord._inventory.apply_list(_list(_cover()), authoritative=True)  # noqa: SLF001
+    coord._inventory.apply_device(  # noqa: SLF001
         device_object(COVER, ["D2-05-02"], states=[{"key": "position", "value": 60}]),
         authoritative=True,
         position_origin="reported",

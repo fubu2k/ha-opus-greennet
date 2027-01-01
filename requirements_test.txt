@@ -1,5 +1,7 @@
 # CI resolves and pins the latest stable Home Assistant release on every run.
 homeassistant>=2026.11.0
+# What Home Assistant uses to ask the Supervisor; the homeassistant package lacks it.
+aiohasupervisor
 mypy==2.4.0
 pytest==9.1.1
 pytest-asyncio==1.4.0

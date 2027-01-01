@@ -140,14 +140,21 @@ async def _run(errors: list[Exception]) -> tuple[OpusGreenNetCoordinator, list]:
     async def sleep(delay: float) -> None:
         delays.append(delay)
         if not pending:
-            coord._unloaded = True  # noqa: SLF001
+            coord._connection._closed = True  # noqa: SLF001
 
     with (
-        patch(f"{MODULE}.async_dispatcher_send"),
-        patch(f"{MODULE}.asyncio.sleep", sleep),
-        patch(f"{MODULE}.random.random", return_value=0.0),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.async_dispatcher_send"
+        ),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.asyncio.sleep", sleep
+        ),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.random.random",
+            return_value=0.0,
+        ),
     ):
-        await coord._async_run_stream(coord._stream_generation)  # noqa: SLF001
+        await coord._connection._async_run_stream(coord._connection._stream_generation)  # noqa: SLF001
     return coord, delays
 
 

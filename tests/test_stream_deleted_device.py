@@ -9,6 +9,10 @@ why, while registry entries, unique IDs and entity IDs stay. Only the existing
 
 from __future__ import annotations
 
+import asyncio
+import json
+import re
+from pathlib import Path
 from time import monotonic
 from typing import Any
 from unittest.mock import patch
@@ -20,9 +24,11 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.opus_greennet.const import DOMAIN
+from custom_components.opus_greennet import async_remove_config_entry_device
+from custom_components.opus_greennet.const import DOMAIN, markdown_placeholders
 from custom_components.opus_greennet.coordinator import (
     ISSUE_DEVICE_DELETED,
+    ISSUE_DEVICE_MISSING,
     OpusGreenNetCoordinator,
 )
 from tests.fake_gateway import FakeGateway, device_object
@@ -36,7 +42,7 @@ ISSUE_ID = f"{ISSUE_DEVICE_DELETED}_AABB0011_{SWITCH}"
 @pytest.fixture(autouse=True)
 def fast_retries():
     with patch(
-        "custom_components.opus_greennet.coordinator.STREAM_BACKOFF_MAX",
+        "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_MAX",
         0.02,
     ):
         yield
@@ -99,10 +105,9 @@ async def test_deleted_device_becomes_unavailable_and_keeps_registry(
     issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_ID)
     assert issue is not None
     assert issue.translation_key == ISSUE_DEVICE_DELETED
-    assert issue.translation_placeholders == {
-        "device_name": f"Device {SWITCH}",
-        "device_id": SWITCH,
-    }
+    assert issue.translation_placeholders == markdown_placeholders(
+        device_name=f"Device {SWITCH}", device_id=SWITCH
+    )
     assert not issue.is_persistent
 
 
@@ -148,7 +153,7 @@ async def test_older_device_list_does_not_revive_a_deleted_device(
     await wait_until(lambda: hass.states.get(entity_id).state == "unavailable")
 
     # A periodic refresh requested before the deletion arrives afterwards.
-    coordinator._apply_device_list(  # noqa: SLF001
+    coordinator._inventory.apply_list(  # noqa: SLF001
         {"devices": [_switch("on")]},
         authoritative=False,
         requested_at=requested_before,
@@ -158,7 +163,7 @@ async def test_older_device_list_does_not_revive_a_deleted_device(
     assert coordinator.device_deleted_on_gateway(SWITCH)
 
     # A list requested after the deletion is current again.
-    coordinator._apply_device_list(  # noqa: SLF001
+    coordinator._inventory.apply_list(  # noqa: SLF001
         {"devices": [_switch("off")]},
         authoritative=False,
         requested_at=monotonic(),
@@ -186,6 +191,84 @@ async def test_deleted_document_for_an_unknown_device_is_ignored(
     ]
 
 
+async def test_delayed_unknown_lookup_does_not_revive_deleted_or_forgotten_device(
+    hass: HomeAssistant, gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A held GET /devices/{id} must not revive a deleted or forgotten device."""
+    entry, _, _ = await _setup(hass, gateway)
+    coordinator = _coordinator(entry)
+    new_id = "0B0B0B0B"
+    original_get = coordinator.client.async_get
+
+    for action in ("deleted", "forgotten"):
+        lookup_started = asyncio.Event()
+        release_lookup = asyncio.Event()
+
+        async def held_get(path: str):
+            if path == f"/devices/{new_id}":
+                lookup_started.set()
+                await release_lookup.wait()
+                return {"device": _switch("on", new_id)}
+            return await original_get(path)
+
+        monkeypatch.setattr(coordinator.client, "async_get", held_get)
+        lookup_task = asyncio.create_task(coordinator._inventory._async_lookup(new_id))  # noqa: SLF001
+        await lookup_started.wait()
+
+        # Stream discovers the device while the lookup is still in flight.
+        await gateway.push(_document(_switch("off", new_id)))
+        await wait_until(lambda: new_id in coordinator.devices)
+
+        if action == "deleted":
+            await gateway.push(_document(_switch("off", new_id, deleted=True)))
+            await wait_until(lambda: coordinator.device_deleted_on_gateway(new_id))
+        else:
+            coordinator.async_forget_device(new_id)
+            assert new_id not in coordinator.devices
+
+        release_lookup.set()
+        await lookup_task
+        await hass.async_block_till_done()
+
+        if action == "deleted":
+            assert coordinator.device_deleted_on_gateway(new_id)
+            coordinator.async_forget_device(new_id)
+        else:
+            assert new_id not in coordinator.devices
+
+
+async def test_delayed_unknown_lookup_does_not_overwrite_newer_stream_state(
+    hass: HomeAssistant, gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If the stream already discovered the device, an older lookup is discarded."""
+    entry, _, _ = await _setup(hass, gateway)
+    coordinator = _coordinator(entry)
+    new_id = "0C0C0C0C"
+    lookup_started = asyncio.Event()
+    release_lookup = asyncio.Event()
+    original_get = coordinator.client.async_get
+
+    async def held_get(path: str):
+        if path == f"/devices/{new_id}":
+            lookup_started.set()
+            await release_lookup.wait()
+            return {"device": _switch("off", new_id)}
+        return await original_get(path)
+
+    monkeypatch.setattr(coordinator.client, "async_get", held_get)
+    lookup_task = asyncio.create_task(coordinator._inventory._async_lookup(new_id))  # noqa: SLF001
+    await lookup_started.wait()
+
+    await gateway.push(_document(_switch("on", new_id)))
+    await wait_until(lambda: new_id in coordinator.devices)
+    assert coordinator.devices[new_id].channels[0].is_on is True
+
+    release_lookup.set()
+    await lookup_task
+    await hass.async_block_till_done()
+    assert coordinator.devices[new_id].channels[0].is_on is True
+
+
 async def test_forget_and_unload_clear_the_notice(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
@@ -204,3 +287,96 @@ async def test_forget_and_unload_clear_the_notice(
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert issues.async_get_issue(DOMAIN, other_issue) is None
+
+
+async def test_registered_device_missing_at_start_gets_a_notice(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """A device deleted while Home Assistant was off is explained, not removed."""
+    entry, _, other_id = await _setup(hass, gateway)
+    device_registry = dr.async_get(hass)
+    child = device_registry.async_get_device_by_identifier(
+        (DOMAIN, f"AABB0011_{SWITCH}"), entry.entry_id
+    )
+    assert child is not None
+
+    gateway.devices = [_switch("off", OTHER)]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    issues = ir.async_get(hass)
+    issue = issues.async_get_issue(DOMAIN, ISSUE_ID)
+    assert issue is not None
+    assert issue.translation_key == ISSUE_DEVICE_MISSING
+    assert issue.translation_placeholders == markdown_placeholders(
+        device_name=f"Device {SWITCH}", device_id=SWITCH
+    )
+    assert not issue.is_fixable
+    assert not issue.is_persistent
+    # Nothing is removed, and listed devices get no notice.
+    assert device_registry.async_get(child.id) is not None
+    assert (
+        issues.async_get_issue(DOMAIN, f"{ISSUE_DEVICE_DELETED}_AABB0011_{OTHER}")
+        is None
+    )
+    assert hass.states.get(other_id).state == "off"
+
+    # The gateway lists the device again: the notice disappears.
+    await gateway.push(_document(_switch("on")))
+    await wait_until(lambda: issues.async_get_issue(DOMAIN, ISSUE_ID) is None)
+    assert not _coordinator(entry).device_deleted_on_gateway(SWITCH)
+
+
+async def test_missing_device_can_be_deleted_in_home_assistant(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Deleting the missing device clears its notice and offers nothing else."""
+    entry, _, _ = await _setup(hass, gateway)
+    device_registry = dr.async_get(hass)
+    child = device_registry.async_get_device_by_identifier(
+        (DOMAIN, f"AABB0011_{SWITCH}"), entry.entry_id
+    )
+    assert child is not None
+    gateway.devices = [_switch("off", OTHER)]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    issues = ir.async_get(hass)
+    assert issues.async_get_issue(DOMAIN, ISSUE_ID) is not None
+
+    assert await async_remove_config_entry_device(hass, entry, child)
+
+    assert issues.async_get_issue(DOMAIN, ISSUE_ID) is None
+    assert not [issue_id for (domain, issue_id) in issues.issues if domain == DOMAIN]
+
+
+async def test_a_name_is_no_markdown_in_the_notice(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """A name from the gateway adds no link or picture to a description."""
+    entry = await setup_bridge(hass, gateway)
+    name = "[Open](https://example.org) ![x](https://example.org/x.png)"
+    entry.runtime_data.coordinator.async_flag_missing_device("0011EEEE", name)
+    [issue] = ir.async_get(hass).issues.values()
+    placeholders = issue.translation_placeholders
+    assert placeholders is not None
+    # Titles are plain text and keep the name.
+    assert placeholders["device_name"] == name
+    assert placeholders["device_name_markdown"].startswith(r"\[Open\]\(https\:")
+
+
+def test_descriptions_take_only_escaped_names() -> None:
+    folder = Path(__file__).resolve().parents[1] / "custom_components/opus_greennet"
+    for file in ("strings.json", "translations/en.json", "translations/de.json"):
+        issues = json.loads((folder / file).read_text(encoding="utf-8"))["issues"]
+        for key in (
+            "device_deleted_on_gateway",
+            "device_missing_on_gateway",
+            "new_device",
+            "remove_device",
+        ):
+            steps = issues[key].get("fix_flow", {}).get("step", {}).values()
+            for text in (
+                issues[key].get("description", ""),
+                *(step["description"] for step in steps),
+            ):
+                assert not re.search(r"\{(device_name|name|device_id)\}", text), file

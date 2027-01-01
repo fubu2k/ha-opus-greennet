@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import Any, Final
 
@@ -28,6 +29,11 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import (
+    ExtraStoredData,
+    RestoredExtraData,
+    RestoreEntity,
+)
 from homeassistant.util import dt as dt_util
 
 from . import OpusGreenNetConfigEntry
@@ -35,6 +41,7 @@ from .const import (
     CONF_EAG_ID,
     DEFAULT_CHANNEL,
     DOMAIN,
+    LINKABLE_ENTITY_TYPES,
     REMAN_STATES,
     SIGNAL_GOOD_DBM,
     SIGNAL_POOR_DBM,
@@ -52,13 +59,12 @@ from .coordinator import (
 )
 from .enocean_device import EnOceanChannel, EnOceanDevice
 from .entity import OpusGreenNetEntity, migrate_legacy_entity_suffix
+from .health_sensors import health_sensors
+from .last_change import ChangeSource, restored_change, stored_change
 from .number import DEVICE_TIMES, PRESENCE_SETTINGS, DeviceTime
-from .protocol import learn_mode_supported
+from .protocol import learn_mode_supported, parse_last_seen
 from .readings import CHANNEL_READINGS, READINGS, ReadingSpec
 from .select import DEVICE_SELECTS, DeviceSelect, option_slug
-
-# Actuators hold link tables; sensors and wall switches never list one.
-LINKABLE_ENTITY_TYPES: Final = frozenset({"switch", "light", "cover"})
 
 # Sensor state is pushed by the coordinator.
 PARALLEL_UPDATES = 0
@@ -124,6 +130,7 @@ async def async_setup_entry(
     channel_listeners: dict[str, CALLBACK_TYPE] = {}
     async_add_entities(
         [
+            *health_sensors(hass, entry),
             OpusGreenNetGatewayUptimeSensor(coordinator, eag_id),
             *(
                 OpusGreenNetGatewayInfoSensor(coordinator, eag_id, key)
@@ -314,6 +321,14 @@ async def async_setup_entry(
                 for channel_id in range(device.channel_count)
             )
 
+        if device.entity_type in LINKABLE_ENTITY_TYPES:
+            entities.extend(
+                OpusGreenNetLastChangeSensor(
+                    coordinator, eag_id, gateway_device_id, device, channel_id
+                )
+                for channel_id in range(device.channel_count)
+            )
+
         # Signal strength sensor (all devices with dbm data)
         entities.append(
             OpusGreenNetSignalStrengthSensor(
@@ -344,6 +359,14 @@ async def async_setup_entry(
         # by default), for every device.
         entities.append(
             OpusGreenNetRemanStateSensor(coordinator, eag_id, gateway_device_id, device)
+        )
+
+        # The transmit switches per function the gateway lists (diagnostic,
+        # disabled by default), for every device.
+        entities.append(
+            OpusGreenNetTransmitModesSensor(
+                coordinator, eag_id, gateway_device_id, device
+            )
         )
 
         # The device ID (EURID) as text, for every device (diagnostic).
@@ -676,6 +699,8 @@ class OpusGreenNetSignalStrengthSensor(OpusGreenNetBaseSensor):
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    # They change with every telegram; the database would keep a copy of each.
+    _unrecorded_attributes = frozenset({"direct_received", "repeater_received"})
 
     def __init__(
         self,
@@ -699,6 +724,21 @@ class OpusGreenNetSignalStrengthSensor(OpusGreenNetBaseSensor):
     def native_value(self) -> int | None:
         """Return the signal strength value."""
         return self._device.dbm
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the values by radio path, for the telegrams since the start."""
+        reception = self._device.reception
+        attributes: dict[str, Any] = {"path": reception.last_path}
+        for name, side in (
+            ("direct", reception.direct),
+            ("repeater", reception.repeated),
+        ):
+            last = side.last
+            attributes[f"{name}_last"] = None if last is None else last.dbm
+            attributes[f"{name}_median"] = side.median
+            attributes[f"{name}_received"] = None if last is None else last.at
+        return attributes
 
 
 class OpusGreenNetSignalQualitySensor(OpusGreenNetBaseSensor):
@@ -727,30 +767,19 @@ class OpusGreenNetSignalQualitySensor(OpusGreenNetBaseSensor):
 
     @property
     def native_value(self) -> str | None:
-        """Return good, sufficient or poor, or None without a signal strength."""
-        dbm = self._device.dbm
+        """Return good, sufficient or poor, or None without a signal strength.
+
+        Once the device was heard directly, that decides: a repeater close to
+        the gateway would make every device behind it look good.
+        """
+        dbm = self._device.reception.direct.median
+        if dbm is None:
+            dbm = self._device.dbm
         if dbm is None:
             return None
         if dbm > SIGNAL_GOOD_DBM:
             return "good"
         return "sufficient" if dbm >= SIGNAL_POOR_DBM else "poor"
-
-
-def parse_last_seen(value: str) -> datetime | None:
-    """Return the gateway's last-seen time, or None when it is not usable.
-
-    The gateway writes an ISO 8601 time with a UTC offset (for example
-    ``2026-10-19T18:17:17.571+0200``). A missing, malformed or offset-less
-    value is unknown: a timestamp sensor must be timezone-aware, and the
-    time zone is never guessed.
-    """
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else None
 
 
 class OpusGreenNetDeviceIdSensor(OpusGreenNetBaseSensor):
@@ -856,6 +885,46 @@ class OpusGreenNetRemanStateSensor(OpusGreenNetBaseSensor):
         }
 
 
+class OpusGreenNetTransmitModesSensor(OpusGreenNetBaseSensor):
+    """For how many functions the gateway lists transmit modes (read only).
+
+    The attribute ``functions`` holds the three switches of each function as
+    the device list gives them. Nothing is requested for the sensor.
+    """
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self,
+        coordinator: OpusGreenNetCoordinator,
+        eag_id: str,
+        gateway_device_id: str,
+        device: EnOceanDevice,
+    ) -> None:
+        """Initialize the transmit modes sensor."""
+        super().__init__(
+            coordinator,
+            eag_id,
+            gateway_device_id,
+            device,
+            "transmit_modes",
+            "transmit_modes",
+        )
+        self._attr_entity_registry_enabled_default = False
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the number of functions, unknown until modes were listed."""
+        modes = self._device.transmit_modes
+        return None if modes is None else len(modes)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, object] | None:
+        """Return the switches of each function (None: not listed)."""
+        modes = self._device.transmit_modes
+        return None if modes is None else {"functions": [asdict(m) for m in modes]}
+
+
 class OpusGreenNetSettingsReadSensor(OpusGreenNetBaseSensor):
     """When the settings shown for the device were last read from it.
 
@@ -924,6 +993,20 @@ class OpusGreenNetWallSwitchLinksSensor(OpusGreenNetBaseSensor):
         """
         tables = self._device.link_tables
         return None if tables is None else len(tables.inbound)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, object] | None:
+        """Show the capacity of the link tables once it was read on request."""
+        capacity = self._device.link_table_capacity
+        if capacity is None:
+            return None
+        return {
+            "inbound_max_size": capacity.inbound_max_size,
+            "inbound_current_length": capacity.inbound_current_length,
+            "outbound_max_size": capacity.outbound_max_size,
+            "outbound_current_length": capacity.outbound_current_length,
+            "capacity_read_at": capacity.read_at,
+        }
 
 
 class OpusGreenNetSettingSensor(OpusGreenNetBaseSensor):
@@ -1025,6 +1108,7 @@ class OpusGreenNetMeasurementSensor(OpusGreenNetBaseSensor):
         *,
         entity_category: EntityCategory | None = None,
     ) -> None:
+        """Initialize the measurement sensor."""
         super().__init__(coordinator, eag_id, gateway_device_id, device, suffix, suffix)
         self._suffix = suffix
         # Typed accessor instead of getattr(); an unknown suffix fails at setup.
@@ -1122,6 +1206,7 @@ class OpusGreenNetHandleSensor(OpusGreenNetBaseSensor):
         device: EnOceanDevice,
         suffix: str,
     ) -> None:
+        """Initialize the handle sensor."""
         super().__init__(coordinator, eag_id, gateway_device_id, device, suffix, suffix)
         self._suffix = suffix
         if suffix == "handle_state":
@@ -1200,6 +1285,11 @@ class OpusGreenNetCoverRunSensor(OpusGreenNetEntity, RestoreSensor):
                 if key in last_state.attributes
             } or None
 
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
+
     def _run(self) -> CoverRun | None:
         return self._coordinator.last_cover_runs.get(
             (self._device.device_id, self._channel_id)
@@ -1226,6 +1316,77 @@ class OpusGreenNetCoverRunSensor(OpusGreenNetEntity, RestoreSensor):
             "full_travel": run.full_travel,
             "finished_at": run.finished_at,
         }
+
+
+class OpusGreenNetLastChangeSensor(OpusGreenNetEntity, RestoreEntity, SensorEntity):
+    """What switched an output last.
+
+    Worked out from the order of the telegrams. It stays unknown when a change
+    was missed or only found by a status query. The last one is kept over a
+    restart as long as the output still has the same state.
+    """
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "last_changed_by"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [
+        source.value for source in ChangeSource if source is not ChangeSource.UNKNOWN
+    ]
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self,
+        coordinator: OpusGreenNetCoordinator,
+        eag_id: str,
+        gateway_device_id: str,
+        device: EnOceanDevice,
+        channel_id: int = DEFAULT_CHANNEL,
+    ) -> None:
+        """Initialize the sensor for one output."""
+        super().__init__(coordinator, eag_id, gateway_device_id, device, channel_id)
+        channel_suffix = f"_ch{channel_id}" if device.channel_count > 1 else ""
+        self._attr_unique_id = (
+            f"{eag_id}_{device.device_id}_last_changed_by{channel_suffix}"
+        )
+        if channel_suffix:
+            self._attr_translation_key = "last_changed_by_channel"
+            self._attr_translation_placeholders = {"channel": str(channel_id)}
+        self._output = (device.device_id, channel_id)
+
+    async def async_added_to_hass(self) -> None:
+        """Take over the last change from before the restart."""
+        await super().async_added_to_hass()
+        if (extra := await self.async_get_last_extra_data()) is not None and (
+            restored := restored_change(extra.as_dict())
+        ) is not None:
+            self._coordinator.last_changes.restore(self._output, *restored)
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData | None:
+        """Return the last change and the state it led to."""
+        tracker = self._coordinator.last_changes
+        if (change := tracker.changes.get(self._output)) is None:
+            return None
+        return RestoredExtraData(stored_change(change, tracker.values(self._output)))
+
+    @property
+    def native_value(self) -> str | None:
+        """Return what switched the output last, None if it is not known."""
+        change = self._coordinator.last_changes.changes.get(self._output)
+        if change is None or change.source is ChangeSource.UNKNOWN:
+            return None
+        return change.source.value
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return when that was."""
+        change = self._coordinator.last_changes.changes.get(self._output)
+        return {"changed_at": None if change is None else change.at}
 
 
 # The boot time is derived from the uptime once a minute. Readings that only
@@ -1296,6 +1457,11 @@ class OpusGreenNetGatewayUptimeSensor(SensorEntity):
                 self.async_write_ha_state,
             )
         )
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
 
     @callback
     def _handle_uptime(self) -> None:
@@ -1413,6 +1579,11 @@ class OpusGreenNetGatewayNumberSensor(SensorEntity):
             )
 
     @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @callback
     def _handle_update(self) -> None:
         self.async_write_ha_state()
 
@@ -1462,6 +1633,11 @@ class OpusGreenNetGatewayInfoSensor(SensorEntity):
                     self.hass, f"{signal}_{self._eag_id}", self._handle_update
                 )
             )
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
 
     @callback
     def _handle_update(self) -> None:
@@ -1564,6 +1740,11 @@ class OpusGreenNetGatewayProcessesSensor(SensorEntity):
             )
 
     @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @callback
     def _handle_update(self) -> None:
         self.async_write_ha_state()
 
@@ -1609,3 +1790,8 @@ class OpusGreenNetLearnModeEndSensor(SensorEntity):
                     self.hass, f"{signal}_{self._eag_id}", self.async_write_ha_state
                 )
             )
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)

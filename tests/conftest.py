@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Iterator
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
@@ -17,7 +19,9 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import frame
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
 
+from custom_components.opus_greennet.config_backup import automatic
 from custom_components.opus_greennet.coordinator import OpusGreenNetCoordinator
 from custom_components.opus_greennet.enocean_device import EnOceanDevice
 from tests.fake_gateway import FakeGateway
@@ -37,6 +41,33 @@ def _no_dns_in_diagnostics() -> Iterator[None]:
         "custom_components.opus_greennet.diagnostics.async_gateway_address",
         AsyncMock(return_value=(None, None, None)),
     ):
+        yield
+
+
+class _NotBusy:
+    """The clock of the automatic backup, without the hour it leaves out."""
+
+    def __init__(self) -> None:
+        self._real = dt_util.now
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(dt_util, name)
+
+    def now(self) -> datetime:
+        at = dt_util.now()
+        # A test that sets the clock means it.
+        if dt_util.now is not self._real or at.hour != automatic.BUSY_HOUR:
+            return at
+        return at.replace(hour=12)
+
+
+@pytest.fixture(autouse=True)
+def _not_the_busy_hour() -> Iterator[None]:
+    """Make it noon for it if the tests run in the hour without backups."""
+    if dt_util.now().hour != automatic.BUSY_HOUR:
+        yield
+        return
+    with patch.object(automatic, "dt_util", _NotBusy()):
         yield
 
 
@@ -150,5 +181,15 @@ def coordinator():
     """Create a coordinator with mocked hass and patched async_send_command."""
     hass = MagicMock()
     c = OpusGreenNetCoordinator(hass, MagicMock(), "AABB0011")
-    c.async_send_command = AsyncMock()
+    c._commands.async_send_command = AsyncMock()
     return c
+
+
+@pytest.fixture
+def german_backup_texts() -> Iterator[None]:
+    """Let the backup page answer in German."""
+    from custom_components.opus_greennet.config_backup.texts import LANGUAGE
+
+    token = LANGUAGE.set("de")
+    yield
+    LANGUAGE.reset(token)

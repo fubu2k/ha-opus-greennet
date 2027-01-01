@@ -110,7 +110,12 @@ async def test_duplicate_removal_raises_one_persistent_fixable_issue(
     _migrate(hass, entry)
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert list(_domain_issues(hass)) == [ISSUE_ID]
+    # The device of this test exists only in the registry, so the reload also
+    # explains that the gateway does not list it; no second duplicate notice.
+    assert set(_domain_issues(hass)) == {
+        ISSUE_ID,
+        f"device_deleted_on_gateway_{PREFIX}",
+    }
     # Raising the issue is local: no request was sent to the gateway for it.
     assert not [method for method, _, _ in gateway.requests if method == "PUT"]
 
@@ -172,7 +177,7 @@ async def test_confirming_the_repair_resolves_the_issue(
     else:
         manager = repairs_data.flow_manager
 
-    result = await manager.async_init(DOMAIN, data={"issue_id": ISSUE_ID})
+    result = await manager.async_init(DOMAIN, context={"issue_id": ISSUE_ID})
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "confirm"
     assert result["description_placeholders"] == PLACEHOLDERS

@@ -72,7 +72,7 @@ async def _remove_in_home_assistant(hass: HomeAssistant, gateway: FakeGateway):
 
 async def _start_flow(hass: HomeAssistant, entry_id: str) -> tuple[Any, dict]:
     manager = _flow_manager(hass)
-    result = await manager.async_init(DOMAIN, data={"issue_id": _issue_id(entry_id)})
+    result = await manager.async_init(DOMAIN, context={"issue_id": _issue_id(entry_id)})
     return manager, result
 
 
@@ -100,7 +100,7 @@ async def test_confirmed_deletion_is_sent_once(
     assert result["description_placeholders"]["device_id"] == "OLD"
     assert _deletes(gateway) == []
 
-    result = await manager.async_configure(result["flow_id"], {})
+    result = await manager.async_configure(result["flow_id"], {"confirm_delete": True})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert _deletes(gateway) == [""]
     assert gateway.requests_to("DELETE", PATH) == [None]
@@ -114,7 +114,7 @@ async def test_read_only_device_is_reported_without_force(
     gateway.http_status[PATH] = 400
     gateway.responses[PATH] = _refusal(3804)
     manager, result = await _start_flow(hass, entry.entry_id)
-    result = await manager.async_configure(result["flow_id"], {})
+    result = await manager.async_configure(result["flow_id"], {"confirm_delete": True})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "device_read_only"
     assert _deletes(gateway) == [""]
@@ -127,14 +127,19 @@ async def test_host_device_needs_a_second_confirmation(
     gateway.http_status[PATH] = 400
     gateway.responses[PATH] = _refusal(3808)
     manager, result = await _start_flow(hass, entry.entry_id)
-    result = await manager.async_configure(result["flow_id"], {})
+    result = await manager.async_configure(result["flow_id"], {"confirm_delete": True})
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "force"
     # The refusal deleted nothing; no forced request without the second yes.
     assert _deletes(gateway) == [""]
 
+    result = await manager.async_configure(result["flow_id"], {"confirm_delete": False})
+    assert result["step_id"] == "force"
+    assert result["errors"] == {"confirm_delete": "confirmation_required"}
+    assert _deletes(gateway) == [""]
+
     del gateway.http_status[PATH], gateway.responses[PATH]
-    result = await manager.async_configure(result["flow_id"], {})
+    result = await manager.async_configure(result["flow_id"], {"confirm_delete": True})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert _deletes(gateway) == ["", "forceDelete=true"]
 
@@ -145,7 +150,7 @@ async def test_unclear_outcome_is_not_repeated(
     entry = await _remove_in_home_assistant(hass, gateway)
     gateway.status[PATH] = 500
     manager, result = await _start_flow(hass, entry.entry_id)
-    result = await manager.async_configure(result["flow_id"], {})
+    result = await manager.async_configure(result["flow_id"], {"confirm_delete": True})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "removal_outcome_unknown"
     assert _deletes(gateway) == [""]
@@ -157,12 +162,20 @@ async def test_other_refusal_is_reported(
     entry = await _remove_in_home_assistant(hass, gateway)
     gateway.http_status[PATH] = 404
     gateway.responses[PATH] = {
-        "header": {"httpStatus": 404, "code": 3100, "message": "unknown device"}
+        "header": {
+            "httpStatus": 404,
+            "code": 3100,
+            "message": "[unknown](https://example.org)",
+        }
     }
     manager, result = await _start_flow(hass, entry.entry_id)
-    result = await manager.async_configure(result["flow_id"], {})
+    result = await manager.async_configure(result["flow_id"], {"confirm_delete": True})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "removal_failed"
+    # The dialog shows it as Markdown: no link of the gateway's choosing.
+    assert result["description_placeholders"] is not None
+    error = result["description_placeholders"]["error"]
+    assert "\\[unknown\\]\\(https" in error
     assert _deletes(gateway) == [""]
 
 
@@ -227,7 +240,7 @@ async def test_write_access_turned_off_before_confirming_sends_nothing(
     )
     await hass.async_block_till_done()
     manager, result = await _start_flow(hass, entry.entry_id)
-    result = await manager.async_configure(result["flow_id"], {})
+    result = await manager.async_configure(result["flow_id"], {"confirm_delete": True})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "write_access_disabled"
     assert _deletes(gateway) == []
@@ -240,7 +253,7 @@ async def test_lost_connection_leaves_the_outcome_unknown(
     # The gateway took the request, then the connection broke without answer.
     gateway.drop_connection.add(PATH)
     manager, result = await _start_flow(hass, entry.entry_id)
-    result = await manager.async_configure(result["flow_id"], {})
+    result = await manager.async_configure(result["flow_id"], {"confirm_delete": True})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "removal_outcome_unknown"
     assert _deletes(gateway) == [""]
@@ -252,7 +265,7 @@ async def test_rejected_login_counts_as_refusal(
     entry = await _remove_in_home_assistant(hass, gateway)
     gateway.accept_auth = False
     manager, result = await _start_flow(hass, entry.entry_id)
-    result = await manager.async_configure(result["flow_id"], {})
+    result = await manager.async_configure(result["flow_id"], {"confirm_delete": True})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "removal_failed"
     assert _deletes(gateway) == [""]
@@ -265,7 +278,29 @@ async def test_unloaded_entry_sends_nothing(
     manager, result = await _start_flow(hass, entry.entry_id)
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
-    result = await manager.async_configure(result["flow_id"], {})
+    result = await manager.async_configure(result["flow_id"], {"confirm_delete": True})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "not_loaded"
     assert _deletes(gateway) == []
+
+
+async def test_default_confirmation_never_deletes(hass, gateway):
+    entry = await _remove_in_home_assistant(hass, gateway)
+    manager, form = await _start_flow(hass, entry.entry_id)
+    for fields in ({}, {"confirm_delete": False}):
+        form = await manager.async_configure(form["flow_id"], fields)
+        assert form["step_id"] == "confirm"
+        assert form["errors"] == {"confirm_delete": "confirmation_required"}
+        assert not _deletes(gateway)
+
+
+async def test_delete_access_revoked_while_queued(hass, gateway, monkeypatch):
+    entry = await _remove_in_home_assistant(hass, gateway)
+    manager, form = await _start_flow(hass, entry.entry_id)
+    checks = iter([True, False])
+    monkeypatch.setattr(
+        entry.runtime_data.coordinator, "_write_access_allowed", lambda: next(checks)
+    )
+    result = await manager.async_configure(form["flow_id"], {"confirm_delete": True})
+    assert result["reason"] == "write_access_disabled"
+    assert not _deletes(gateway)

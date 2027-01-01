@@ -50,11 +50,11 @@ async def test_deferred_cover_command_keeps_the_reported_position(
     assert channel.position == 100
     assert channel.movement is None
     assert entity.state == "closed"
-    assert not feedback_coordinator._cover_movements
+    assert not feedback_coordinator._feedback._cover_movements
     # The travel timer started before sending is cancelled; no status checks.
     assert all(cancel.called for _, _, cancel in timers)
     assert not query_timers(timers)
-    assert not feedback_coordinator._pending_reconciliation_queries
+    assert not feedback_coordinator._feedback._pending_reconciliation_queries
 
 
 async def test_deferred_stop_schedules_no_status_checks(
@@ -63,7 +63,7 @@ async def test_deferred_stop_schedules_no_status_checks(
     radio.response = DEFERRED
     await feedback_coordinator.async_stop_cover("DEV1")
     assert not query_timers(timers)
-    assert not feedback_coordinator._pending_reconciliation_queries
+    assert not feedback_coordinator._feedback._pending_reconciliation_queries
 
 
 async def test_deferred_switch_command_schedules_no_status_checks(

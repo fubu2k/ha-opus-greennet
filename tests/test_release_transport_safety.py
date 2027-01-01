@@ -21,7 +21,7 @@ from tests.test_coordinator_commands import settle, short_timeout, state_path
 @pytest.fixture(autouse=True)
 def fast_retries():
     with patch(
-        "custom_components.opus_greennet.coordinator.STREAM_BACKOFF_MAX",
+        "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_MAX",
         0.02,
     ):
         yield
@@ -41,7 +41,7 @@ async def test_outage_discards_commands_queued_for_any_device(
         await settle()
         assert len(radio.sent) == 1
         # The event stream failed; the in-flight request then fails as well.
-        coord._set_gateway_available(False)
+        coord._connection._set_available(False)
         radio.respond(OpusConnectionError("connection reset"))
         results = await asyncio.wait_for(
             asyncio.gather(*tasks, return_exceptions=True), 1
@@ -50,9 +50,9 @@ async def test_outage_discards_commands_queued_for_any_device(
             "gateway_unavailable"
         ] * 4
         assert len(radio.sent) == 1
-        assert not coord._radio_queue.locked()
-        assert coord._radio_queue.queue_depth == 0
-        assert not coord._command_waiters
+        assert not coord._radio._queue.locked()
+        assert coord._radio._queue.queue_depth == 0
+        assert not coord._sent_commands._waiting
     finally:
         for task in tasks:
             task.cancel()
@@ -74,8 +74,8 @@ async def test_timeout_releases_radio_slot_for_next_device(
     assert gateway.requests_to("PUT", state_path("DEV2")) == [
         {"state": {"functions": [{"key": "switch", "value": "on"}]}}
     ]
-    assert not bridge._radio_queue.locked()
-    assert bridge._radio_queue.queue_depth == 0
+    assert not bridge._radio._queue.locked()
+    assert bridge._radio._queue.queue_depth == 0
 
 
 async def test_gateway_outage_cancels_cover_estimate_and_status_checks(hass, gateway):
@@ -96,19 +96,19 @@ async def test_gateway_outage_cancels_cover_estimate_and_status_checks(hass, gat
         "cover", "open_cover", {"entity_id": entity}, blocking=True
     )
     assert hass.states.get(entity).state == "opening"
-    assert coordinator._cover_movements
-    assert coordinator._pending_reconciliation_queries
+    assert coordinator._feedback._cover_movements
+    assert coordinator._feedback._pending_reconciliation_queries
 
     await gateway.stop()
     await wait_until(lambda: hass.states.get(entity).state == "unavailable")
-    assert not coordinator._cover_movements
-    assert not coordinator._pending_reconciliation_queries
+    assert not coordinator._feedback._cover_movements
+    assert not coordinator._feedback._pending_reconciliation_queries
     assert coordinator.devices["COVER"].channels[0].movement is None
 
     await gateway.start()
     await wait_until(lambda: hass.states.get(entity).state == "closed")
     # No status check was left behind to fire after the outage.
-    assert not coordinator._pending_reconciliation_queries
+    assert not coordinator._feedback._pending_reconciliation_queries
     assert len(gateway.requests_to("PUT", "/devices/COVER/state")) == 1
 
 

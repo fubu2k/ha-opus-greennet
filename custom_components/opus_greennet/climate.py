@@ -128,6 +128,11 @@ class OpusGreenNetClimate(OpusGreenNetEntity, ClimateEntity):
         )
 
     @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Keep running under the new entity ID; nothing here depends on it."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @callback
     def _handle_gateway_info_update(self) -> None:
         """Apply changed setpoint limits; an unchanged range is not written."""
         setpoint_range = self._device.gateway_setpoint_limits(
@@ -231,10 +236,7 @@ class OpusGreenNetClimate(OpusGreenNetEntity, ClimateEntity):
             )
         elif hvac_mode in (HVACMode.HEAT, HVACMode.HEAT_COOL):
             # D1-4B-06 (CosiTherm) uses "on", others use "heating"
-            if self._device.primary_eep == "D1-4B-06":
-                mode_value = "on"
-            else:
-                mode_value = "heating"
+            mode_value = "on" if self._device.primary_eep == "D1-4B-06" else "heating"
             await self._coordinator.async_set_climate_mode(
                 self._device.device_id, mode_value
             )

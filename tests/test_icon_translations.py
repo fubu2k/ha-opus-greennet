@@ -34,6 +34,7 @@ from custom_components.opus_greennet.binary_sensor import (
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.enocean_device import EnOceanDevice
 from custom_components.opus_greennet.sensor import OpusGreenNetHandleSensor
+from tests.source_files import core_modules
 
 INTEGRATION = Path(__file__).resolve().parents[1] / "custom_components/opus_greennet"
 ICONS = json.loads((INTEGRATION / "icons.json").read_text(encoding="utf-8"))
@@ -183,7 +184,7 @@ def test_handle_icons_distinguish_the_reported_positions() -> None:
 
 def test_no_python_icon_overrides() -> None:
     """Icons come only from icons.json; code never computes or sets one."""
-    for path in INTEGRATION.glob("*.py"):
+    for path in core_modules():
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):

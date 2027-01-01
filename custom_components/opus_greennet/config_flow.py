@@ -5,7 +5,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Final
 
 import probatio as vol
@@ -20,8 +20,14 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import selector as selectors
 from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -43,6 +49,7 @@ from .const import (
     CONF_ALLOW_SETTING_WRITES,
     CONF_CERTIFICATE_FINGERPRINT,
     CONF_EAG_ID,
+    CONF_FIND_EXCLUDED,
     CONF_GENERATION,
     DEFAULT_PORT,
     DEFAULT_USERNAME,
@@ -50,6 +57,7 @@ from .const import (
     WEBUI_2026_PORT,
     log_eurid,
 )
+from .coordinator import DeviceInventoryError
 from .discovery import (
     GatewayEndpoint,
     async_detect_webui_2026,
@@ -60,6 +68,17 @@ from .discovery import (
     is_local_address,
     parse_host_literal,
 )
+from .find_actuator import ActuatorFinder, FindResult, Output, name_placeholders
+from .rooms import (
+    RoomChange,
+    RoomQuestion,
+    RoomTarget,
+    area_name,
+    async_apply_changes,
+    async_plan_rooms,
+    async_room_devices,
+    escape_markdown,
+)
 from .write_access import async_update_write_access_issue, setting_writes_allowed
 
 if TYPE_CHECKING:
@@ -67,10 +86,26 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+# Whether an announced gateway is the one of an entry that cannot reach its own.
+CONF_ANNOUNCED: Final = "announced_gateway"
+ANNOUNCED_NEW: Final = "new"
+
 # Adding a device by its IoT label (REST API 5.4).
 SUBENTRY_DEVICE: Final = "device"
+# Finding an actuator by switching it over briefly; it never creates a subentry.
+SUBENTRY_FIND_ACTUATOR: Final = "find_actuator"
+CONF_ACTUATOR: Final = "actuator"
+CONF_EXCLUDED: Final = "excluded"
 CONF_IOT_LABEL: Final = "iot_label"
 CONF_FRIENDLY_ID: Final = "friendly_id"
+# Rooms of the gateway as areas (options dialog).
+CONF_ROOM_AREA: Final = "area"
+CONF_ALL_WITHOUT_AREA: Final = "all_without_area"
+CONF_DEVICES_WITHOUT_AREA: Final = "devices_without_area"
+CONF_DEVICES_WITH_AREA: Final = "devices_with_area"
+_ROOM_NEW_AREA: Final = "new_area"
+_ROOM_LEAVE_OUT: Final = "leave_out"
+_CANDIDATE: Final = "candidate_"
 # 1 to 60 characters from a-z, A-Z, 0-9, "_" and "-" (REST API 5.4).
 _FRIENDLY_ID_PATTERN: Final = re.compile(r"[A-Za-z0-9_-]{1,60}")
 # The REST API names no length; this only refuses an obviously wrong paste.
@@ -184,7 +219,7 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OpusGreenNetOptionsFlow:
-        """Return the options flow (write access to device settings)."""
+        """Return the options flow (write access, gateway rooms as areas)."""
         return OpusGreenNetOptionsFlow()
 
     @classmethod
@@ -192,16 +227,25 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        """Offer adding a device only on a WebUI 2026 gateway.
+        """Offer finding an actuator, and adding a device on a WebUI 2026 gateway.
 
-        The REST API documentation that describes it covers firmware 2.1.002
-        and newer; a gateway of the earlier generation keeps what it had.
+        The REST API documentation that describes adding a device covers
+        firmware 2.1.002 and newer; a gateway of the earlier generation does
+        not offer it.
         """
-        if config_entry.data.get(CONF_GENERATION) != GENERATION_WEBUI_2026:
-            return {}
-        return {SUBENTRY_DEVICE: AddDeviceSubentryFlow}
+        flows: dict[str, type[ConfigSubentryFlow]] = {
+            SUBENTRY_FIND_ACTUATOR: FindActuatorSubentryFlow
+        }
+        if config_entry.data.get(CONF_GENERATION) == GENERATION_WEBUI_2026:
+            flows[SUBENTRY_DEVICE] = AddDeviceSubentryFlow
+        return flows
 
     _discovered_host: str | None = None
+    # The serial number an announcement carried, and the configured entry of
+    # the earlier generation whose new address the user is asked to confirm.
+    _discovered_serial: str | None = None
+    # The configured gateways that may have moved to the announced address.
+    _adopt_entry_ids: tuple[str, ...] = ()
     # What a validated WebUI 2026 gateway adds to the connection data (port,
     # generation, certificate); empty for a gateway of the earlier generation.
     _extra: dict[str, Any]
@@ -234,6 +278,9 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         self._extra = {}
         self._certificate_review = None
         self._certificate_gateway = "" if known is None else known.get(CONF_EAG_ID, "")
+        if not user_input[CONF_PASSWORD]:
+            errors[CONF_PASSWORD] = "password_required"
+            return None
         host = user_input[CONF_HOST].strip()
         if not _is_host(host):
             errors[CONF_HOST] = "invalid_host"
@@ -263,7 +310,15 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         )
         endpoint: GatewayEndpoint | None = None
         if not webui_port:
-            endpoint = await async_detect_webui_2026(self.hass, host, port)
+            try:
+                endpoint = await async_detect_webui_2026(
+                    self.hass, host, port, strict=True
+                )
+            except OpusConnectionError:
+                # The probe was disturbed: credentials are not sent over plain
+                # HTTP on the strength of a missing answer.
+                errors["base"] = "https_unclear"
+                return None
             webui_port = endpoint is not None
         if not webui_port:
             try:
@@ -436,27 +491,118 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
                 self.hass, entry.data.get(CONF_HOST), discovery_info.ip_address
             ):
                 return self.async_abort(reason="already_configured")
+        self._discovered_host = host
+        self._discovered_serial = discovery_info.properties.get("serial")
+        # Home Assistant itself names a reauthentication by "name".
+        self.context["title_placeholders"] = {"host": host, "name": host}
         for entry in self._async_current_entries(include_ignore=False):
-            # The stored credentials go to the announced address, which nothing
-            # has verified yet. A gateway that answers at its configured
-            # address does not need a new one, so only an entry that cannot
-            # reach its gateway (or has none yet) is tried.
+            # Nothing has verified the announced address yet. A gateway that
+            # answers at its configured address does not need a new one, so
+            # only an entry that cannot reach its gateway (or has none yet) is
+            # considered.
             if _gateway_answers(entry):
                 continue
-            if await self._async_adopt_address(entry.entry_id, host):
-                return self.async_abort(reason="already_configured")
+            if entry.data.get(CONF_CERTIFICATE_FINGERPRINT):
+                # A WebUI 2026 entry is pinned to its certificate: a device
+                # that cannot present it fails the TLS handshake before any
+                # credential is sent, so its address is updated directly.
+                if await self._async_adopt_address(entry.entry_id, host):
+                    return self.async_abort(reason="already_configured")
+            else:
+                # An entry of the earlier generation would send its password
+                # unencrypted to whoever announced the service: the user
+                # confirms the address first.
+                self._adopt_entry_ids += (entry.entry_id,)
+        if self._adopt_entry_ids:
+            return await self.async_step_adopt_address()
+        return await self._async_offer_discovered_gateway()
+
+    async def _async_offer_discovered_gateway(self) -> ConfigFlowResult:
+        """Offer the announced gateway as a new one."""
         # The announcement carries no EURID; its serial number keeps an
         # ignored gateway ignored. The entry itself is keyed by the EURID.
-        serial = discovery_info.properties.get("serial")
-        if serial:
-            await self.async_set_unique_id(f"serial-{serial}")
+        if self._discovered_serial:
+            await self.async_set_unique_id(f"serial-{self._discovered_serial}")
             self._abort_if_unique_id_configured()
-        self._discovered_host = host
-        self.context["title_placeholders"] = {"host": host}
         return await self.async_step_user()
 
-    async def _async_adopt_address(self, entry_id: str, host: str) -> bool:
-        """Point a configured entry to ``host`` if its gateway answers there."""
+    async def async_step_adopt_address(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask before a configured gateway is looked for at an announced address.
+
+        Any device in the local network can announce the service. Only after
+        the user chose a gateway are the credentials of its entry (or the
+        vendor defaults of a former MQTT entry) sent there, and no others.
+        """
+        chosen = user_input[CONF_ANNOUNCED] if user_input is not None else None
+        host = self._discovered_host
+        errors: dict[str, str] = {}
+        # An answer about a gateway that is out of the question meanwhile does
+        # not count for another one.
+        if host is not None and chosen in [
+            entry.entry_id for entry in self._entries_to_adopt()
+        ]:
+            if await self._async_adopt_address(chosen, host, errors):
+                return self.async_abort(reason="address_updated")
+            if not errors:
+                self._adopt_entry_ids = tuple(
+                    entry_id for entry_id in self._adopt_entry_ids if entry_id != chosen
+                )
+                errors["base"] = "another_gateway"
+        entries = self._entries_to_adopt()
+        if chosen == ANNOUNCED_NEW or not entries or host is None:
+            return await self._async_offer_discovered_gateway()
+        return self.async_show_form(
+            step_id="adopt_address",
+            data_schema=vol.Schema(
+                {
+                    # The form selects the first choice by itself. The one that
+                    # sends nothing stored is preselected instead.
+                    vol.Required(
+                        CONF_ANNOUNCED, default=ANNOUNCED_NEW
+                    ): selectors.SelectSelector(
+                        selectors.SelectSelectorConfig(
+                            options=[
+                                *(
+                                    selectors.SelectOptionDict(
+                                        value=entry.entry_id, label=entry.title
+                                    )
+                                    for entry in entries
+                                ),
+                                # Its text comes from the translations.
+                                selectors.SelectOptionDict(
+                                    value=ANNOUNCED_NEW, label=ANNOUNCED_NEW
+                                ),
+                            ],
+                            mode=selectors.SelectSelectorMode.LIST,
+                            translation_key=CONF_ANNOUNCED,
+                        )
+                    )
+                }
+            ),
+            description_placeholders={"host": host},
+            errors=errors,
+        )
+
+    def _entries_to_adopt(self) -> list[ConfigEntry]:
+        """Return the entries the announced gateway can belong to."""
+        return [
+            entry
+            for entry_id in self._adopt_entry_ids
+            if (entry := self.hass.config_entries.async_get_entry(entry_id)) is not None
+            # It may have answered again since the announcement.
+            and not _gateway_answers(entry)
+        ]
+
+    async def _async_adopt_address(
+        self, entry_id: str, host: str, errors: dict[str, str] | None = None
+    ) -> bool:
+        """Point a configured entry to ``host`` if its gateway answers there.
+
+        ``errors`` tells whether it stays open which gateway is there. A rejected
+        login is an answer: another gateway has another password.
+        """
         entry = self.hass.config_entries.async_get_known_entry(entry_id)
         eag_id = entry.data[CONF_EAG_ID]
         # Entries of the former MQTT setup have no credentials yet: they get
@@ -477,7 +623,11 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         }
         try:
             found = await async_read_gateway_id(self.hass, connection)
+        except OpusAuthError:
+            return False
         except OpusApiError:
+            if errors is not None:
+                errors["base"] = "address_not_checked"
             return False
         if found != eag_id:
             return False
@@ -543,8 +693,15 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_update_reload_and_abort(
                     entry, data={**data, **_connection_data(user_input), **self._extra}
                 )
-        # The vendor default password is the gateway's EURID.
-        defaults = {CONF_PASSWORD: eag_id, **entry_data, **(user_input or {})}
+        defaults = {**entry_data, **(user_input or {})}
+        # A legacy entry can switch to HTTPS even with port 8080 selected.
+        # Detection happens after submission. Never suggest the old REST
+        # password on this form, including after a failed migration.
+        if entry_data.get(CONF_GENERATION) != GENERATION_WEBUI_2026:
+            defaults.pop(CONF_PASSWORD, None)
+            if CONF_HOST not in entry_data and user_input is None:
+                # A former MQTT entry has no REST connection to migrate.
+                defaults[CONF_PASSWORD] = eag_id
         return self.async_show_form(
             step_id=step_id,
             data_schema=_connection_schema(defaults),
@@ -611,17 +768,35 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class OpusGreenNetOptionsFlow(OptionsFlow):
-    """Allow or forbid writing device settings to the actuators.
+    """Set the write access, or take the gateway's rooms over as areas.
 
-    The step shows a warning; the checkbox is the confirmation. Ticking it
-    enables write access, clearing it disables it again. Nothing is sent to the
-    gateway or a device.
+    Nothing is written to the gateway or a device. The rooms are only suggested:
+    a device gets a new area only if the user selects it.
     """
+
+    def __init__(self) -> None:
+        """Start without an answered question about a room."""
+        self._room_answers: dict[str, RoomTarget | None] = {}
+        self._question: RoomQuestion | None = None
+        # The suggestions of the form, by device; only these can be selected.
+        self._changes: dict[str, RoomChange] = {}
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for the confirmation to write device settings."""
+        """Offer the two dialogs."""
+        return self.async_show_menu(
+            step_id="init", menu_options=["write_access", "rooms"]
+        )
+
+    async def async_step_write_access(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the confirmation to write device settings.
+
+        The step shows a warning; the checkbox is the confirmation. Ticking it
+        enables write access, clearing it disables it again.
+        """
         if user_input is not None:
             allowed = user_input[CONF_ALLOW_SETTING_WRITES]
             async_update_write_access_issue(
@@ -631,7 +806,7 @@ class OpusGreenNetOptionsFlow(OptionsFlow):
                 data={**self.config_entry.options, CONF_ALLOW_SETTING_WRITES: allowed}
             )
         return self.async_show_form(
-            step_id="init",
+            step_id="write_access",
             data_schema=vol.Schema(
                 {
                     vol.Required(
@@ -641,6 +816,177 @@ class OpusGreenNetOptionsFlow(OptionsFlow):
                 }
             ),
         )
+
+    async def async_step_rooms(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Read the rooms from the gateway's device list."""
+        entry = self.config_entry
+        if entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="entry_not_loaded")
+        coordinator: OpusGreenNetCoordinator = entry.runtime_data.coordinator
+        stored = await coordinator.async_refresh_rooms()
+        if (
+            entry.state is not ConfigEntryState.LOADED
+            or entry.runtime_data.coordinator is not coordinator
+        ):
+            # Unloaded or reloaded while the gateway was answering.
+            return self.async_abort(reason="entry_not_loaded")
+        if stored is None:
+            return self.async_abort(reason="rooms_unavailable")
+        if not stored:
+            return self.async_abort(reason="no_rooms")
+        if not any(
+            device.room for device in async_room_devices(self.hass, entry, coordinator)
+        ):
+            return self.async_abort(reason="rooms_without_device")
+        return self._next_room_step()
+
+    def _next_room_step(self) -> ConfigFlowResult:
+        """Ask about the next unclear room, or show the suggestions."""
+        entry = self.config_entry
+        if entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="entry_not_loaded")
+        plan = async_plan_rooms(
+            self.hass,
+            async_room_devices(self.hass, entry, entry.runtime_data.coordinator),
+            self._room_answers,
+        )
+        self._question = plan.question
+        if plan.question is not None:
+            return self._show_room_question(plan.question)
+        self._changes = {change.device.registry_id: change for change in plan.changes}
+        unassigned = [c for c in plan.changes if c.device.area_id is None]
+        assigned = [c for c in plan.changes if c.device.area_id is not None]
+        fields: dict[vol.Marker, object] = {}
+        if unassigned:
+            fields[vol.Required(CONF_ALL_WITHOUT_AREA, default=False)] = bool
+            fields[vol.Optional(CONF_DEVICES_WITHOUT_AREA, default=[])] = (
+                _change_selector(
+                    (c.device.registry_id, f"{c.device.name} → {c.target.label}")
+                    for c in unassigned
+                )
+            )
+        if assigned:
+            fields[vol.Optional(CONF_DEVICES_WITH_AREA, default=[])] = _change_selector(
+                (
+                    c.device.registry_id,
+                    f"{c.device.name}: {area_name(self.hass, c.device.area_id)}"
+                    f" → {c.target.label}",
+                )
+                for c in assigned
+            )
+        return self.async_show_form(
+            step_id="room_devices",
+            data_schema=vol.Schema(fields),
+            description_placeholders={"devices": plan.rows},
+            last_step=True,
+        )
+
+    def _show_room_question(
+        self, question: RoomQuestion, errors: dict[str, str] | None = None
+    ) -> ConfigFlowResult:
+        """Ask which area is meant by a room that has no area of its name."""
+        options = [
+            SelectOptionDict(value=f"{_CANDIDATE}{index}", label=candidate.label)
+            for index, candidate in enumerate(question.candidates)
+        ]
+        # The frontend shows the translated text of these two.
+        options += [
+            SelectOptionDict(value=choice, label=choice)
+            for choice in (_ROOM_NEW_AREA, _ROOM_LEAVE_OUT)
+        ]
+        # The frontend ticks the first option of a required list that has no
+        # default. Without a preselection the field is optional instead, and an
+        # empty answer is asked about again.
+        field: vol.Marker = (
+            vol.Optional(CONF_ROOM_AREA)
+            if question.preselected is None
+            else vol.Required(
+                CONF_ROOM_AREA, default=f"{_CANDIDATE}{question.preselected}"
+            )
+        )
+        return self.async_show_form(
+            step_id="room",
+            data_schema=vol.Schema(
+                {
+                    field: SelectSelector(
+                        SelectSelectorConfig(
+                            options=options,
+                            mode=SelectSelectorMode.LIST,
+                            translation_key="room_area",
+                        )
+                    )
+                }
+            ),
+            description_placeholders={
+                "room": escape_markdown(question.room),
+                "areas": question.areas_today,
+            },
+            errors=errors,
+            last_step=False,
+        )
+
+    async def async_step_room(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Take the answer for one room."""
+        question = self._question
+        if user_input is not None and question is not None:
+            if CONF_ROOM_AREA not in user_input:
+                return self._show_room_question(
+                    question, {CONF_ROOM_AREA: "room_area_required"}
+                )
+            choice = str(user_input[CONF_ROOM_AREA])
+            answer: RoomTarget | None = None
+            if choice == _ROOM_NEW_AREA:
+                answer = RoomTarget(None, question.room)
+            elif choice != _ROOM_LEAVE_OUT:
+                index = int(choice.removeprefix(_CANDIDATE))
+                answer = question.candidates[index]
+            self._room_answers[question.key] = answer
+        return self._next_room_step()
+
+    async def async_step_room_devices(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the area of the selected devices and of no other one."""
+        if user_input is None:
+            return self._next_room_step()
+        selected = {
+            *user_input.get(CONF_DEVICES_WITHOUT_AREA, []),
+            *user_input.get(CONF_DEVICES_WITH_AREA, []),
+        }
+        every = user_input.get(CONF_ALL_WITHOUT_AREA, False)
+        changes = [
+            change
+            for registry_id, change in self._changes.items()
+            if registry_id in selected or (every and change.device.area_id is None)
+        ]
+        if not changes:
+            return self.async_abort(reason="rooms_unchanged")
+        result = async_apply_changes(self.hass, changes)
+        return self.async_abort(
+            reason="rooms_applied",
+            description_placeholders={
+                "assigned": str(result.assigned),
+                "created": str(result.created),
+                "skipped": str(result.skipped),
+            },
+        )
+
+
+def _change_selector(options: Iterable[tuple[str, str]]) -> SelectSelector:
+    """Return a list of checkboxes, one per suggested change."""
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=[
+                SelectOptionDict(value=value, label=label) for value, label in options
+            ],
+            multiple=True,
+            mode=SelectSelectorMode.LIST,
+        )
+    )
 
 
 def _label_problem(label: str) -> bool:
@@ -654,10 +1000,12 @@ def _label_problem(label: str) -> bool:
 
 def _label_device_id(label: str) -> str | None:
     """Return the device ID of the label's ``30S`` part, upper case, if any."""
-    for part in label.split("+"):
-        if part[:3].upper() == "30S" and len(part) > 3:
-            return part[3:].upper()
-    return None
+    ids = [part[3:] for part in label.split("+") if part[:3].upper() == "30S"]
+    if len(ids) != 1:
+        return None
+    # REST API §5.4 shows a zero-padded 30S field for an eight-digit ID.
+    match = re.fullmatch(r"(?:0000)?([0-9a-fA-F]{8})", ids[0])
+    return match[1].upper() if match else None
 
 
 class AddDeviceSubentryFlow(ConfigSubentryFlow):
@@ -685,16 +1033,27 @@ class AddDeviceSubentryFlow(ConfigSubentryFlow):
         if user_input is not None:
             label = str(user_input[CONF_IOT_LABEL]).strip()
             friendly_id = str(user_input[CONF_FRIENDLY_ID]).strip()
-            known = {device_id.upper() for device_id in coordinator.devices}
-            if _label_problem(label):
+            invalid = _label_problem(label)
+            device_id = None if invalid else _label_device_id(label)
+            if invalid:
                 errors[CONF_IOT_LABEL] = "invalid_iot_label"
-            elif _label_device_id(label) in known:
-                errors[CONF_IOT_LABEL] = "device_already_known"
+            elif device_id is None:
+                errors[CONF_IOT_LABEL] = "iot_label_no_device_id"
             if not _FRIENDLY_ID_PATTERN.fullmatch(friendly_id):
                 errors[CONF_FRIENDLY_ID] = "invalid_friendly_id"
-            if not errors:
+            if not errors and device_id is not None:
                 try:
-                    await coordinator.async_add_device(label, friendly_id)
+                    created = await coordinator.async_add_device(
+                        label, friendly_id, device_id
+                    )
+                except ServiceValidationError:
+                    return self.async_abort(reason="write_access_disabled")
+                except HomeAssistantError:
+                    return self.async_abort(reason="entry_not_loaded")
+                except DeviceInventoryError:
+                    errors["base"] = "inventory_unavailable"
+                except OpusPermissionError:
+                    errors["base"] = "permission_denied"
                 except OpusAuthError:
                     errors["base"] = "invalid_auth"
                 except OpusTokenExpiredError:
@@ -720,10 +1079,12 @@ class AddDeviceSubentryFlow(ConfigSubentryFlow):
                             "code": "-" if code is None else str(code),
                         }
                 else:
-                    return self.async_abort(
-                        reason="device_added",
-                        description_placeholders={"friendly_id": friendly_id},
-                    )
+                    if created:
+                        return self.async_abort(
+                            reason="device_added",
+                            description_placeholders={"friendly_id": friendly_id},
+                        )
+                    errors[CONF_IOT_LABEL] = "device_already_known"
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
@@ -737,3 +1098,147 @@ class AddDeviceSubentryFlow(ConfigSubentryFlow):
             errors=errors,
             description_placeholders=placeholders or None,
         )
+
+
+class FindActuatorSubentryFlow(ConfigSubentryFlow):
+    """Switch a chosen actuator over briefly after a confirmation.
+
+    The dialog only starts the search; ``ActuatorFinder`` runs it and restores
+    the previous state even if the dialog is closed. No subentry is created.
+    Excluded outputs are kept in the options of the config entry.
+    """
+
+    _output: Output
+    # The outputs the list of exclusions showed.
+    _offered: frozenset[str] = frozenset()
+
+    def _finder(self) -> ActuatorFinder | None:
+        entry = self._get_entry()
+        if entry.state is not ConfigEntryState.LOADED:
+            return None
+        finder: ActuatorFinder = entry.runtime_data.finder
+        return finder
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Offer the search and the list of excluded actuators."""
+        if self._finder() is None:
+            return self.async_abort(reason="entry_not_loaded")
+        return self.async_show_menu(step_id="user", menu_options=["select", "exclude"])
+
+    async def async_step_select(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Choose the actuator."""
+        if (finder := self._finder()) is None:
+            return self.async_abort(reason="entry_not_loaded")
+        outputs = finder.available_outputs()
+        if user_input is not None and user_input[CONF_ACTUATOR] in outputs:
+            self._output = outputs[user_input[CONF_ACTUATOR]]
+            return await self.async_step_confirm()
+        if not outputs:
+            return self.async_abort(reason="no_actuators")
+        return self.async_show_form(
+            step_id="select",
+            data_schema=vol.Schema(
+                {vol.Required(CONF_ACTUATOR): _output_selector(finder, outputs)}
+            ),
+            # The chosen actuator is gone, locked or excluded meanwhile.
+            errors={} if user_input is None else {CONF_ACTUATOR: "find_unsupported"},
+        )
+
+    async def async_step_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Name the actuator, then switch it once per confirmation."""
+        if (finder := self._finder()) is None:
+            return self.async_abort(reason="entry_not_loaded")
+        placeholders = name_placeholders(finder.name(self._output))
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            result = await finder.async_find(self._output)
+            if result is FindResult.FOUND:
+                return await self.async_step_done()
+            if result in (FindResult.RUNNING, FindResult.NOT_RESTORED):
+                return self.async_abort(
+                    reason=result.value, description_placeholders=placeholders
+                )
+            errors["base"] = result.value
+        return self.async_show_form(
+            step_id="confirm",
+            data_schema=vol.Schema({}),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    async def async_step_done(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Offer switching again (after another confirmation) or an end."""
+        if (finder := self._finder()) is None:
+            return self.async_abort(reason="entry_not_loaded")
+        return self.async_show_menu(
+            step_id="done",
+            menu_options=["confirm", "select", "finish"],
+            description_placeholders=name_placeholders(finder.name(self._output)),
+        )
+
+    async def async_step_finish(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Close the dialog."""
+        return self.async_abort(reason="finished")
+
+    async def async_step_exclude(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Choose the actuators a search must never switch."""
+        if (finder := self._finder()) is None:
+            return self.async_abort(reason="entry_not_loaded")
+        outputs = finder.outputs()
+        if user_input is not None:
+            entry = self._get_entry()
+            # An excluded actuator the form did not show stays excluded.
+            chosen = finder.chosen_exclusions
+            kept = chosen.difference(self._offered)
+            # An alarm output is left out as long as it is marked, not for good.
+            marked = finder.excluded - chosen
+            self.hass.config_entries.async_update_entry(
+                entry,
+                options={
+                    **entry.options,
+                    CONF_FIND_EXCLUDED: sorted(
+                        kept.union(user_input[CONF_EXCLUDED]) - marked
+                    ),
+                },
+            )
+            return self.async_abort(reason="exclusions_saved")
+        self._offered = frozenset(outputs)
+        return self.async_show_form(
+            step_id="exclude",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(
+                        CONF_EXCLUDED,
+                        default=sorted(finder.excluded.intersection(outputs)),
+                    ): _output_selector(finder, outputs, multiple=True)
+                }
+            ),
+        )
+
+
+def _output_selector(
+    finder: ActuatorFinder, outputs: Mapping[str, Output], *, multiple: bool = False
+) -> SelectSelector:
+    """List outputs by name."""
+    names = {key: finder.name(output) for key, output in outputs.items()}
+    options = [
+        SelectOptionDict(value=key, label=name)
+        for key, name in sorted(names.items(), key=lambda item: item[1].casefold())
+    ]
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=options, multiple=multiple, mode=SelectSelectorMode.DROPDOWN
+        )
+    )

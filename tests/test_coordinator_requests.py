@@ -11,9 +11,9 @@ from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.coordinator import (
-    SUPERSEDED,
     OpusGreenNetCoordinator,
 )
+from custom_components.opus_greennet.gateway.errors import SUPERSEDED
 from tests.fake_gateway import FakeGateway, device_object, telegram
 from tests.ha_helpers import setup_bridge, wait_until
 
@@ -225,7 +225,7 @@ async def test_queue_wait_is_logged(
 ) -> None:
     clock = iter([0.0, 5.0])
     monkeypatch.setattr(
-        "custom_components.opus_greennet.coordinator.monotonic",
+        "custom_components.opus_greennet.gateway.radio.monotonic",
         lambda: next(clock, 10.0),
     )
     with caplog.at_level(logging.DEBUG):
@@ -267,7 +267,8 @@ async def test_own_echo_after_the_acknowledgement_is_ignored(
     )
     assert coordinator.devices[SWITCH].channels[0].is_on is False
     monkeypatch.setattr(
-        "custom_components.opus_greennet.coordinator.OWN_COMMAND_ECHO_SECONDS", 0
+        "custom_components.opus_greennet.gateway.sent_commands.OWN_COMMAND_ECHO_SECONDS",
+        0,
     )
     await coordinator.async_turn_off(SWITCH)
     await gateway.push(

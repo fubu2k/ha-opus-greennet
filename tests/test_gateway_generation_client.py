@@ -39,6 +39,7 @@ from custom_components.opus_greennet.api import (
     OpusSetupRequiredError,
     OpusTokenExpiredError,
     async_probe_webui_2026,
+    async_probe_webui_2026_status,
     async_read_certificate_fingerprint,
 )
 
@@ -60,6 +61,8 @@ class FakeResponse:
         self._body = body.encode()
         self.content_length = len(self._body)
         self.content = self
+        # aiohttp releases the connection of a response that was read completely.
+        self.connection = None
 
     async def iter_chunked(self, size: int):
         yield self._body
@@ -529,7 +532,7 @@ async def test_the_event_stream_uses_the_token_and_the_pin():
     assert login.method == "POST"
     assert (
         stream.url == "https://192.168.1.5:443/api/core/devices/stream"
-        "?delimited=newLine&output=singleLine"
+        "?delimited=newLine&output=singleLine&duplicates=true"
     )
     assert stream.headers == {"Authorization": f"Bearer {TOKEN}"}
     assert isinstance(stream.ssl, aiohttp.Fingerprint)
@@ -562,6 +565,16 @@ async def test_the_setup_status_is_read_without_credentials_or_certificate_check
     assert not hasattr(call, "headers")
 
 
+def _connector_error(os_error: OSError) -> aiohttp.ClientConnectorError:
+    return aiohttp.ClientConnectorError(
+        SimpleNamespace(host="192.168.1.5", port=443, ssl=False), os_error
+    )
+
+
+_REFUSED = _connector_error(ConnectionRefusedError(111, "refused"))
+_UNREACHABLE = _connector_error(OSError(113, "no route to host"))
+
+
 @pytest.mark.parametrize(
     "outcome",
     [
@@ -578,6 +591,32 @@ async def test_anything_else_is_not_a_webui_2026_gateway(outcome):
     assert (
         await async_probe_webui_2026(FakeSession(outcome), "192.168.1.5", 443) is False
     )  # type: ignore[arg-type]
+
+
+async def test_a_refused_port_allows_legacy_setup():
+    session = FakeSession(_REFUSED)
+    assert await async_probe_webui_2026_status(session, "192.168.1.5", 443) is False  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        FakeResponse(404, "{}"),
+        FakeResponse(503, "{}"),
+        FakeResponse(200, "{}"),
+        FakeResponse(200, "<html>"),
+        aiohttp.ClientConnectorSSLError(None, OSError("TLS failure")),
+        aiohttp.ClientSSLError(None, OSError("TLS failure")),
+        TimeoutError(),
+        aiohttp.ServerTimeoutError("slow"),
+        aiohttp.ServerDisconnectedError(),
+        aiohttp.ClientOSError(104, "connection reset"),
+        _UNREACHABLE,
+    ],
+)
+async def test_a_disturbed_probe_is_inconclusive(outcome):
+    session = FakeSession(outcome)
+    assert await async_probe_webui_2026_status(session, "192.168.1.5", 443) is None  # type: ignore[arg-type]
 
 
 class _Writer:

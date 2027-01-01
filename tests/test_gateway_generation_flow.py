@@ -44,6 +44,7 @@ from custom_components.opus_greennet.discovery import (
     GatewayEndpoint,
     async_detect_webui_2026,
     async_read_gateway_id,
+    gateway_login_state,
 )
 
 EAG_ID = "AABB0011"
@@ -308,7 +309,7 @@ async def test_the_default_port_is_asked_without_credentials_before_basic_auth(h
     """A gateway that was updated must never get its new password over HTTP."""
     order: list[str] = []
 
-    async def detect(*args: Any) -> GatewayEndpoint | None:
+    async def detect(*args: Any, **kwargs: Any) -> GatewayEndpoint | None:
         order.append("detect")
         return None
 
@@ -386,6 +387,50 @@ async def test_a_changed_certificate_is_confirmed_before_anything_is_sent(hass):
     assert entry.data["password"] == "new-password"
     (call,) = read.await_args_list
     assert call.args[1]["certificate_fingerprint"] == OTHER_FINGERPRINT
+
+
+def _suggested_password(form):
+    field = next(key for key in form["data_schema"].schema if str(key) == "password")
+    return field.description.get("suggested_value")
+
+
+@pytest.mark.parametrize("old_password", [EAG_ID, "private-legacy-password"])
+async def test_reconfigure_never_suggests_legacy_password(hass, old_password):
+    entry = await _add(hass, {**LEGACY_DATA, "password": old_password})
+    form = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "entry_id": entry.entry_id,
+        },
+    )
+    assert _suggested_password(form) is None
+    configure = hass.config_entries.flow.async_configure
+    credentials = {**USER_INPUT, "port": 443}
+    with _detect(ENDPOINT) as detect, _read(OpusAuthError("denied"), EAG_ID) as read:
+        result = await configure(form["flow_id"], {**credentials, "password": ""})
+        assert result["errors"] == {"password": "password_required"}
+        detect.assert_not_awaited()
+        result = await configure(form["flow_id"], credentials)
+        retry = await _confirm_first_contact(hass, result, read)
+        assert retry["errors"] == {"base": "invalid_auth"}
+        assert _suggested_password(retry) is None
+        assert entry.data["password"] == old_password
+        result = await configure(
+            form["flow_id"], {**credentials, "password": "new-password"}
+        )
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data["generation"] == "webui2026"
+    assert entry.data["password"] == "new-password"
+    assert entry.data["certificate_fingerprint"] == FINGERPRINT
+    assert entry.unique_id == EAG_ID
+
+
+async def test_legacy_reauth_does_not_suggest_the_eurid(hass):
+    entry = await _add(hass, dict(LEGACY_DATA))
+    flow = await _reauth(hass, entry)
+    form = await hass.config_entries.flow.async_configure(flow["flow_id"])
+    assert _suggested_password(form) is None
 
 
 async def test_an_updated_gateway_asks_for_its_new_login_and_keeps_its_data(hass):
@@ -488,7 +533,11 @@ async def test_setup_builds_the_client_of_the_entry_generation(hass):
     assert created == [
         (
             ("192.168.1.5", 443, "installateur", "old-password"),
-            {"generation": "webui2026", "fingerprint": FINGERPRINT},
+            {
+                "generation": "webui2026",
+                "fingerprint": FINGERPRINT,
+                "login_state": gateway_login_state(hass, "192.168.1.5", 443),
+            },
         )
     ]
 
@@ -594,7 +643,9 @@ async def test_a_role_without_permission_at_setup_asks_for_no_new_login(hass):
 DISCOVERY = "custom_components.opus_greennet.discovery"
 
 
-async def _detect_with(hass, port: int, *, probe=True, fingerprint=FINGERPRINT):
+async def _detect_with(
+    hass, port: int, *, probe=True, fingerprint=FINGERPRINT, strict=False
+):
     probe_mock = AsyncMock(return_value=probe)
     if isinstance(fingerprint, BaseException):
         read_mock = AsyncMock(side_effect=fingerprint)
@@ -602,10 +653,10 @@ async def _detect_with(hass, port: int, *, probe=True, fingerprint=FINGERPRINT):
         read_mock = AsyncMock(return_value=fingerprint)
     with (
         patch(f"{DISCOVERY}.async_get_clientsession", return_value=MagicMock()),
-        patch(f"{DISCOVERY}.async_probe_webui_2026", probe_mock),
+        patch(f"{DISCOVERY}.async_probe_webui_2026_status", probe_mock),
         patch(f"{DISCOVERY}.async_read_certificate_fingerprint", read_mock),
     ):
-        found = await async_detect_webui_2026(hass, "192.168.1.5", port)
+        found = await async_detect_webui_2026(hass, "192.168.1.5", port, strict=strict)
     return found, probe_mock, read_mock
 
 
@@ -632,12 +683,52 @@ async def test_a_failed_handshake_is_no_gateway(hass, error):
     assert found is None
 
 
+async def test_an_inconclusive_probe_is_no_answer_when_strict(hass):
+    found, _, read = await _detect_with(hass, 8080, probe=None)
+    assert found is None
+    read.assert_not_awaited()
+
+    with pytest.raises(OpusConnectionError):
+        await _detect_with(hass, 8080, probe=None, strict=True)
+    # A clear "no" stays a plain None.
+    found, _, _ = await _detect_with(hass, 8080, probe=False, strict=True)
+    assert found is None
+
+
+@pytest.mark.parametrize("error", [OpusConnectionError("x"), OpusResponseError("x")])
+async def test_an_unreadable_certificate_of_a_webui_2026_answer_is_an_error_when_strict(
+    hass, error
+):
+    with pytest.raises(OpusConnectionError):
+        await _detect_with(hass, 8080, fingerprint=error, strict=True)
+
+
+async def test_a_disturbed_probe_sends_no_password_over_http(hass):
+    """An on-path device that only breaks the TLS probe gets no credentials."""
+    read = AsyncMock(return_value=EAG_ID)
+    with (
+        patch(
+            f"{CONFIG_FLOW}.async_detect_webui_2026",
+            AsyncMock(side_effect=OpusConnectionError("no clear answer")),
+        ),
+        patch(f"{CONFIG_FLOW}.async_read_gateway_id", read),
+    ):
+        result = await _user(hass, USER_INPUT)
+
+    # The text names the port, which a firewall may drop.
+    assert result["errors"] == {"base": "https_unclear"}
+    read.assert_not_awaited()
+
+
 async def test_reading_the_identity_uses_the_generation_of_the_data(hass):
     created: list[dict[str, Any]] = []
 
     class Client:
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             created.append(kwargs)
+
+        async def async_logout(self) -> None:
+            pass
 
         async def async_get(self, path: str) -> dict[str, Any]:
             return {"systemInfo": {"eurid": "aabb0011"}}
@@ -661,8 +752,12 @@ async def test_reading_the_identity_uses_the_generation_of_the_data(hass):
         )
 
     assert created == [
-        {"generation": "legacy", "fingerprint": None},
-        {"generation": "webui2026", "fingerprint": FINGERPRINT},
+        {"generation": "legacy", "fingerprint": None, "login_state": None},
+        {
+            "generation": "webui2026",
+            "fingerprint": FINGERPRINT,
+            "login_state": gateway_login_state(hass, data["host"], 443),
+        },
     ]
 
 
@@ -724,11 +819,49 @@ async def test_an_earlier_generation_entry_stays_one_on_a_new_address(hass):
 
     with _read(EAG_ID) as read:
         result = await _announce(hass, "192.168.1.9")
+        # Nothing is sent before the user confirmed the address.
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "adopt_address"
+        read.assert_not_awaited()
+        assert entry.data == LEGACY_DATA
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"announced_gateway": entry.entry_id}
+        )
 
-    assert result["reason"] == "already_configured"
+    assert result["reason"] == "address_updated"
     (call,) = read.await_args_list
     assert "generation" not in call.args[1]
     assert entry.data == {**LEGACY_DATA, "host": "192.168.1.9"}
+
+
+async def test_an_unconfirmed_address_gets_no_credentials_of_an_earlier_generation(
+    hass,
+):
+    """Any device can announce the service; the password stays until confirmed."""
+    entry = await _add(hass, LEGACY_DATA)
+    _gateway_down(entry)
+
+    with _read(EAG_ID) as read:
+        result = await _announce(hass, "192.168.1.9")
+        hass.config_entries.flow.async_abort(result["flow_id"])
+
+    read.assert_not_awaited()
+    assert entry.data == LEGACY_DATA
+
+
+async def test_a_confirmed_address_with_another_gateway_is_offered_as_new(hass):
+    entry = await _add(hass, LEGACY_DATA)
+    _gateway_down(entry)
+
+    with _read("CCDD0022"):
+        result = await _announce(hass, "192.168.1.9")
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"announced_gateway": entry.entry_id}
+        )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+    assert entry.data == LEGACY_DATA
 
 
 async def test_a_reachable_new_generation_entry_sends_nothing_to_an_announcement(
@@ -756,6 +889,19 @@ async def test_a_gateway_with_another_eurid_does_not_move_a_new_generation_entry
         result = await _announce(hass, "192.168.1.9")
 
     assert result["type"] is FlowResultType.FORM
+    assert entry.data == WEBUI_DATA
+
+
+async def test_a_new_address_that_does_not_answer_moves_no_new_generation_entry(hass):
+    entry = await _add(hass, WEBUI_DATA)
+    _gateway_down(entry)
+
+    with _read(OpusConnectionError("no answer")):
+        result = await _announce(hass, "192.168.1.9")
+
+    # Nobody was asked about it, so there is no question to show an error in.
+    assert result["type"] is FlowResultType.FORM
+    assert not result["errors"]
     assert entry.data == WEBUI_DATA
 
 

@@ -127,7 +127,10 @@ async def test_setup_retries_without_a_device_list_in_time(
 ) -> None:
     gateway.devices = [_switch()]
     gateway.snapshot_delay = 5
-    with patch(f"{MODULE}.FIRST_DEVICE_LIST_TIMEOUT", 0.2):
+    with patch(
+        "custom_components.opus_greennet.gateway.connection.FIRST_DEVICE_LIST_TIMEOUT",
+        0.2,
+    ):
         result = await configure_bridge(hass, gateway)
         await hass.async_block_till_done()
     entry = result["result"]
@@ -221,8 +224,21 @@ async def coord() -> AsyncIterator[OpusGreenNetCoordinator]:
             AsyncMock(return_value=(None, None, None)),
         ),
         patch(f"{MODULE}.async_track_time_interval", return_value=MagicMock()),
-        patch(f"{MODULE}.STREAM_BACKOFF_INITIAL", 0.01),
-        patch(f"{MODULE}.STREAM_BACKOFF_MAX", 0.01),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.async_track_time_interval",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.async_dispatcher_send"
+        ),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_INITIAL",
+            0.01,
+        ),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_MAX",
+            0.01,
+        ),
     ):
         yield coordinator
 
@@ -246,11 +262,11 @@ async def test_setup_applies_documents_before_the_list_and_then_resolves(
     early = telegram(SWITCH, [{"key": "switch", "value": "on"}])
     snapshot = {"header": {"content": "devices"}, "devices": [_switch("off")]}
     coord.client.async_stream = _stream(early, snapshot, hold=True)
-    coord._lookup_unknown_device = MagicMock()  # noqa: SLF001
+    coord._inventory.lookup_unknown = MagicMock()  # noqa: SLF001
     await coord.async_setup()
     assert coord.available
     assert coord.devices[SWITCH].channels[0].is_on is False
-    coord._lookup_unknown_device.assert_called_once_with(SWITCH)  # noqa: SLF001
+    coord._inventory.lookup_unknown.assert_called_once_with(SWITCH)  # noqa: SLF001
     await coord.async_unload()
 
 
@@ -267,6 +283,7 @@ async def test_webui_gateway_can_run_without_an_uptime_endpoint(coord) -> None:
     coord.client.async_get.side_effect = [
         {"systemInfo": {"eurid": "AABB0011"}},
         OpusResponseError("status 404", status=404),
+        {"productIds": []},
         {"devices": []},
     ]
     try:
@@ -275,13 +292,14 @@ async def test_webui_gateway_can_run_without_an_uptime_endpoint(coord) -> None:
         assert coord.gateway_uptime is None
         coord.client.async_get.reset_mock(side_effect=True)
         coord.client.async_get.return_value = {"systemInfo": {"eurid": "AABB0011"}}
-        await coord._async_probe()
+        await coord._connection._async_probe()
         coord.client.async_get.assert_awaited_once_with("/system/info")
         assert coord.available
         assert coord.gateway_uptime is None
 
         coord.client.async_get.return_value = {}
-        await coord._async_probe()
+        await coord._connection._async_probe()
+        await coord._connection._async_probe()
         assert not coord.available
     finally:
         await coord.async_unload()
@@ -311,7 +329,7 @@ async def test_setup_fails_with_the_first_stream_error(coord, error) -> None:
 async def test_auth_error_at_setup_is_left_to_home_assistant(coord) -> None:
     """Setup raises; the runtime reauth callback is not started a second time."""
     on_auth_failed = MagicMock()
-    coord._on_auth_failed = on_auth_failed  # noqa: SLF001
+    coord._connection._on_auth_failed = on_auth_failed  # noqa: SLF001
     coord.client.async_stream = _stream(error=OpusAuthError("status 401"))
     with pytest.raises(OpusAuthError):
         await coord.async_setup()
@@ -322,13 +340,21 @@ async def test_auth_error_at_setup_is_left_to_home_assistant(coord) -> None:
 async def test_setup_times_out_without_a_list(coord) -> None:
     coord.client.async_stream = _stream(hold=True)
     with (
-        patch(f"{MODULE}.FIRST_DEVICE_LIST_TIMEOUT", 0.05),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.FIRST_DEVICE_LIST_TIMEOUT",
+            0.05,
+        ),
         pytest.raises(OpusTimeoutError, match="no device list"),
     ):
         await coord.async_setup()
     assert coord.first_device_list_seconds is None
     await coord.async_unload()
-    assert not coord._tasks  # noqa: SLF001
+    assert not {
+        *coord._tasks,
+        *coord._inventory._tasks,
+        *coord._feedback._tasks,
+        *coord._connection._tasks,
+    }  # noqa: SLF001
 
 
 async def test_failures_after_setup_keep_the_normal_reconnect(coord) -> None:
@@ -359,9 +385,9 @@ async def test_failures_after_setup_keep_the_normal_reconnect(coord) -> None:
 
 def _metadata_coord() -> OpusGreenNetCoordinator:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), "AABB0011")
-    coordinator._gateway_available = True  # noqa: SLF001
+    coordinator._connection._available = True  # noqa: SLF001
     with patch(f"{MODULE}.async_dispatcher_send"):
-        coordinator._apply_device_object(  # noqa: SLF001
+        coordinator._inventory.apply_device(  # noqa: SLF001
             _switch(lastSeen="2026-10-20T10:00:00", dbm=-80), authoritative=True
         )
     return coordinator
@@ -383,12 +409,12 @@ async def test_telegram_during_the_refresh_keeps_its_metadata() -> None:
 
     async def answer(_path: str, **_: object) -> dict:
         # The telegram arrives after the request started, before the answer.
-        coord._handle_telegram(_report(-55))  # noqa: SLF001
+        coord._telegrams.handle(_report(-55))  # noqa: SLF001
         return stale
 
     coord.client.async_get = AsyncMock(side_effect=answer)
     with patch(f"{MODULE}.async_dispatcher_send"):
-        await coord._async_refresh_device_list()  # noqa: SLF001
+        await coord._inventory.async_refresh()  # noqa: SLF001
     device = coord.devices[SWITCH]
     assert (device.dbm, device.last_seen) == (-55, "2026-10-20T12:00:00")
 
@@ -396,11 +422,11 @@ async def test_telegram_during_the_refresh_keeps_its_metadata() -> None:
 async def test_refresh_after_the_telegram_updates_metadata() -> None:
     coord = _metadata_coord()
     with patch(f"{MODULE}.async_dispatcher_send"):
-        coord._handle_telegram(_report(-55))  # noqa: SLF001
+        coord._telegrams.handle(_report(-55))  # noqa: SLF001
         coord.client.async_get = AsyncMock(
             return_value={"devices": [_switch(lastSeen="2026-10-20T13:00:00", dbm=-60)]}
         )
-        await coord._async_refresh_device_list()  # noqa: SLF001
+        await coord._inventory.async_refresh()  # noqa: SLF001
     device = coord.devices[SWITCH]
     assert (device.dbm, device.last_seen) == (-60, "2026-10-20T13:00:00")
 
@@ -411,7 +437,7 @@ async def test_refresh_without_telegrams_updates_metadata() -> None:
         return_value={"devices": [_switch(lastSeen="2026-10-20T13:00:00", dbm=-60)]}
     )
     with patch(f"{MODULE}.async_dispatcher_send"):
-        await coord._async_refresh_device_list()  # noqa: SLF001
+        await coord._inventory.async_refresh()  # noqa: SLF001
     device = coord.devices[SWITCH]
     assert (device.dbm, device.last_seen) == (-60, "2026-10-20T13:00:00")
 
@@ -420,8 +446,8 @@ async def test_snapshot_metadata_is_not_limited_by_telegrams() -> None:
     """Stream snapshots are ordered with the telegrams; they always apply."""
     coord = _metadata_coord()
     with patch(f"{MODULE}.async_dispatcher_send"):
-        coord._handle_telegram(_report(-55))  # noqa: SLF001
-        coord._apply_device_list(  # noqa: SLF001
+        coord._telegrams.handle(_report(-55))  # noqa: SLF001
+        coord._inventory.apply_list(  # noqa: SLF001
             {"devices": [_switch(lastSeen="2026-10-20T14:00:00", dbm=-70)]},
             authoritative=True,
         )
@@ -432,6 +458,6 @@ async def test_snapshot_metadata_is_not_limited_by_telegrams() -> None:
 async def test_forgotten_device_drops_its_telegram_time() -> None:
     coord = _metadata_coord()
     with patch(f"{MODULE}.async_dispatcher_send"):
-        coord._handle_telegram(_report(-55))  # noqa: SLF001
+        coord._telegrams.handle(_report(-55))  # noqa: SLF001
         coord.async_forget_device(SWITCH)
-    assert SWITCH not in coord._telegram_metadata_at  # noqa: SLF001
+    assert SWITCH not in coord._inventory._heard_at  # noqa: SLF001

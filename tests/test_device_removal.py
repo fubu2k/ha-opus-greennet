@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 
 from custom_components.opus_greennet import async_remove_config_entry_device
 from custom_components.opus_greennet.const import DOMAIN
@@ -142,24 +143,27 @@ def test_forget_cancels_only_child_work(coordinator, make_device):
     for device_id in ("OLD", "NEW"):
         cancel = MagicMock()
         cancellations[device_id] = cancel
-        coordinator._pending_reconciliation_queries[device_id, 0] = [cancel]
-        coordinator._pending_reconciliation_fields[device_id, 0] = {"switch"}
-        coordinator._reconcile_needed.add((device_id, 0))
-        coordinator._feedback_revisions[device_id, 0, "switch"] = 3
+        coordinator._feedback._pending_reconciliation_queries[device_id, 0] = [cancel]
+        coordinator._feedback._pending_reconciliation_fields[device_id, 0] = {"switch"}
+        coordinator._feedback._reconcile_needed.add((device_id, 0))
+        coordinator._feedback._feedback_revisions[device_id, 0, "switch"] = 3
+        coordinator._sent_commands._echoes[device_id] = [(1.0, frozenset())]
     coordinator.async_forget_device("OLD")
     cancellations["OLD"].assert_called_once()
     cancellations["NEW"].assert_not_called()
     assert "OLD" not in coordinator.devices
-    assert list(coordinator._pending_reconciliation_queries) == [("NEW", 0)]
-    assert list(coordinator._pending_reconciliation_fields) == [("NEW", 0)]
-    assert coordinator._reconcile_needed == {("NEW", 0)}
-    assert list(coordinator._feedback_revisions) == [("NEW", 0, "switch")]
+    assert list(coordinator._feedback._pending_reconciliation_queries) == [("NEW", 0)]
+    assert list(coordinator._feedback._pending_reconciliation_fields) == [("NEW", 0)]
+    assert coordinator._feedback._reconcile_needed == {("NEW", 0)}
+    assert list(coordinator._feedback._feedback_revisions) == [("NEW", 0, "switch")]
+    assert list(coordinator._sent_commands._echoes) == ["NEW"]
     # Requests already queued for the forgotten child are dropped.
-    assert coordinator._device_generations == {"OLD": 1}
+    assert coordinator._inventory._generations == {"OLD": 1}
 
 
+@pytest.mark.parametrize("gateway_deletion", [False, True])
 async def test_removal_cancels_active_and_queued_requests_only_for_child(
-    hass: HomeAssistant, gateway: FakeGateway
+    hass: HomeAssistant, gateway: FakeGateway, gateway_deletion: bool
 ) -> None:
     gateway.devices = [
         device_object("OLD", "D2-01-00"),
@@ -180,7 +184,10 @@ async def test_removal_cancels_active_and_queued_requests_only_for_child(
     other = asyncio.create_task(coordinator.async_turn_on("NEW"))
     for _ in range(10):
         await asyncio.sleep(0)
-    coordinator.async_forget_device("OLD")
+    if gateway_deletion:
+        coordinator._inventory.mark_deleted({"deviceId": "OLD"})
+    else:
+        coordinator.async_forget_device("OLD")
     release.set()
     for task in (first, queued):
         with pytest.raises(HomeAssistantError) as err:
@@ -201,6 +208,7 @@ async def test_unloaded_entry_removes_a_stale_child_without_the_coordinator(
     entry = SimpleNamespace(
         entry_id="entry-id",
         data={"eag_id": "AABB0011"},
+        options={},
         state=ConfigEntryState.NOT_LOADED,
         runtime_data=SimpleNamespace(coordinator=coordinator),
     )
@@ -209,3 +217,28 @@ async def test_unloaded_entry_removes_a_stale_child_without_the_coordinator(
     )
     assert await async_remove_config_entry_device(hass, entry, device)
     coordinator.async_forget_device.assert_not_called()
+
+
+async def test_a_gateway_that_was_once_added_as_its_own_device(
+    hass: HomeAssistant, gateway: FakeGateway, caplog: pytest.LogCaptureFixture
+) -> None:
+    """It is not reported as missing, and deleting it offers nothing else."""
+    gateway.devices = [device_object("DEV1", "D2-01-01")]
+    entry = await setup_bridge(hass, gateway)
+    registry = dr.async_get(hass)
+    child = registry.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, f"{gateway.eurid}_{gateway.eurid}")},
+        name="Gateway",
+    )
+    caplog.clear()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    issues = ir.async_get(hass).issues
+    assert not [key for key in issues if key[0] == DOMAIN]
+    assert "no longer listed" not in caplog.text
+
+    before = list(gateway.requests)
+    assert await async_remove_config_entry_device(hass, entry, child)
+    assert gateway.requests == before
+    assert not [key for key in issues if key[0] == DOMAIN]

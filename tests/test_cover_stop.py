@@ -35,7 +35,7 @@ def reconciliation_timers(monkeypatch):
         return MagicMock()
 
     monkeypatch.setattr(
-        "custom_components.opus_greennet.coordinator.async_call_later", call_later
+        "custom_components.opus_greennet.gateway.feedback.async_call_later", call_later
     )
     return timers
 
@@ -69,21 +69,23 @@ async def test_stop_wire_command_waits_for_ack_then_queries_same_channel(
 
         radio.respond({"header": {"httpStatus": status}})
         await task
-        assert [delay for delay, _ in reconciliation_timers] == [5, 20]
+        assert [delay for delay, _ in reconciliation_timers] == [5, 20, 120]
         assert device_channel.position == 42
         assert KEY_STOP not in KNOWN_STATE_KEYS
 
         radio.auto_respond = True
         for _, callback in tuple(reconciliation_timers):
             callback(None)
-            await asyncio.gather(*stop_coordinator._tasks)
+            await asyncio.gather(*stop_coordinator._feedback._tasks)
         assert len(radio.sent) == 3
         for method, path, body in radio.sent[1:]:
             assert (method, path) == ("PUT", STATE_PATH)
             assert body == {
                 "state": {"functions": [*selector, {"key": "query", "value": "status"}]}
             }
-        assert len(reconciliation_timers) == 2
+        assert len(reconciliation_timers) == 3
+        # Nothing was estimated, so the expiry changes nothing.
+        assert device_channel.position == 42
     finally:
         if not task.done():
             task.cancel()
@@ -107,12 +109,12 @@ async def test_rejected_stop_has_no_position_change_or_reconciliation(
     assert len(radio.sent) == 1
     assert not reconciliation_timers
     assert device.last_command_error == f"status {status}"
-    assert not stop_coordinator._radio_queue.locked()
+    assert not stop_coordinator._radio._queue.locked()
 
 
 async def test_offline_stop_is_not_sent(radio, stop_coordinator, reconciliation_timers):
     """An unavailable gateway never receives a physical stop."""
-    stop_coordinator._gateway_available = False
+    stop_coordinator._connection._available = False
     with pytest.raises(HomeAssistantError) as raised:
         await stop_coordinator.async_stop_cover(DEVICE_ID, 1)
     assert raised.value.translation_key == "gateway_unavailable"

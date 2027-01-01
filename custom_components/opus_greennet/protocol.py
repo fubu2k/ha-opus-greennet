@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from math import isfinite
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from .const import (
     BUTTON_KEYS,
@@ -29,6 +29,7 @@ from .const import (
     KEY_MAX_HOLDING_TIME,
     KEY_POSITION,
     KEY_REPEATER_STATE,
+    KEY_REPOSITIONING,
     KEY_ROTATION_TIME,
     KEY_ROUTING_TIME,
     KEY_STOP,
@@ -38,14 +39,21 @@ from .const import (
     KEY_VERTICAL_MOVEMENT_TIME,
     KNOWN_STATE_KEYS,
     LOCKING_MODES,
+    MAX_CHANNEL_ID,
     REMAN_SESSION_RESULTS,
     REMAN_SESSION_RORG,
     REMAN_STATES,
     REPEATER_EEPS,
     RWM_EEP,
 )
-from .enocean_device import DeviceProfile, EnOceanDevice, LinkedDevice, LinkTables
-from .wire import WireFunction, WireMapping, as_object, object_items
+from .enocean_device import (
+    DeviceProfile,
+    EnOceanDevice,
+    LinkedDevice,
+    LinkTables,
+    TransmitMode,
+)
+from .wire import WireFunction, WireMapping, as_object, object_items, string_key
 
 if TYPE_CHECKING:
     from .wire import JsonObject, JsonValue
@@ -83,6 +91,10 @@ RWM_TRANSMIT_MODE_KEYS = ("smokeAlarm", "batteryLow")
 _FIRMWARE_VERSION = re.compile(r"(?<![\d.])(\d{1,4})\.\d")
 
 
+# Longer names do not fit into the device page.
+MAX_PRODUCT_NAME: Final = 60
+
+
 def firmware_major_version(value: object) -> int | None:
     """Return the major firmware version from the ``version`` text of the gateway.
 
@@ -94,6 +106,35 @@ def firmware_major_version(value: object) -> int | None:
     if (match := _FIRMWARE_VERSION.search(value)) is None:
         return None
     return int(match.group(1))
+
+
+# The first three dot-separated numbers of a firmware text, wherever they start:
+# "OPUS-IQ-DOT v1.21.30_2025-07-31T10:52:05Z" (read on hardware) or
+# "GATEWAY v2.1.002" (REST API example). Kept apart from the major version above,
+# which also accepts "v2.0". Bounded for the same reason.
+_FIRMWARE_RELEASE = re.compile(r"(?<![\d.])(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?!\d)")
+
+
+def _firmware_at_least(version: object, minimum: tuple[int, int, int]) -> bool:
+    """Return whether the gateway's ``version`` text names this firmware or newer.
+
+    A text without three dot-separated numbers counts as older or unknown
+    firmware, so a feature that needs ``minimum`` is not offered.
+    """
+    if not isinstance(version, str):
+        return False
+    match = _FIRMWARE_RELEASE.search(version)
+    if match is None:
+        return False
+    return tuple(int(part) for part in match.groups()) >= minimum
+
+
+def device_name(data: WireMapping) -> str:
+    """Return the name of a device object; empty when there is nothing to see.
+
+    Some characters nobody can see turn the direction of the text after them.
+    """
+    return clean_text(metadata_text(data.get("friendlyId")))
 
 
 def metadata_text(value: object) -> str:
@@ -108,6 +149,53 @@ def metadata_text(value: object) -> str:
     if isinstance(value, int | float) and not isinstance(value, bool):
         return str(value)
     return ""
+
+
+def device_room(data: WireMapping) -> str | None:
+    """Return the room of a device object; None when it has no such field.
+
+    An empty text means that the gateway says there is no room.
+    """
+    return clean_text(metadata_text(data["location"])) if "location" in data else None
+
+
+def product_names(document: WireMapping) -> dict[str, str]:
+    """Return the names of the gateway's product catalog by product ID.
+
+    Firmware 1.21.30 lists the products under ``parameters``, the documentation
+    1.0 under ``productIds``.
+    """
+    products = document.get("productIds")
+    if not isinstance(products, list):
+        products = document.get("parameters")
+    names: dict[str, str] = {}
+    for product in object_items(products):
+        product_id = string_key(product, "productId")
+        if product_id and (name := _product_name(product)):
+            names[product_id.upper()] = name
+    return names
+
+
+def _product_name(product: WireMapping) -> str:
+    """Return for example "ViACT-1C, 1-Kanal Schaltaktor"."""
+    title, description = (
+        clean_text(metadata_text(product.get(key))) for key in ("title", "description")
+    )
+    # A note in brackets behind it only repeats the title of the EEP.
+    description = description.split(" (")[0]
+    if description.casefold().startswith(title.casefold()):
+        name = description
+    else:
+        name = f"{title}, {description}" if description else title
+    # A long description is a sentence, not a name.
+    return name if len(name) <= MAX_PRODUCT_NAME else title[:MAX_PRODUCT_NAME]
+
+
+def clean_text(text: str) -> str:
+    """Return a text on one line without control characters."""
+    return " ".join(
+        "".join(char if char.isprintable() else " " for char in text).split()
+    )
 
 
 def telegram_timestamp(value: object) -> float | None:
@@ -188,7 +276,7 @@ def channel_from_functions(functions: Sequence[WireFunction]) -> int | None:
         if function.get("key") != KEY_CHANNEL:
             continue
         value = EnOceanDevice._parse_number(
-            function.get("value"), minimum=0, integer=True
+            function.get("value"), minimum=0, maximum=MAX_CHANNEL_ID, integer=True
         )
         return int(value) if value is not None else None
     return 0
@@ -197,7 +285,10 @@ def channel_from_functions(functions: Sequence[WireFunction]) -> int | None:
 def function_channel(function: WireFunction, default: int | None) -> int | None:
     """Return the channel a single function refers to."""
     channel = EnOceanDevice._parse_number(
-        function.get("channel", default), minimum=0, integer=True
+        function.get("channel", default),
+        minimum=0,
+        maximum=MAX_CHANNEL_ID,
+        integer=True,
     )
     return int(channel) if channel is not None else None
 
@@ -366,6 +457,10 @@ def _linked_devices(value: object) -> tuple[LinkedDevice, ...]:
             text = _text_value(parameter.get("value"))
             if isinstance(key, str) and key and text is not None:
                 parameters.append((key, text))
+        # Some entries name the channel next to the device instead.
+        channel = _text_value(entry.get("channel"))
+        if channel is not None and "channel" not in dict(parameters):
+            parameters.append(("channel", channel))
         linked.append(
             LinkedDevice(
                 device_id=device_id,
@@ -374,6 +469,47 @@ def _linked_devices(value: object) -> tuple[LinkedDevice, ...]:
             )
         )
     return tuple(linked)
+
+
+# The REST API 1.0 documents ``linkTablesMetadata`` (section 5.5) for firmware
+# 2.1.002 on. 1.21.30 answered it too, for a switch, a dimmer, a blind and a
+# motion detector; whether anything older does is not known.
+LINK_TABLE_CAPACITY_MIN_FIRMWARE = (1, 21, 30)
+# Far above any real table; a larger number from the gateway is not believed
+# (Home Assistant cannot serialize integers beyond 64 bits).
+LINK_TABLE_CAPACITY_MAX = 0xFFFF
+
+
+def link_table_capacity_supported(version: object) -> bool:
+    """Return whether the reported firmware answers ``linkTablesMetadata``.
+
+    A text without three dot-separated numbers counts as unknown firmware.
+    """
+    return _firmware_at_least(version, LINK_TABLE_CAPACITY_MIN_FIRMWARE)
+
+
+def link_table_capacity(data: WireMapping) -> dict[str, dict[str, int]]:
+    """Read ``maxSize`` and ``currentLength`` of a ``linkTablesMetadata`` document.
+
+    Only whole numbers from 0 to 65535 are kept, per table. A missing or invalid
+    field is left out, never replaced by a default.
+    """
+    metadata = as_object(data.get("linkTablesMetadata")) or {}
+    capacity: dict[str, dict[str, int]] = {}
+    for side in ("inbound", "outbound"):
+        table = as_object(metadata.get(side)) or {}
+        values: dict[str, int] = {}
+        for key in ("maxSize", "currentLength"):
+            value = table.get(key)
+            if (
+                isinstance(value, int)
+                and not isinstance(value, bool)
+                and 0 <= value <= LINK_TABLE_CAPACITY_MAX
+            ):
+                values[key] = value
+        if values:
+            capacity[side] = values
+    return capacity
 
 
 def link_tables(data: WireMapping) -> LinkTables | None:
@@ -394,8 +530,36 @@ def link_tables(data: WireMapping) -> LinkTables | None:
     if not isinstance(inbound, list) and not isinstance(outbound, list):
         return None
     return LinkTables(
-        inbound=_linked_devices(inbound), outbound=_linked_devices(outbound)
+        inbound=_linked_devices(inbound),
+        outbound=_linked_devices(outbound),
+        read_at=_read_time(table),
     )
+
+
+def transmit_modes(data: WireMapping) -> tuple[TransmitMode, ...] | None:
+    """Read the switches per function of a device object's ``transmitModes``.
+
+    Entries without a function key or without any switch are skipped, such as
+    the value-only slots of the OPUS RWM. None means that no modes were listed
+    (unknown). A single missing switch stays unknown as well.
+    """
+
+    def switch(entry: WireMapping, key: str) -> bool | None:
+        value = entry.get(key)
+        return value if isinstance(value, bool) else None
+
+    modes: list[TransmitMode] = []
+    for entry in object_items(data.get("transmitModes")):
+        key = entry.get("key")
+        if not isinstance(key, str) or not key:
+            continue
+        on_connect = switch(entry, "transmitOnConnect")
+        on_event = switch(entry, "transmitOnEvent")
+        on_duplicate = switch(entry, "transmitOnDuplicate")
+        if on_connect is None and on_event is None and on_duplicate is None:
+            continue
+        modes.append(TransmitMode(key, on_connect, on_event, on_duplicate))
+    return tuple(modes) or None
 
 
 # Stands in for the gateway's own EURID in link tables. The outbound list names
@@ -428,10 +592,6 @@ def mask_gateway_id(value: JsonValue, gateway_id: str) -> JsonValue:
 # 2.1.002 and newer; firmware 1.21.30 answers HTTP 400 with code 2000 (unknown
 # path, read on 2026-12-17).
 KEY_OVERRIDES_MIN_FIRMWARE = (2, 1, 2)
-# The first three dot-separated numbers of the firmware text, wherever they
-# start: "OPUS-IQ-DOT v1.21.30_2025-07-31T10:52:05Z" (read on hardware) or
-# "GATEWAY v2.1.002" (REST API example).
-_KEY_OVERRIDES_FIRMWARE = re.compile(r"(?<![\d.])(\d+)\.(\d+)\.(\d+)")
 
 
 def key_overrides_supported(version: object) -> bool:
@@ -440,13 +600,7 @@ def key_overrides_supported(version: object) -> bool:
     A version text without three dot-separated numbers counts as older or
     unknown firmware, so nothing is read from it.
     """
-    if not isinstance(version, str):
-        return False
-    match = _KEY_OVERRIDES_FIRMWARE.search(version)
-    if match is None:
-        return False
-    found = tuple(int(part) for part in match.groups())
-    return found >= KEY_OVERRIDES_MIN_FIRMWARE
+    return _firmware_at_least(version, KEY_OVERRIDES_MIN_FIRMWARE)
 
 
 # Fields of one measurement correction (REST API 1.0, section 5.5).
@@ -639,10 +793,30 @@ def configuration_read_time(data: WireMapping) -> datetime | None:
     missing, malformed or offset-less value is unknown: the time zone is never
     guessed.
     """
-    configuration = data.get("configuration")
-    if not isinstance(configuration, dict):
+    configuration = as_object(data.get("configuration"))
+    return None if configuration is None else _read_time(configuration)
+
+
+def parse_last_seen(value: str) -> datetime | None:
+    """Return the gateway's last-seen time, or None when it is not usable.
+
+    The gateway writes an ISO 8601 time with a UTC offset (for example
+    ``2026-10-19T18:17:17.571+0200``). A missing, malformed or offset-less
+    value is unknown: a timestamp sensor must be timezone-aware, and the
+    time zone is never guessed.
+    """
+    if not value:
         return None
-    value = configuration.get("lastUpdateTime")
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
+def _read_time(block: WireMapping) -> datetime | None:
+    """Return the ``lastUpdateTime`` of a block, None if it is not usable."""
+    value = block.get("lastUpdateTime")
     if not isinstance(value, str) or not value:
         return None
     try:
@@ -717,12 +891,16 @@ def command_fields_by_channel(
 def outbound_state_functions(
     functions: Sequence[WireFunction],
 ) -> list[WireFunction]:
-    """Keep the parts of an outbound command that describe target state."""
+    """Keep the parts of an outbound command that describe target state.
+
+    The drive mode of a blind (``repositioning``) is no state, but it tells a
+    reference run from an ordinary run to the same position.
+    """
     return [
         function
         for function in functions
         if function.get("key") in KNOWN_STATE_KEYS
-        or function.get("key") in (KEY_CHANNEL, KEY_STOP)
+        or function.get("key") in (KEY_CHANNEL, KEY_REPOSITIONING, KEY_STOP)
     ]
 
 
@@ -743,7 +921,7 @@ def command_signature(functions: Sequence[WireFunction]) -> frozenset[object]:
     signature: set[object] = set()
     for function in outbound_state_functions(functions):
         key = function.get("key")
-        if key == KEY_CHANNEL:
+        if key in (KEY_CHANNEL, KEY_REPOSITIONING):
             continue
         value = function.get("value")
         number = EnOceanDevice._parse_number(value)
@@ -757,15 +935,21 @@ def command_signature(functions: Sequence[WireFunction]) -> frozenset[object]:
     return frozenset(signature)
 
 
+# Gateway firmware from which heating zones can be created over the REST API. A
+# zone joins the sensors of a room with its radiator valves.
+HEATING_ZONES_MIN_FIRMWARE = (2, 1, 0)
+
+
+def supports_heating_zones(version: object) -> bool:
+    """Return whether the reported firmware can hold heating zones."""
+    return _firmware_at_least(version, HEATING_ZONES_MIN_FIRMWARE)
+
+
 # Gateway firmware from which the learn mode (``/system/receiveMode``, REST API
 # 4.1) is offered. The REST API documents it for firmware 2.1.002 and newer;
 # on 1.21.30 learnMode and normalMode were switched and read back with the
 # same body (2026-12-17). Other 1.21.x versions are assumed to behave alike.
 LEARN_MODE_MIN_FIRMWARE = (1, 21, 0)
-# The first three dot-separated numbers of the version text, wherever they
-# start: a gateway reports for example "OPUS-IQ-DOT v1.21.30_2025-07-31T10:52:05Z"
-# (firmware 1.21.30, read 2026-12-17).
-_LEARN_MODE_FIRMWARE_VERSION = re.compile(r"(?<![\d.])(\d+)\.(\d+)\.(\d+)")
 
 
 def learn_mode_supported(version: object) -> bool:
@@ -775,10 +959,20 @@ def learn_mode_supported(version: object) -> bool:
     (``OPUS-IQ-DOT v1.21.30_…`` or ``2.1.002``); a text without them is
     treated as an older or unknown firmware.
     """
-    if not isinstance(version, str):
-        return False
-    match = _LEARN_MODE_FIRMWARE_VERSION.search(version)
-    if match is None:
-        return False
-    found = tuple(int(part) for part in match.groups())
-    return found >= LEARN_MODE_MIN_FIRMWARE
+    return _firmware_at_least(version, LEARN_MODE_MIN_FIRMWARE)
+
+
+def device_name_fields(
+    firmware: object, device_id: str, friendly_id: str, *, if_unknown: bool = True
+) -> JsonObject:
+    """Return the body fields that give a device its name.
+
+    Firmware 1.21 refuses the request without the device ID in the body
+    ("missing device ID", status 400). From 2.x on it is left out, as in the
+    documented request. ``if_unknown`` says what to do without a version.
+    """
+    device: JsonObject = {"friendlyId": friendly_id}
+    major = firmware_major_version(firmware)
+    if if_unknown if major is None else major < 2:
+        device["deviceId"] = device_id
+    return device

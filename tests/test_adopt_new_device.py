@@ -3,21 +3,29 @@
 The gateway lists newly detected devices with ``operable: false`` (REST API
 5.3). Home Assistant does not create them; each one is shown under Repairs and
 can be taken over on its own after a confirmation: one ``POST /devices/{id}``
-with ``operable: true`` and the required ``friendlyId`` (REST API 5.4). No other
-field is sent, because the gateway answers an unknown field with code 2005. The
-request is never repeated.
+with ``operable: true`` and the required ``friendlyId`` (REST API 5.4). Firmware
+1.21 also gets the device ID, which it wants for a new name. No other field is
+sent, because the gateway answers an unknown field with code 2005. The request is
+never repeated.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from homeassistant.components.repairs import issue_handler
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.opus_greennet.const import DOMAIN, ISSUE_NEW_DEVICE
+from custom_components.opus_greennet.const import (
+    CONF_ALLOW_SETTING_WRITES,
+    DOMAIN,
+    ISSUE_NEW_DEVICE,
+    markdown_placeholders,
+)
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge, wait_for_entity
 
@@ -58,7 +66,7 @@ async def _setup(hass: HomeAssistant, gateway: FakeGateway):
 async def _start_flow(hass: HomeAssistant, entry_id: str) -> tuple[Any, dict]:
     manager = _flow_manager(hass)
     result = await manager.async_init(
-        DOMAIN, data={"issue_id": _issue_id(entry_id, "NEW")}
+        DOMAIN, context={"issue_id": _issue_id(entry_id, "NEW")}
     )
     return manager, result
 
@@ -72,18 +80,22 @@ async def test_found_device_is_offered_under_repairs(
     assert issue is not None
     assert issue.is_fixable
     assert issue.translation_key == ISSUE_NEW_DEVICE
-    assert issue.translation_placeholders == {
-        "device_id": "NEW",
-        "name": "found_sensor",
-    }
+    assert issue.translation_placeholders == markdown_placeholders(
+        device_id="NEW", name="found_sensor"
+    )
     # A device without the field or with ``operable: true`` gets no notice.
     assert registry.async_get_issue(DOMAIN, _issue_id(entry.entry_id, "PLAIN")) is None
     assert gateway.requests_to("POST", "/devices/NEW") == []
 
 
+@pytest.mark.parametrize(
+    ("version", "extra"),
+    [("OPUS-GW 1.21.30", {"deviceId": "NEW"}), ("2.1.0", {}), ("OPUS-GW", {})],
+)
 async def test_confirmed_adoption_sends_operable_and_name_once(
-    hass: HomeAssistant, gateway: FakeGateway
+    hass: HomeAssistant, gateway: FakeGateway, version: str, extra: dict[str, str]
 ) -> None:
+    gateway.system_info["version"] = version
     entry = await _setup(hass, gateway)
     # The gateway answers with the adopted device (REST API 5.4).
     gateway.responses["/devices/NEW"] = {
@@ -93,17 +105,16 @@ async def test_confirmed_adoption_sends_operable_and_name_once(
     manager, result = await _start_flow(hass, entry.entry_id)
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "adopt"
-    assert result["description_placeholders"] == {
-        "device_id": "NEW",
-        "name": "found_sensor",
-    }
+    assert result["description_placeholders"] == markdown_placeholders(
+        device_id="NEW", name="found_sensor"
+    )
 
     result = await manager.async_configure(
         result["flow_id"], {"friendly_id": "Flur_Feuchte"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert gateway.requests_to("POST", "/devices/NEW") == [
-        {"device": {"operable": True, "friendlyId": "Flur_Feuchte"}}
+        {"device": {"operable": True, "friendlyId": "Flur_Feuchte", **extra}}
     ]
     assert (
         ir.async_get(hass).async_get_issue(DOMAIN, _issue_id(entry.entry_id, "NEW"))
@@ -217,7 +228,11 @@ async def test_refusal_in_gateway_document_is_a_failure(
     entry = await _setup(hass, gateway)
     # HTTP 200, but the document reports a refusal (name already used).
     gateway.responses["/devices/NEW"] = {
-        "header": {"httpStatus": 400, "code": 3102, "message": "duplicate"}
+        "header": {
+            "httpStatus": 400,
+            "code": 3102,
+            "message": "[duplicate](https://example.org)",
+        }
     }
     manager, result = await _start_flow(hass, entry.entry_id)
     result = await manager.async_configure(
@@ -225,6 +240,10 @@ async def test_refusal_in_gateway_document_is_a_failure(
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "adoption_failed"
+    # The dialog shows it as Markdown: no link of the gateway's choosing.
+    assert result["description_placeholders"] is not None
+    error = result["description_placeholders"]["error"]
+    assert "\\[duplicate\\]\\(https" in error
 
 
 async def test_rejected_login_is_a_failure(
@@ -252,5 +271,88 @@ async def test_form_keeps_working_when_the_notice_is_cleared(
     await wait_for_entity(hass, "sensor", "AABB0011_NEW_humidity")
     result = await manager.async_configure(result["flow_id"], {"friendly_id": ""})
     assert result["type"] is FlowResultType.FORM
-    assert result["description_placeholders"] == {"device_id": "NEW", "name": "NEW"}
+    assert result["description_placeholders"] == markdown_placeholders(
+        device_id="NEW", name="NEW"
+    )
+    result = await manager.async_configure(result["flow_id"], {"friendly_id": "Office"})
+    assert result["reason"] == "no_longer_pending"
     assert gateway.requests_to("POST", "/devices/NEW") == []
+
+
+@pytest.mark.parametrize("form_open", [False, True])
+async def test_adoption_respects_write_access(hass, gateway, form_open):
+    entry = await _setup(hass, gateway)
+    if form_open:
+        manager, form = await _start_flow(hass, entry.entry_id)
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_ALLOW_SETTING_WRITES: False}
+    )
+    if form_open:
+        result = await manager.async_configure(
+            form["flow_id"], {"friendly_id": "Office"}
+        )
+    else:
+        _, result = await _start_flow(hass, entry.entry_id)
+    assert result["reason"] == "write_access_disabled"
+    with pytest.raises(ServiceValidationError):
+        await entry.runtime_data.coordinator.async_adopt_device("NEW", "Office")
+    assert not gateway.requests_to("POST", "/devices/NEW")
+
+
+async def test_access_revoked_in_radio_queue(hass, gateway, monkeypatch):
+    entry = await _setup(hass, gateway)
+    manager, form = await _start_flow(hass, entry.entry_id)
+    checks = iter([True, False])
+    monkeypatch.setattr(
+        entry.runtime_data.coordinator, "_write_access_allowed", lambda: next(checks)
+    )
+    result = await manager.async_configure(form["flow_id"], {"friendly_id": "Office"})
+    assert result["reason"] == "write_access_disabled"
+    assert not gateway.requests_to("POST", "/devices/NEW")
+
+
+async def test_gateway_self_entry_is_skipped_without_adoption_notice(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """A device list entry for the gateway itself creates neither child nor repair."""
+    gateway.devices = [
+        {
+            "deviceId": gateway.eurid,
+            "friendlyId": "Opus",
+            "operable": False,
+            "supported": True,
+            "states": [],
+        },
+        _humidity("PLAIN", 60),
+    ]
+    entry = await setup_bridge(hass, gateway)
+    await wait_for_entity(hass, "sensor", "AABB0011_PLAIN_humidity")
+    await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data.coordinator
+    registry = ir.async_get(hass)
+    assert gateway.eurid not in coordinator.devices
+    assert (
+        registry.async_get_issue(DOMAIN, _issue_id(entry.entry_id, gateway.eurid))
+        is None
+    )
+
+    # Lowercase or operable=True single-device updates for the gateway EURID
+    # are skipped the same way.
+    for raw_id, operable in (
+        (gateway.eurid.lower(), False),
+        (gateway.eurid, True),
+    ):
+        payload: dict[str, Any] = {
+            "deviceId": raw_id,
+            "friendlyId": "Opus",
+            "operable": operable,
+            "states": [],
+        }
+        await gateway.push({"header": {"content": "device"}, "device": payload})
+        await hass.async_block_till_done()
+        assert gateway.eurid not in coordinator.devices
+        assert gateway.eurid.lower() not in coordinator.devices
+        assert (
+            registry.async_get_issue(DOMAIN, _issue_id(entry.entry_id, raw_id)) is None
+        )

@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterator
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -24,14 +24,15 @@ from custom_components.opus_greennet.api import (
 )
 from custom_components.opus_greennet.coordinator import (
     SIGNAL_AVAILABILITY_UPDATE,
+    SIGNAL_COVER_GOALS,
     SIGNAL_DEVICE_REMOVED,
-    SUPERSEDED,
     CoverMovement,
     GatewayMismatchError,
     OpusGreenNetCoordinator,
     request_error,
 )
 from custom_components.opus_greennet.enocean_device import EnOceanDevice
+from custom_components.opus_greennet.gateway.errors import SUPERSEDED
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge
 
@@ -44,10 +45,13 @@ OK = {"header": {"httpStatus": 200}}
 def coord() -> Iterator[OpusGreenNetCoordinator]:
     """A coordinator with mocked hass and client; timers are recorded."""
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), "AABB0011")
-    coordinator._gateway_available = True
+    coordinator._connection._available = True
     coordinator.client.async_put = AsyncMock(return_value=OK)
     coordinator.client.async_get = AsyncMock(return_value=OK)
-    with patch(f"{MODULE}.async_call_later", side_effect=lambda *a: MagicMock()):
+    with patch(
+        "custom_components.opus_greennet.gateway.feedback.async_call_later",
+        side_effect=lambda *a: MagicMock(),
+    ):
         yield coordinator
 
 
@@ -70,7 +74,7 @@ async def test_rejection_for_unknown_device_is_only_raised(coord) -> None:
         "reason": "status 500",
     }
     assert coord.devices == {}
-    assert coord._command_waiters == {}
+    assert not coord._sent_commands._waiting
 
 
 @pytest.mark.parametrize(
@@ -82,7 +86,7 @@ async def test_rejection_records_error_and_cancels_checks(
 ) -> None:
     device = _device(coord)
     cancel = MagicMock()
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
     coord.client.async_put.side_effect = OpusResponseError(reason, 400)
     with (
         patch(f"{MODULE}.async_dispatcher_send") as dispatch,
@@ -91,7 +95,7 @@ async def test_rejection_records_error_and_cancels_checks(
         await coord.async_turn_on("DEV1")
     assert device.last_command_error == (recorded or reason)
     cancel.assert_called_once()
-    assert not coord._pending_reconciliation_queries
+    assert not coord._feedback._pending_reconciliation_queries
     dispatch.assert_called_once()
 
 
@@ -99,15 +103,17 @@ async def test_success_clears_error_without_stopping_checks(coord) -> None:
     device = _device(coord)
     device.last_command_error = "previous failure"
     cancel = MagicMock()
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
     with (
         patch(f"{MODULE}.async_dispatcher_send") as dispatch,
-        patch(f"{MODULE}._LOGGER.warning") as warning,
+        patch(
+            "custom_components.opus_greennet.gateway.feedback._LOGGER.warning"
+        ) as warning,
     ):
         await coord.async_query_device_status("DEV1")
     assert device.last_command_error is None
     cancel.assert_not_called()
-    assert ("DEV1", 0) in coord._pending_reconciliation_queries
+    assert ("DEV1", 0) in coord._feedback._pending_reconciliation_queries
     dispatch.assert_called_once()
     warning.assert_not_called()
     coord.client.async_put.assert_awaited_once_with(
@@ -133,13 +139,16 @@ async def test_soft_smart_ack_status_is_success(
 
 async def test_unconfirmed_command_schedules_checks_confirmed_does_not(coord):
     _device(coord)
-    with patch(f"{MODULE}.async_call_later", return_value=MagicMock()) as later:
+    with patch(
+        "custom_components.opus_greennet.gateway.feedback.async_call_later",
+        return_value=MagicMock(),
+    ) as later:
         await coord.async_turn_on("DEV1")
     assert [call.args[1] for call in later.call_args_list] == [5, 20, 30]
-    assert coord._pending_reconciliation_fields[("DEV1", 0)] == {"switch"}
+    assert coord._feedback._pending_reconciliation_fields[("DEV1", 0)] == {"switch"}
 
     async def confirm(path, body):
-        coord._handle_telegram(
+        coord._telegrams.handle(
             {
                 "deviceId": "DEV1",
                 "direction": "from",
@@ -149,10 +158,13 @@ async def test_unconfirmed_command_schedules_checks_confirmed_does_not(coord):
         return OK
 
     coord.client.async_put = AsyncMock(side_effect=confirm)
-    with patch(f"{MODULE}.async_call_later", return_value=MagicMock()) as later:
+    with patch(
+        "custom_components.opus_greennet.gateway.feedback.async_call_later",
+        return_value=MagicMock(),
+    ) as later:
         await coord.async_turn_off("DEV1")
     later.assert_not_called()
-    assert ("DEV1", 0) not in coord._pending_reconciliation_queries
+    assert ("DEV1", 0) not in coord._feedback._pending_reconciliation_queries
 
 
 @pytest.mark.parametrize(
@@ -171,7 +183,7 @@ async def test_unconfirmed_command_schedules_checks_confirmed_does_not(coord):
 )
 def test_transport_errors_are_translated(coord, error, key, reason) -> None:
     on_auth_failed = MagicMock()
-    coord._on_auth_failed = on_auth_failed
+    coord._connection._on_auth_failed = on_auth_failed
     translated = coord._request_error(error, "DEV1")
     assert translated.translation_key == key
     assert translated.translation_placeholders["reason"] == reason
@@ -180,30 +192,30 @@ def test_transport_errors_are_translated(coord, error, key, reason) -> None:
 
 def test_auth_failure_is_reported_once(coord) -> None:
     on_auth_failed = MagicMock()
-    coord._on_auth_failed = on_auth_failed
-    coord._handle_auth_failure()
-    coord._handle_auth_failure()
+    coord._connection._on_auth_failed = on_auth_failed
+    coord._connection.auth_refused()
+    coord._connection.auth_refused()
     on_auth_failed.assert_called_once()
     assert coord.available is False
     # No stream is started with rejected credentials.
-    coord._create_task = MagicMock()
-    coord._start_stream()
-    coord._create_task.assert_not_called()
+    coord._connection._create_task = MagicMock()
+    coord._connection._start_stream()
+    coord._connection._create_task.assert_not_called()
 
 
 def test_auth_failure_warning_does_not_contain_the_full_eurid(
     coord, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level(logging.WARNING, logger=LOGGER):
-        coord._handle_auth_failure()
+        coord._connection.auth_refused()
     messages = [record.getMessage() for record in caplog.records]
     assert messages == ["OPUS gateway …0011 rejected the credentials"]
     assert "AABB0011" not in caplog.text
 
 
 def test_auth_failure_without_callback(coord) -> None:
-    coord._handle_auth_failure()
-    assert coord._auth_failed is True
+    coord._connection.auth_refused()
+    assert coord._connection._auth_failed is True
 
 
 def test_request_error_does_not_leak_payloads() -> None:
@@ -219,7 +231,7 @@ def test_request_error_does_not_leak_payloads() -> None:
 
 
 async def test_device_requests_fail_fast_while_gateway_unavailable(coord) -> None:
-    coord._gateway_available = False
+    coord._connection._available = False
     for request in (
         coord.async_get_device_configuration("DEV1"),
         coord.async_get_device_parameters("DEV1"),
@@ -288,38 +300,38 @@ def test_system_info_is_stored_and_identity_checked(coord) -> None:
 async def test_invalid_uptime_answer_keeps_previous_value(
     coord, caplog, answer
 ) -> None:
-    coord.gateway_uptime = "10"
+    coord._connection._uptime = "10"
     coord.client.async_get.return_value = answer
-    coord._restart_stream = MagicMock()
+    coord._connection._restart_stream = MagicMock()
     with caplog.at_level(logging.DEBUG, logger=LOGGER):
-        await coord._async_probe()
+        await coord._connection._async_probe()
     assert coord.gateway_uptime == "10"
     assert coord.available is False
-    coord._restart_stream.assert_called_once()
+    coord._connection._restart_stream.assert_called_once()
     assert "health probe failed" in caplog.text
 
     # A second failure while already unavailable does not restart again.
-    await coord._async_probe()
-    coord._restart_stream.assert_called_once()
+    await coord._connection._async_probe()
+    coord._connection._restart_stream.assert_called_once()
 
 
 @pytest.mark.parametrize("stream_connected", [False, True])
 async def test_probe_restores_availability_only_with_an_open_stream(
     coord, stream_connected
 ) -> None:
-    coord._gateway_available = False
-    coord._stream_connected = stream_connected
+    coord._connection._available = False
+    coord._connection._stream_connected = stream_connected
     coord.client.async_get.return_value = {"systemUptimeResponse": {"uptime": 20}}
-    await coord._async_probe()
+    await coord._connection._async_probe()
     assert coord.gateway_uptime == "20"
     assert coord.available is stream_connected
 
 
 async def test_first_probe_after_unknown_uptime_does_not_restart(coord) -> None:
-    coord._restart_stream = MagicMock()
+    coord._connection._restart_stream = MagicMock()
     coord.client.async_get.return_value = {"systemUptimeResponse": {"uptime": "5"}}
-    await coord._async_probe()
-    coord._restart_stream.assert_not_called()
+    await coord._connection._async_probe()
+    coord._connection._restart_stream.assert_not_called()
     assert coord.gateway_uptime == "5"
 
 
@@ -334,13 +346,14 @@ def test_ticks_do_not_overlap_running_work(coord) -> None:
         return task
 
     coord._create_task = create_task
+    coord._connection._create_task = create_task
     for _ in range(2):
-        coord._async_health_tick(None)
+        coord._connection._async_health_tick(None)
         coord._async_refresh_tick(None)
     assert created == ["health probe", "device list refresh"]
-    coord._probe_task.done.return_value = True
+    coord._connection._probe_task.done.return_value = True
     coord._refresh_task.done.return_value = True
-    coord._async_health_tick(None)
+    coord._connection._async_health_tick(None)
     coord._async_refresh_tick(None)
     assert created == ["health probe", "device list refresh"] * 2
 
@@ -353,21 +366,21 @@ def test_restart_stream_starts_one_without_a_running_task(coord) -> None:
         created.append(name)
         return MagicMock()
 
-    coord._create_task = create_task
-    coord._stream_connected = True
-    coord._restart_stream()
+    coord._connection._create_task = create_task
+    coord._connection._stream_connected = True
+    coord._connection._restart_stream()
     assert created == ["stream"]
-    assert coord._stream_connected is False
+    assert coord._connection._stream_connected is False
     # A finished task is replaced without cancelling it.
-    coord._stream_task.done.return_value = True
-    coord._restart_stream()
-    coord._stream_task.cancel.assert_not_called()
+    coord._connection._stream_task.done.return_value = True
+    coord._connection._restart_stream()
+    coord._connection._stream_task.cancel.assert_not_called()
     assert created == ["stream", "stream"]
 
 
 async def test_stream_loop_ends_after_unload(coord) -> None:
-    coord._unloaded = True
-    await coord._async_run_stream(coord._stream_generation)
+    coord._connection._closed = True
+    await coord._connection._async_run_stream(coord._connection._stream_generation)
     coord.client.async_stream.assert_not_called()
 
 
@@ -377,9 +390,9 @@ async def test_stream_loop_ends_after_unload(coord) -> None:
 def test_unavailability_is_logged_once_and_recovery_once(coord, caplog) -> None:
     with caplog.at_level(logging.INFO, logger=LOGGER):
         for _ in range(3):
-            coord._set_gateway_available(False)
+            coord._connection._set_available(False)
         for _ in range(3):
-            coord._set_gateway_available(True)
+            coord._connection._set_available(True)
     messages = [
         record.getMessage()
         for record in caplog.records
@@ -393,12 +406,14 @@ def test_unavailability_is_logged_once_and_recovery_once(coord, caplog) -> None:
 
 
 def test_availability_change_after_unload_is_not_logged(coord, caplog) -> None:
-    coord._unloaded = True
+    coord._connection._closed = True
     with (
         caplog.at_level(logging.INFO, logger=LOGGER),
-        patch(f"{MODULE}.async_dispatcher_send") as dispatch,
+        patch(
+            "custom_components.opus_greennet.gateway.connection.async_dispatcher_send"
+        ) as dispatch,
     ):
-        coord._set_gateway_available(False)
+        coord._connection._set_available(False)
     assert "is unavailable" not in caplog.text
     dispatch.assert_called_once_with(
         coord.hass, f"{SIGNAL_AVAILABILITY_UPDATE}_AABB0011"
@@ -411,21 +426,31 @@ def test_unavailable_gateway_drops_estimates_and_checks(coord) -> None:
     channel = device.get_or_create_channel()
     channel.movement = "closing"
     movement_cancel, check_cancel = MagicMock(), MagicMock()
-    coord._cover_movements[("DEV1", 0)] = CoverMovement(
+    coord._feedback._cover_movements[("DEV1", 0)] = CoverMovement(
         0, 100, 0.0, 30.0, cancel=movement_cancel
     )
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [check_cancel]
-    coord._reconcile_needed.add(("DEV1", 0))
-    with patch(f"{MODULE}.async_dispatcher_send") as dispatch:
-        coord._set_gateway_available(False)
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [check_cancel]
+    coord._feedback._reconcile_needed.add(("DEV1", 0))
+    dispatch = MagicMock()
+    with (
+        patch(f"{MODULE}.async_dispatcher_send", dispatch),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.async_dispatcher_send",
+            dispatch,
+        ),
+    ):
+        coord._connection._set_available(False)
     movement_cancel.assert_called_once()
     check_cancel.assert_called_once()
     assert channel.movement is None
-    assert coord._cover_movements == {}
-    assert coord._pending_reconciliation_queries == {}
-    assert coord._reconcile_needed == set()
-    # Only the availability signal; no per-device state dispatch.
-    dispatch.assert_called_once()
+    assert coord._feedback._cover_movements == {}
+    assert coord._feedback._pending_reconciliation_queries == {}
+    assert coord._feedback._reconcile_needed == set()
+    # The movement is over and the gateway away; no per-device state dispatch.
+    assert dispatch.call_args_list == [
+        call(coord.hass, SIGNAL_COVER_GOALS, "AABB0011"),
+        call(coord.hass, f"{SIGNAL_AVAILABILITY_UPDATE}_AABB0011"),
+    ]
 
 
 # ── Devices ──────────────────────────────────────────────────────────────────
@@ -443,29 +468,30 @@ def test_forgetting_a_device_drops_its_feedback_movement_and_checks(coord) -> No
     _device(coord, "D2-05-00")
     movement_cancel, check_cancel, other_check = MagicMock(), MagicMock(), MagicMock()
     other_movement = MagicMock()
-    coord._cover_movements[("OTHER", 0)] = CoverMovement(
+    coord._feedback._cover_movements[("OTHER", 0)] = CoverMovement(
         0, 100, 0.0, 30.0, cancel=other_movement
     )
-    coord._cover_movements[("DEV1", 0)] = CoverMovement(
+    coord._feedback._cover_movements[("DEV1", 0)] = CoverMovement(
         0, 100, 0.0, 30.0, cancel=movement_cancel
     )
-    coord._pending_reconciliation_queries[("DEV1", 1)] = [check_cancel]
-    coord._pending_reconciliation_queries[("OTHER", 0)] = [other_check]
-    coord._feedback_revisions[("DEV1", 0, "position")] = 3
-    coord._feedback_revisions[("OTHER", 0, "switch")] = 1
+    coord._feedback._pending_reconciliation_queries[("DEV1", 1)] = [check_cancel]
+    coord._feedback._pending_reconciliation_queries[("OTHER", 0)] = [other_check]
+    coord._feedback._feedback_revisions[("DEV1", 0, "position")] = 3
+    coord._feedback._feedback_revisions[("OTHER", 0, "switch")] = 1
     with patch(f"{MODULE}.async_dispatcher_send") as dispatch:
         coord.async_forget_device("DEV1")
     assert "DEV1" not in coord.devices
-    assert coord._feedback_revisions == {("OTHER", 0, "switch"): 1}
+    assert coord._feedback._feedback_revisions == {("OTHER", 0, "switch"): 1}
     movement_cancel.assert_called_once()
     check_cancel.assert_called_once()
     other_check.assert_not_called()
     other_movement.assert_not_called()
-    assert list(coord._cover_movements) == [("OTHER", 0)]
-    assert coord._device_generations["DEV1"] == 1
-    dispatch.assert_called_once_with(
-        coord.hass, f"{SIGNAL_DEVICE_REMOVED}_AABB0011", "DEV1"
-    )
+    assert list(coord._feedback._cover_movements) == [("OTHER", 0)]
+    assert coord._inventory._generations["DEV1"] == 1
+    assert dispatch.call_args_list == [
+        call(coord.hass, SIGNAL_COVER_GOALS, "AABB0011"),
+        call(coord.hass, f"{SIGNAL_DEVICE_REMOVED}_AABB0011", "DEV1"),
+    ]
 
 
 # ── Reconciliation queries ───────────────────────────────────────────────────
@@ -473,7 +499,7 @@ def test_forgetting_a_device_drops_its_feedback_movement_and_checks(coord) -> No
 
 async def test_reconciliation_for_forgotten_device_is_skipped(coord) -> None:
     coord.async_query_device_status = AsyncMock()
-    await coord._async_reconcile_status("GHOST", 0)
+    await coord._feedback._async_check_status("GHOST", 0)
     coord.async_query_device_status.assert_not_awaited()
 
 
@@ -493,35 +519,35 @@ async def test_failed_reconciliation_is_logged_at_debug(
     _device(coord)
     coord.async_query_device_status = AsyncMock(side_effect=error)
     with caplog.at_level(logging.DEBUG, logger=LOGGER):
-        await coord._async_reconcile_status("DEV1", 0)
+        await coord._feedback._async_check_status("DEV1", 0)
     assert message in caplog.text
-    assert coord._reconciling == set()
+    assert coord._feedback._reconciling == set()
 
 
 async def test_reconciliation_is_sent_once_and_only_while_needed(coord) -> None:
     _device(coord)
-    coord._reconcile_needed.add(("DEV1", 0))
-    await coord._async_reconcile_status("DEV1", 0)
+    coord._feedback._reconcile_needed.add(("DEV1", 0))
+    await coord._feedback._async_check_status("DEV1", 0)
     assert coord.client.async_put.await_count == 1
     assert coord.client.async_put.await_args.args[0] == "/devices/DEV1/state"
     # Consumed: a second check without a new timer is dropped unsent.
-    await coord._async_reconcile_status("DEV1", 0)
+    await coord._feedback._async_check_status("DEV1", 0)
     assert coord.client.async_put.await_count == 1
 
 
 def test_reconciliation_timer_does_nothing_while_unavailable(coord) -> None:
     timers = []
-    coord._create_task = MagicMock()
+    coord._feedback._create_task = MagicMock()
     with patch(
-        f"{MODULE}.async_call_later",
+        "custom_components.opus_greennet.gateway.feedback.async_call_later",
         side_effect=lambda hass, delay, action: timers.append(action) or MagicMock(),
     ):
-        coord._schedule_reconciliation_queries("DEV1", 0)
+        coord._feedback.expect("DEV1", 0)
     assert len(timers) == 2
-    coord._gateway_available = False
+    coord._connection._available = False
     timers[0](None)
-    coord._create_task.assert_not_called()
-    assert coord._reconcile_needed == set()
+    coord._feedback._create_task.assert_not_called()
+    assert coord._feedback._reconcile_needed == set()
 
 
 def test_reconciliation_timers_coalesce_while_a_check_is_queued(coord) -> None:
@@ -531,32 +557,32 @@ def test_reconciliation_timers_coalesce_while_a_check_is_queued(coord) -> None:
     def create_task(coroutine, name):
         coroutine.close()
         created.append(name)
-        coord._reconciling.add(("DEV1", 0))
+        coord._feedback._reconciling.add(("DEV1", 0))
         return MagicMock()
 
-    coord._create_task = create_task
+    coord._feedback._create_task = create_task
     with patch(
-        f"{MODULE}.async_call_later",
+        "custom_components.opus_greennet.gateway.feedback.async_call_later",
         side_effect=lambda hass, delay, action: (
             timers.append((delay, action)) or MagicMock()
         ),
     ):
-        coord._schedule_reconciliation_queries("DEV1", 0, fields={"switch"})
+        coord._feedback.expect("DEV1", 0, fields={"switch"})
     for delay, timer in timers:
         if delay in (5, 20):
             timer(None)
     assert created == ["status check"]
-    assert coord._reconcile_needed == {("DEV1", 0)}
+    assert coord._feedback._reconcile_needed == {("DEV1", 0)}
 
 
 def test_overlapping_commands_keep_earlier_unconfirmed_fields(coord) -> None:
-    coord._schedule_reconciliation_queries("DEV1", 0, fields={"position"})
-    coord._schedule_reconciliation_queries("DEV1", 0, fields={"angle"})
-    assert coord._pending_reconciliation_fields[("DEV1", 0)] == {
+    coord._feedback.expect("DEV1", 0, fields={"position"})
+    coord._feedback.expect("DEV1", 0, fields={"angle"})
+    assert coord._feedback._pending_reconciliation_fields[("DEV1", 0)] == {
         "position",
         "angle",
     }
-    assert len(coord._pending_reconciliation_queries[("DEV1", 0)]) == 2
+    assert len(coord._feedback._pending_reconciliation_queries[("DEV1", 0)]) == 2
 
 
 # ── Unload ───────────────────────────────────────────────────────────────────
@@ -565,10 +591,10 @@ def test_overlapping_commands_keep_earlier_unconfirmed_fields(coord) -> None:
 async def test_unload_cancels_timers_tasks_and_pending_work(coord) -> None:
     timer, check = MagicMock(), MagicMock()
     coord._timers.append(timer)
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [check]
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [check]
     _device(coord, "D2-05-00")
     movement_cancel = MagicMock()
-    coord._cover_movements[("DEV1", 0)] = CoverMovement(
+    coord._feedback._cover_movements[("DEV1", 0)] = CoverMovement(
         None, 100, 0.0, 30.0, cancel=movement_cancel
     )
     started = asyncio.Event()
@@ -588,9 +614,9 @@ async def test_unload_cancels_timers_tasks_and_pending_work(coord) -> None:
     assert task.cancelled()
     assert coord._timers == []
     assert coord._tasks == set()
-    assert coord._cover_movements == {}
+    assert coord._feedback._cover_movements == {}
     assert coord.available is False
     # Nothing restarts after unload.
-    coord._create_task = MagicMock()
-    coord._start_stream()
-    coord._create_task.assert_not_called()
+    coord._connection._create_task = MagicMock()
+    coord._connection._start_stream()
+    coord._connection._create_task.assert_not_called()

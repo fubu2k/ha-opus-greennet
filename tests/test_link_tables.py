@@ -132,10 +132,13 @@ def test_masking_without_a_gateway_identifier_changes_nothing() -> None:
 @pytest.fixture
 def coord() -> Iterator[OpusGreenNetCoordinator]:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), GATEWAY_ID)
-    coordinator._gateway_available = True
+    coordinator._connection._available = True
     coordinator.client.async_get = AsyncMock(return_value=_document())
     coordinator.client.async_put = AsyncMock()
-    with patch(f"{MODULE}.async_call_later", side_effect=lambda *a: MagicMock()):
+    with patch(
+        "custom_components.opus_greennet.gateway.feedback.async_call_later",
+        side_effect=lambda *a: MagicMock(),
+    ):
         yield coordinator
 
 
@@ -151,8 +154,32 @@ async def test_link_tables_are_read_over_the_radio_with_the_long_timeout(
     coord.client.async_put.assert_not_awaited()
 
 
+async def test_an_answer_without_outbound_links_keeps_the_known_ones(coord) -> None:
+    """Half an answer says nothing about the other half."""
+    device = EnOceanDevice("DEV1", "Desk", [{"eep": "D2-01-01"}])
+    coord.devices["DEV1"] = device
+    await coord.async_get_device_link_tables("DEV1")
+    known = device.link_tables
+    assert known is not None and known.outbound
+    half = _document()
+    del half["linkTables"]["outbound"]
+    half["linkTables"]["inbound"] = []
+    coord.client.async_get.return_value = half
+    await coord.async_get_device_link_tables("DEV1")
+    assert device.link_tables is not None
+    assert device.link_tables.inbound == ()
+    assert device.link_tables.outbound == known.outbound
+
+
+def test_a_channel_next_to_the_device_is_read_as_well() -> None:
+    link = {"deviceId": "WALL1", "eep": "F6-02-01", "channel": 1}
+    parsed = protocol.link_tables({"linkTables": {"inbound": [link]}})
+    assert parsed is not None
+    assert parsed.inbound[0].parameters == (("channel", "1"),)
+
+
 async def test_link_table_request_fails_fast_while_gateway_unavailable(coord) -> None:
-    coord._gateway_available = False
+    coord._connection._available = False
     with pytest.raises(HomeAssistantError) as error:
         await coord.async_get_device_link_tables("DEV1")
     assert error.value.translation_key == "gateway_unavailable"
@@ -337,7 +364,7 @@ MODULE_COORD = "custom_components.opus_greennet.coordinator"
 @pytest.fixture
 def listing_coord() -> Iterator[tuple[OpusGreenNetCoordinator, MagicMock]]:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), GATEWAY_ID)
-    coordinator._gateway_available = True  # noqa: SLF001
+    coordinator._connection._available = True  # noqa: SLF001
     with patch(f"{MODULE_COORD}.async_dispatcher_send") as send:
         yield coordinator, send
 
@@ -351,23 +378,23 @@ def _list(**fields: object) -> dict:
 
 def test_list_stores_replaces_and_keeps_link_tables(listing_coord) -> None:
     coord, _ = listing_coord
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(linkTables=_document()["linkTables"]), authoritative=True
     )
     device = coord.devices[DEV]
     assert device.link_tables == RECORDED
 
     # A list without the block, or with an empty one, says nothing: keep it.
-    coord._apply_device_list(_list(), authoritative=False)  # noqa: SLF001
+    coord._inventory.apply_list(_list(), authoritative=False)  # noqa: SLF001
     assert coord.devices[DEV] is device
     assert device.link_tables == RECORDED
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(linkTables={}), authoritative=False
     )
     assert device.link_tables == RECORDED
 
     # A table that lists only the outbound side: the inbound links are gone.
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(linkTables={"outbound": [{"deviceId": "OTHER", "eep": "D2-01-01"}]}),
         authoritative=False,
     )
@@ -378,11 +405,11 @@ def test_list_stores_replaces_and_keeps_link_tables(listing_coord) -> None:
 
 def test_a_changed_table_is_dispatched_to_the_entities(listing_coord) -> None:
     coord, send = listing_coord
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(linkTables=_document()["linkTables"]), authoritative=True
     )
     send.reset_mock()
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(linkTables={"outbound": []}), authoritative=False
     )
     signals = [call.args[1] for call in send.call_args_list]
