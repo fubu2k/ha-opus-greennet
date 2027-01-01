@@ -306,6 +306,8 @@ has its note of the checksum.
 Known limits:
 
 - A copy that is only on the storage keeps its old password when you change the password.
+  So does a backup here that cannot be read at that moment; the page counts it among those
+  that keep another password.
 - Whoever can write to the storage can delete the copies, or give an old backup the name
   of a newer one. If the date in the name is off by more than a day, the page says so when
   you open the backup, also for one that counts as uploaded. They cannot read a backup or make one that passes as yours.
