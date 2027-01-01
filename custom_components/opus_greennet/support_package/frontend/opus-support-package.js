@@ -122,6 +122,10 @@ const STYLE = `
   input, textarea, select { width: 100%; min-height: 48px; padding: 12px 16px; border-radius: 12px;
     border: 1px solid var(--divider-color); background: var(--primary-background-color);
     color: inherit; font: inherit; font-size: 16px; }
+  select { appearance: none; padding-right: 40px; background: no-repeat var(--primary-background-color);
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: right 21px center, right 15px center; background-size: 6px 6px; }
+  option { background: var(--card-background-color); }
   textarea { min-height: 120px; resize: vertical; }
   textarea.low { min-height: 80px; }
   .devices { max-height: 320px; overflow-y: auto; margin-top: 4px; }
@@ -378,7 +382,7 @@ class OpusSupportPackage extends HTMLElement {
     };
     const line = { maxLength: LONGEST_CONTACT, autocomplete: "off" };
     this._refresh();
-    return [el("p", {}, texts.intro), this._gatewayPlace,
+    return [el("p", { className: "muted" }, texts.intro), this._gatewayPlace,
       write("problem", "textarea", { maxLength: LONGEST_PROBLEM }), this._devices,
       write("since", "input", line),
       write("by_hand", "select", {}, ...Object.entries(texts.by_hand_options).map(([value, text]) => el("option", { value }, text))),
