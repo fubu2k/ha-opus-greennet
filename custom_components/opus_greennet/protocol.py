@@ -955,25 +955,20 @@ def parse_last_seen(value: str) -> datetime | None:
         parsed = datetime.fromisoformat(value)
     except ValueError:
         return None
-    return parsed if parsed.tzinfo is not None else None
+    # The first and the last year cannot be converted to another time zone.
+    usable = parsed.tzinfo is not None and 1 < parsed.year < 9999
+    return parsed if usable else None
 
 
 def _read_time(block: WireMapping) -> datetime | None:
-    """Return the ``lastUpdateTime`` of a block, None if it is not usable."""
+    """Return the ``lastUpdateTime`` of a block, None if it is not usable.
+
+    A time that has not come yet would keep every later table from being shown.
+    A day is left for a clock that is not quite right.
+    """
     value = block.get("lastUpdateTime")
-    if not isinstance(value, str) or not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    # The first and the last year cannot be converted to another time zone, and a day
-    # is left for a clock that is not quite right.
-    if (
-        parsed.tzinfo is None
-        or not 1 < parsed.year < 9999
-        or parsed - datetime.now(UTC) > timedelta(days=1)
-    ):
+    parsed = parse_last_seen(value) if isinstance(value, str) else None
+    if parsed is None or parsed - datetime.now(UTC) > timedelta(days=1):
         return None
     return parsed
 
