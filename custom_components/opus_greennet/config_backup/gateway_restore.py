@@ -188,6 +188,15 @@ def part_of(key: str) -> str:
     return "settings" if kind == "parameter" else kind
 
 
+def has_saved_link(saved: SavedDevice, plan: DevicePlan) -> bool:
+    """Return whether a button or sensor of the backup controls the device already."""
+    there = _functions_there((plan.links or {}).get("inbound", []))
+    return any(
+        _functions(link) in there.get(_identity_key(link), [])
+        for link in saved.links["inbound"]
+    )
+
+
 def _without_notes(tables: dict[str, list[Any]] | None) -> dict[str, Any] | None:
     """Return links without the notes, such as the name of the other device.
 
@@ -424,6 +433,7 @@ def swap_links(
     change is that of the new link, as if it was added.
     """
     current = list(current)
+    there = _functions_there(current)
     left: list[Any] = []
     changes: dict[str, str] = {}
     manual: dict[str, str] = {}
@@ -442,8 +452,8 @@ def swap_links(
             )
             continue
         moved = {**clean, "deviceId": new}
-        same = [m for m in current if _link_identity(m) == _link_identity(moved)]
-        if any(_functions(m) != _functions(moved) for m in same):
+        same = there.get(_identity_key(moved), [])
+        if same and any(functions != _functions(moved) for functions in same):
             left.append(link)
             manual[link_key(link)] = tr(
                 "{describe_link} is already linked with other values, "

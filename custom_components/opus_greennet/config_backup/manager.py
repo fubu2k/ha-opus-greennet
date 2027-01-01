@@ -1630,10 +1630,21 @@ class BackupManager:
                             backup_id, entry_id, device.device_id, left, unsure
                         )
                     elif index == 0:
-                        # The name alone is only stored at the gateway.
-                        stopped = bool(
-                            result["errors"] or result["open"]
-                        ) and plan.sent <= {"name"}
+                        # The name alone is only stored at the gateway, and what was
+                        # sent but refused is not there either.
+                        arrived = {
+                            gateway_restore.part_of(key)
+                            for key, line in plan.changes.items()
+                            if line in result["changes"]
+                        }
+                        sent = plan.sent - {"name"}
+                        # Or it is there from an earlier attempt.
+                        in_use = (home is not None and home.done) or (
+                            gateway_restore.has_saved_link(device, plan)
+                        )
+                        stopped = bool(result["errors"] or result["open"]) and not (
+                            sent and (in_use or sent & (arrived | left))
+                        )
                     results.append(_masked(result, mask))
                 if home is not None and moving:
                     # Stopped right then, the entities are moved all the same.

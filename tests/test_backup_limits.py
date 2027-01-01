@@ -438,6 +438,10 @@ def test_long_link_tables_are_compared_in_one_pass(
     assert merged == [*links, *others] and len(changes) == 300
     left, changes, _ = gateway_restore.remove_links([*filler, *links], links)
     assert left == filler and len(changes) == 300
+    left, changes, _ = gateway_restore.swap_links(
+        [{**link, "deviceId": "FEF70CE8"} for link in links], "FEF70CE8", "05000001"
+    )
+    assert left == [{**links[0], "deviceId": "05000001"}]
     assert calls < 20 * 300
 
 

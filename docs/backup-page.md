@@ -546,8 +546,9 @@ name, the check says so and the rest is written without it. Delete the old actua
 the gateway, then choose the same two actuators again: only the name is written then.
 
 What cannot be read is **open** and not written. Choose the same two actuators again
-later and only the rest is written. If nothing can be written to the new actuator, the
-others and Home Assistant are left alone.
+later and only the rest is written. If nothing but the name arrives on the new actuator, also
+because it refuses its settings and links, the others and Home Assistant are left alone. Not
+so if it is in use from an earlier attempt, with a link or with the entities of the old one.
 
 On real hardware (firmware 1.21.30) this was tried with two working switches: the LED
 colour and all 36 entities went to the replacement, and an undo brought both back as

@@ -329,7 +329,10 @@ def async_replace_check(
                 tr("The replacement is of another type. Nothing can be transferred.")
             )
         places = async_places(manager.hass, manager._entry_of(source) or entry_id)
-        labels = undo.known_labels(backup, device_labels(saved, places), present)
+        known = {*present, *places}
+        labels = undo.marked_labels(
+            undo.known_labels(backup, device_labels(saved, places), present), known
+        )
         # The name and room the gateway has for the new device, not those of a backup.
         labels[new] = place_text(
             name_text(device.get("friendlyId")), name_text(device.get("location"))
@@ -364,7 +367,12 @@ def async_replace_check(
         total = len(others) + 1
         say(f"[1/{total}] {mask(new_label)}")
         plan = await gateway_restore.async_plan(
-            coordinator, first, device, label=mask(new_label), labels=labels
+            coordinator,
+            first,
+            device,
+            label=mask(new_label),
+            labels=labels,
+            known={*known, old},
         )
         if name_note:
             plan.manual = {"name": name_note, **plan.manual}
