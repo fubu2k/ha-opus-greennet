@@ -309,7 +309,7 @@ export const STYLE = `
     place-items: center; border-radius: 50%; box-shadow: 0 3px 10px rgb(0 0 0 / 28%); transition: transform .18s; }
   .crowd .count { display: grid; place-content: center; justify-items: center; width: calc(var(--size) * .87); height: calc(var(--size) * .87); border-radius: 50%;
     background: var(--card-background-color); color: var(--primary-text-color); font-size: calc(var(--size) * .34); font-weight: 600; line-height: 1; }
-  .crowd small { font-size: calc(var(--size) * .15); font-weight: 400; color: var(--secondary-text-color); margin-top: 2px; }
+  .crowd small { font-size: max(9px, var(--size) * .15); font-weight: 400; color: var(--secondary-text-color); margin-top: min(2px, var(--size) * .03); }
   .crowd:hover .ring { transform: scale(1.06); }
   .crowd:focus-visible { outline: none; } .crowd:focus-visible .ring { outline: 3px solid var(--primary-color); outline-offset: 3px; }
   .sheet.whole { cursor: zoom-in; }
