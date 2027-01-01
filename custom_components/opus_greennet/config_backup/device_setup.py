@@ -397,7 +397,11 @@ class DeviceSetup:
                 await coordinator.async_set_learn_mode(active, clean_up=ours)
             except HomeAssistantError as err:
                 # One that somebody else starts later is not ours to end.
-                started = active and not certainly_refused(err)
+                # Nothing was sent if write access was turned off just before.
+                refused = isinstance(err, ServiceValidationError) or certainly_refused(
+                    err
+                )
+                started = active and not refused
                 if active and not started:
                     # What is listed from now on did not come in learn mode.
                     self._restore_found(entry_id, *before)
