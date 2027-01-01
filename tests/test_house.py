@@ -1507,6 +1507,53 @@ const house = {
     ]
 
 
+def test_the_button_on_the_card_of_a_room_leaves_the_next_room_alone() -> None:
+    """Without a floor plan each room has a card with a button for its lamps."""
+    told = _run(
+        """
+const GROUPS = { light: [] }, NAMED_WIDTH = 1;
+const icon = () => ({ dataset: {} }), el = () => ({ dataset: {} });
+const lamp = (name) => ({ entity_id: name, state: "on" });
+const lamps = { two: [lamp("light.a"), lamp("light.b")], one: [lamp("light.c")],
+  hall: [lamp("light.d")], both: [lamp("light.e"), lamp("light.f")] };
+const rooms = { two: "Kitchen", one: "Kitchen", hall: "Hall", both: null };
+const sent = [], buttons = [];
+const house = {
+  _say: { room_lights_off: "Off" }, _floor: { places: lamps }, _roomsOpen: new Map(),
+  _content: { clientWidth: 1 },
+  _hass: {
+    areas: { hall: { name: "Hall" } },
+    entities: { "light.b": { area_id: "hall" } },
+    async callService(domain, service, data, target) { sent.push(target.entity_id); },
+  },
+  _hasLine() { return true; }, _groupOf() { return "light"; },
+  _nameOf(id) { return id; },
+  _device(id) { return { area: rooms[id] }; }, _switchable(id) { return lamps[id]; },
+  _liveOf() { return { on: true }; }, _roomText() {}, _homeDevice() { return []; },
+  _refresh() {}, _buzz() {},
+  _button(style, sign, text, press) { buttons.push(press); return { dataset: {} }; },
+  _lit(id) { LIT },
+  _roomOf(id, entity) { ROOM },
+  _lampsOf(id) { LAMPS },
+  async _lightsOff(ids, room = null) { OFF },
+  _roomCards() { CARDS },
+};
+house._roomCards();
+(async () => {
+  for (const press of buttons) await press();
+  console.log(JSON.stringify(sent));
+})();
+""",
+        LIT="_lit(id)",
+        ROOM="_roomOf(id, entity)",
+        LAMPS="_lampsOf(id)",
+        OFF="async _lightsOff(ids, room = null)",
+        CARDS="_roomCards()",
+    )
+    # The hall has one lamp on its card, which needs no button for all of them.
+    assert told == [["light.c", "light.a"], ["light.e", "light.f"]]
+
+
 def test_nameless_wall_switches_are_told_apart() -> None:
     """Two switches for one lamp and one for the other lamp of the same device."""
     told = _run(
