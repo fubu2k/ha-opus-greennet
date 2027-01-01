@@ -515,6 +515,105 @@ async def test_a_storage_that_is_off_is_made_up_for(
     assert _notices(hass) == []
 
 
+@pytest.mark.parametrize(
+    ("state", "text"),
+    [
+        ("failed", "could not connect it"),
+        ("inactive", "reported it as not connected"),
+        ("deactivating", "reported it as not connected"),
+        ("activating", "just connecting it"),
+        ("reloading", "just connecting it"),
+        ("active", "itself reported it as connected"),
+        ("maintenance", None),
+        (None, None),
+    ],
+)
+async def test_what_home_assistant_tells_about_the_storage_is_shown(
+    ready: BackupManager,
+    nas: _Nas,
+    caplog: pytest.LogCaptureFixture,
+    state: str | None,
+    text: str | None,
+) -> None:
+    """On the card, in the log and in a dialog, next to the reason itself."""
+    nas.connected = False
+    nas.mounts = [_mount("other", state="failed"), _mount(NAS, state=state)]
+    caplog.clear()
+    with patch.object(copies, "async_call_later"):
+        ready.copies.async_soon()
+        info = await _copied(ready)
+    assert info["error"] == "The network storage is not connected."
+    with pytest.raises(JobError) as refused:
+        await ready.copies.async_list()
+    told = info["storage_state"]
+    if text is None:
+        assert told is None
+        assert str(refused.value) == info["error"]
+    else:
+        assert text in told
+        assert str(refused.value) == f"{info['error']} {told}"
+        assert told in caplog.text
+    assert "nas.invalid" not in str(info) + caplog.text
+
+    nas.connected = True
+    ready.copies.async_soon()
+    info = await _copied(ready)
+    assert (info["error"], info["storage_state"]) == (None, None)
+
+
+async def test_another_state_alone_is_no_news(
+    hass: HomeAssistant,
+    ready: BackupManager,
+    nas: _Nas,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The card follows it, but a notification that was closed stays closed."""
+    nas.connected = False
+    nas.mounts = [_mount(NAS, state="activating")]
+    caplog.clear()
+    with patch.object(copies, "async_call_later"):
+        ready.copies.async_soon()
+        await _copied(ready)
+        assert len(_notices(hass)) == 1
+        persistent_notification.async_dismiss(hass, copies.NOTIFICATION)
+        nas.mounts = [_mount(NAS, state="failed")]
+        ready.copies.async_soon()
+        info = await _copied(ready)
+    assert "could not connect it" in info["storage_state"]
+    assert _notices(hass) == []
+    assert caplog.text.count("could not be copied") == 1
+
+
+async def test_the_reason_stays_if_the_state_cannot_be_asked(
+    ready: BackupManager, nas: _Nas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Supervisor stops answering between the two questions."""
+
+    def off(_: str) -> dict[str, int]:
+        nas.error = SupervisorError("down")
+        raise storage.StorageAwayError("away")
+
+    monkeypatch.setattr(storage, "listing", off)
+    with pytest.raises(JobError, match="^away$"):
+        await ready.copies.async_list()
+
+
+async def test_a_full_storage_is_not_called_disconnected(
+    ready: BackupManager, nas: _Nas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It answers, so its connection is not the question."""
+    nas.mounts = [_mount(NAS, state="failed")]
+
+    def full(_: str) -> dict[str, int]:
+        raise storage.StorageFileError("full")
+
+    monkeypatch.setattr(storage, "listing", full)
+    with patch.object(copies, "async_call_later"):
+        ready.copies.async_soon()
+        info = await _copied(ready)
+    assert (info["error"], info["storage_state"]) == ("full", None)
+
+
 async def test_a_failure_right_after_the_start_is_not_announced(
     hass: HomeAssistant, ready: BackupManager, nas: _Nas
 ) -> None:
