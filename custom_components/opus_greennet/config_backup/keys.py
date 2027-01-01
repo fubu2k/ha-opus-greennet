@@ -29,9 +29,11 @@ password replaces only it and leaves the backup and its signature untouched.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import secrets
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -234,6 +236,17 @@ def key_of(data: bytes) -> BackupKey:
     )
 
 
+def _checksum(stored: Mapping[str, Any]) -> str:
+    """Return what shows that a part of the stored key is another one.
+
+    Without the password nothing else tells that the locked private key is damaged,
+    and no backup made with it could be opened. This is no protection: whoever can
+    write the file can also write this.
+    """
+    parts = "".join(f"{stored[part]}\n" for part in ("public", "signer", "locked"))
+    return hashlib.sha256(parts.encode()).hexdigest()
+
+
 def without_lock(data: bytes) -> bytes:
     """Return a sealed backup without what changes with its password."""
     return data[:KEYS_BYTES] + data[KEYS_BYTES + LOCKED_BYTES :]
@@ -314,6 +327,9 @@ class KeyStore:
             if not self._loaded:
                 self._loaded = True
                 try:
+                    checksum = _checksum(data)
+                    if data.get("checksum", checksum) != checksum:
+                        raise ValueError("another checksum")
                     self._key = SealingKey(
                         BackupKey(
                             bytes.fromhex(data["public"]),
@@ -327,6 +343,10 @@ class KeyStore:
                     if data:
                         self._damaged = True
                         _LOGGER.warning("The key for gateway backups is damaged")
+                else:
+                    if "checksum" not in data:
+                        # Stored by an earlier version.
+                        await self._store.async_save({**data, "checksum": checksum})
         if self._damaged:
             raise KeyUnreadableError
         return self._key
@@ -356,6 +376,7 @@ class KeyStore:
             "signing": sealing.signing.hex(),
             "created_at": created_at,
         }
+        data["checksum"] = _checksum(data)
         await self._store.async_save(data)
 
         def on_disk() -> bool:
