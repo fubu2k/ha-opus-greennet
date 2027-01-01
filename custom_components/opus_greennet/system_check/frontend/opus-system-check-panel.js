@@ -288,7 +288,7 @@ const STYLE = `
   button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible {
     outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .run { min-height: 44px; padding: 0 20px; border: 0; border-radius: 22px; font-weight: 500;
-    background: var(--primary-color); color: var(--text-primary-color, #fff); }
+    background: color-mix(in srgb, var(--primary-color) 82%, #000); color: var(--text-primary-color, #fff); }
   .again { min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--divider-color);
     background: transparent; }
   .filters { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -310,6 +310,8 @@ const STYLE = `
   details.device > summary > .tight { flex: 1; min-width: 0; display: grid; gap: 2px; }
   details.device > summary > .state { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 14px;
     --mdc-icon-size: 20px; }
+  /* The sign carries the colour; the word beside it is dark enough to read. */
+  details.device > summary > .state span { color: color-mix(in srgb, currentColor 50%, var(--primary-text-color)); }
   details.device > summary > .fold { flex: none; color: var(--secondary-text-color); transition: transform .15s; }
   details.device[open] > summary > .fold { transform: rotate(180deg); }
   details.device > .body { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); padding: 4px 16px 16px 70px; }
@@ -326,7 +328,7 @@ const STYLE = `
     background: var(--card-background-color); }
   .views a { display: grid; place-items: center; min-height: 40px; padding: 0 22px; border-radius: 20px;
     color: inherit; text-decoration: none; font-weight: 500; }
-  .views a[aria-current] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .views a[aria-current] { background: color-mix(in srgb, var(--primary-color) 82%, #000); color: var(--text-primary-color, #fff); }
   a.run { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; --mdc-icon-size: 20px; }
   h3 { margin: 8px 4px -4px; font-size: 13px; font-weight: 500; letter-spacing: .5px; text-transform: uppercase;
     color: var(--secondary-text-color); }
