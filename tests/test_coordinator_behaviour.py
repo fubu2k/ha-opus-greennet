@@ -1185,7 +1185,7 @@ async def test_the_newest_command_has_the_last_word(
     before = house.state(older[2])
     assert await _both(house, monkeypatch, older, newer, by_hand) == [None, None]
     assert house.sent() == [sent]
-    assert house.coordinator._commands.diagnostics()["pending_commands"] == 0
+    assert not any(house.coordinator._commands._pending.values())
     if newer[1] == "stop_cover":
         # Nothing is shown of a command that was not sent.
         assert house.state(older[2]) == before
