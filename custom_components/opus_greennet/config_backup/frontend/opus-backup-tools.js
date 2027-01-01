@@ -554,6 +554,8 @@ const GERMAN = {
     "Das Protokoll ist zu lang, um jeden Schritt zu zeigen. Was dort fehlt, ist hier nur gezählt.",
   "The restore did not finish. Undo therefore sets back everything that is different now, also what you changed yourself since.":
     "Das Zurückspielen lief nicht bis zum Ende. Rückgängig machen setzt darum alles zurück, was jetzt anders ist, auch was du seitdem selbst geändert hast.",
+  "Undo sets back what a restore changed. The check first shows you what that is.":
+    "Rückgängig machen setzt zurück, was beim Zurückspielen geändert wurde. Prüfen zeigt dir zuerst, was das ist.",
   "This was added since and stays. Delete it by hand if you do not need it:":
     "Das kam seitdem dazu und bleibt. Lösche es von Hand, wenn du es nicht brauchst:",
   "This file was uploaded. Undo it only if you downloaded it from this page yourself: unlike a restore, an undo also removes links and overwrites what exists.":

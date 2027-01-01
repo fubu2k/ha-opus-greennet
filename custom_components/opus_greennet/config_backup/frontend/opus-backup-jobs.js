@@ -217,14 +217,17 @@ export const withJobs = (Base) => class extends Base {
       ? this._note("info", t("This backup was made at another time than it was uploaded: {when}.", { when: when(otherTime) }))
       : this._note("warn", t("This backup was really made at another time: {when}. The file was renamed.", { when: when(otherTime) })));
     const other = this._busy && !own && this._note("info", t("Another job is running right now."));
-    const rest = backup.kind === "ha" ? this._haDetail(backup, own, again) : this._gatewayDetail(own, again, backup.safety || this._opened?.undo);
+    // The name can say anything; what the page made itself always has the mark in it.
+    const undo = Boolean(backup.safety || (this._opened || this._details || own?.result)?.undo);
+    const foreign = undo && (backup.uploaded || !backup.safety);
+    const rest = backup.kind === "ha" ? this._haDetail(backup, own, again, foreign) : this._gatewayDetail(own, again, undo, foreign);
     // An undo does more than a restore, so say where this one comes from.
-    const foreign = backup.safety && backup.uploaded
+    const origin = foreign
       && this._note("warn", t("This file was uploaded. Undo it only if you downloaded it from this page yourself: unlike a restore, an undo also removes links and overwrites what exists."));
-    return [head, renamed, partial, foreign, other, ...rest];
+    return [head, renamed, partial, origin, other, ...rest];
   }
 
-  _haDetail(backup, job, again) {
+  _haDetail(backup, job, again, foreign) {
     const connected = this._loaded.length > 0;
     const step = !job || job.kind === "compare" ? 0 : job.kind === "check" ? (job.state === "done" ? 1 : 0) : 2;
     // An encrypted one only tells when it is open: its name can say anything.
@@ -240,12 +243,13 @@ export const withJobs = (Base) => class extends Base {
           this._button(t("Close"), again, { plain: pending })));
       }
     } else if (backup.encryption && !this._password) {
-      return [this._openCard(undo && t("The page made this backup right before a restore. Undo sets back what the restore changed. The check first shows you what that is."))];
+      return [this._openCard(undo && !foreign && t("The page made this backup right before a restore. Undo sets back what the restore changed. The check first shows you what that is."))];
     } else {
       const start = (command, data) => () => this._run(() => this._ws(command,
         { backup_id: backup.id, ...this._withPassword(backup), ...data }));
       parts.push(
-        el("p", {}, t(undo ? "The page made this backup right before a restore. Undo sets back what the restore changed. The check first shows you what that is."
+        el("p", {}, t(undo ? foreign ? "Undo sets back what a restore changed. The check first shows you what that is."
+          : "The page made this backup right before a restore. Undo sets back what the restore changed. The check first shows you what that is."
           : "The check first shows you what would change. Nothing happens yet.")),
         undo ? this._note("info", t("What the restore created is not deleted. What it changed is set back, also if you changed it again since.")) : this._switch(t("Overwrite what exists"), t("Off: existing automations, helpers and dashboards keep their content. Names, areas and labels always come back."), this._overwrite,
           (checked) => { this._overwrite = checked; }, this._busy),
@@ -307,7 +311,7 @@ export const withJobs = (Base) => class extends Base {
       this._log(job)];
   }
 
-  _gatewayDetail(job, again, undo) {
+  _gatewayDetail(job, again, undo, foreign) {
     const replace = Boolean(job?.result?.replace);
     const step = !job ? 0 : job.kind === "gateway_check" ? 1 : 2;
     const steps = this._steps(undo ? [t("Open"), t("Check"), t("Undo")] : [t("Select"), t("Check"), t(replace ? "Replace" : "Write back")], step);
@@ -334,7 +338,7 @@ export const withJobs = (Base) => class extends Base {
     }
     if (!this._opened) {
       return [this._openCard(
-        undo && t("The page made this backup right before it wrote to the gateway. It holds only the devices that were written to."),
+        undo && !foreign && t("The page made this backup right before it wrote to the gateway. It holds only the devices that were written to."),
         this._backup?.encryption === "password" && el("p", { className: "muted" }, t(undo
           ? "The password is that of the backup you wrote back."
           : "This backup has a password of its own: the one you typed when you made it.")))];

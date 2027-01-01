@@ -14,6 +14,8 @@ from custom_components.opus_greennet import config_backup
 from tests.house_page import _BROWSER
 
 FRONTEND = Path(config_backup.__file__).parent / "frontend"
+MADE = "The page made this backup"
+FOREIGN = "This file was uploaded."
 
 
 def _run(script: str) -> Any:
@@ -41,6 +43,57 @@ console.log(JSON.stringify(answer()));
     )
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
+
+
+def _shown(kind: str, *, open_: bool, undo: bool, **backup: Any) -> str:
+    """Return the page of one backup."""
+    values = {
+        "id": "one",
+        "kind": kind,
+        "encryption": "key",
+        "stored_at": "2026-12-01T12:00:00Z",
+        "safety": False,
+        "uploaded": False,
+    } | backup
+    shown: str = _run(f"""
+  class Page extends withJobs(withView(Object)) {{
+    _note(tone, ...nodes) {{ return tools.el("div", {{}}, ...nodes.filter(Boolean)); }}
+    _button(name) {{ return tools.el("button", {{}}, name); }}
+    _iconButton() {{ return null; }}
+    _switch(name) {{ return tools.el("div", {{}}, name); }}
+    _steps() {{ return null; }}
+    _summary() {{ return ""; }}
+    _checkLine() {{ return null; }}
+    _openCard(...nodes) {{ return tools.el("div", {{}}, ...nodes.filter(Boolean)); }}
+    _undoDevices() {{ return []; }}
+    _devices() {{ return []; }}
+  }}
+  const backup = {json.dumps(values)};
+  const inside = {json.dumps({"undo": undo} if open_ else None)};
+  const page = Object.assign(new Page(), {{
+    _backup: backup, _selected: "one", _loaded: [1], _password: inside && "x",
+    _info: {{ backups: [backup], gateways: [] }}, _job: null,
+    _opened: backup.kind === "gateway" ? inside : null,
+    _details: backup.kind === "ha" ? inside : null }});
+  return text(page._detail(backup));
+""")
+    return shown
+
+
+@pytest.mark.parametrize("kind", ["ha", "gateway"])
+def test_an_undo_from_elsewhere_is_told(kind: str) -> None:
+    """Its name alone must not decide whether the page warns."""
+    for uploaded in (False, True):
+        shown = _shown(kind, open_=True, undo=True, uploaded=uploaded)
+        assert FOREIGN in shown and MADE not in shown
+    for open_ in (False, True):
+        shown = _shown(kind, open_=open_, undo=True, safety=True, uploaded=True)
+        assert FOREIGN in shown and MADE not in shown
+    # One of the page itself, and a normal backup that was uploaded.
+    assert FOREIGN not in _shown(kind, open_=True, undo=True, safety=True)
+    assert MADE in _shown(kind, open_=False, undo=True, safety=True)
+    shown = _shown(kind, open_=True, undo=False, uploaded=True)
+    assert FOREIGN not in shown and MADE not in shown
 
 
 @pytest.mark.parametrize("german", [False, True])

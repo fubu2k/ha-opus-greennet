@@ -912,7 +912,9 @@ In the list these backups are tagged **before writing**, and their file name hol
 You can delete them yourself at any time, but then there is no undo.
 One that is uploaded stays an undo backup only if its file name still holds `-before`,
 and the page then warns that it was uploaded: an undo removes links and overwrites what
-exists, which a restore never does. Renamed, it is a normal backup of those devices.
+exists, which a restore never does. An uploaded gateway backup without `-before` in its name
+is restored like a normal backup of those devices. One of Home Assistant stays an undo under
+any name; the warning then appears as soon as it is open.
 
 A backup of a gateway can also name a button or sensor that neither the gateway nor Home
 Assistant knows. The check then says so and marks its name with "(according to the
