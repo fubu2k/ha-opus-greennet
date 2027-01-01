@@ -22,7 +22,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from ... import blind_times, repeater_trial
 from ...api import OpusApiError
 from ...const import CONF_EAG_ID, DOMAIN
-from ...coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
+from ...coordinator import OpusGreenNetCoordinator, gateway_mask
 from ...page_log import safe_text
 from .. import gateway_restore, keys
 from ..automatic import AutomaticBackup
@@ -42,7 +42,7 @@ from ..settings_copy import (
 )
 from ..settings_templates import async_setting_templates
 from ..store import FOLDER, BackupStore
-from ..texts import BAD, LANGUAGE, tr
+from ..texts import BAD, LANGUAGE, WARN, tr
 from . import common
 from .common import (
     ENGINE_ERRORS,
@@ -86,6 +86,8 @@ class ManagerCore:
         self._rekeying = False
         # A backup comes back from the network storage.
         self._adopting = False
+        # How many uploads are being stored.
+        self._importing = 0
         self.job: dict[str, Any] | None = None
         self._task: asyncio.Task[None] | None = None
         self._deleting = False
@@ -223,6 +225,12 @@ class ManagerCore:
                     self._log_job(job, line)
             if len(lines) < common.MAX_LINES:
                 lines.extend(new)
+                if len(lines) >= common.MAX_LINES:
+                    del lines[common.MAX_LINES :]
+                    lines.append(
+                        WARN
+                        + tr("The log is too long. What came after this is missing.")
+                    )
             self._notify_soon()
 
         started = common.monotonic()
@@ -443,4 +451,4 @@ class ManagerCore:
         """
         entries = self.hass.config_entries.async_entries(DOMAIN)
         hidden = [*others, *(entry.data.get(CONF_EAG_ID) for entry in entries)]
-        return lambda text: mask_gateway_identifiers(text, *hidden)
+        return gateway_mask(*hidden)
