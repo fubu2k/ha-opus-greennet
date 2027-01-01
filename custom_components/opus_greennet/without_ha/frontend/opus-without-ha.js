@@ -41,7 +41,7 @@ const TEXTS = {
     unnamed_device: "unknown device {id}",
     rocker: "rocker {rocker}", all_rockers: "all rockers",
     central: { on: "all on", off: "all off", up: "all blinds up", down: "all blinds down" },
-    pressed: "Last pressed on {date}", never: "No press seen yet",
+    pressed: "Last pressed on {date}", never: "Without a date, Home Assistant has not seen a press yet.",
     why: { unknown: "it may be an old gateway", deleted: "deleted on the gateway, it may still work",
       setting_unknown: "what it does is not known", locked: "reported as locked or not supported",
       channel_unknown: "which of the outputs it switches is not known" },
@@ -55,7 +55,7 @@ const TEXTS = {
     notes: "Good to know",
     note_list: [
       "This page only knows what is set up. Whether a button really works shows when you press it, so try the important ones once.",
-      "“No press seen yet” can mean that no button is mounted there, or that it is hidden. Press it once and the date appears here.",
+      "No date of a last press can mean that no button is mounted there, or that it is hidden. Press it once and the date appears.",
       "Automations that only name a room, a label or a script are not listed.",
     ],
     note_heating: "Heating zones are not listed. Whether they regulate on their own depends on their controller.",
@@ -88,7 +88,7 @@ const TEXTS = {
     unnamed_device: "unbekanntes Gerät {id}",
     rocker: "Wippe {rocker}", all_rockers: "alle Wippen",
     central: { on: "alles einschalten", off: "alles ausschalten", up: "alle Jalousien hoch", down: "alle Jalousien runter" },
-    pressed: "Zuletzt gedrückt am {date}", never: "Noch kein Druck gesehen",
+    pressed: "Zuletzt gedrückt am {date}", never: "Steht kein Datum dabei, hat Home Assistant dort noch keinen Druck gesehen.",
     why: { unknown: "vielleicht ein altes Gateway", deleted: "am Gateway gelöscht, geht vielleicht trotzdem",
       setting_unknown: "was sie schaltet, ist nicht bekannt", locked: "als gesperrt oder nicht unterstützt gemeldet",
       channel_unknown: "welchen Ausgang er schaltet, ist nicht bekannt" },
@@ -102,7 +102,7 @@ const TEXTS = {
     notes: "Gut zu wissen",
     note_list: [
       "Die Seite weiß nur, was eingetragen ist. Ob ein Taster wirklich geht, zeigt erst ein Druck darauf. Probiere die wichtigen einmal aus.",
-      "„Noch kein Druck gesehen“ kann heißen, dass dort keine Taste montiert oder dass sie verdeckt ist. Drück sie einmal, dann steht hier das Datum.",
+      "Fehlt das Datum des letzten Drucks, ist dort vielleicht keine Taste montiert oder sie ist verdeckt. Drück sie einmal, dann steht das Datum dabei.",
       "Automationen, die nur einen Raum, ein Label oder ein Skript nennen, stehen nicht dabei.",
     ],
     note_heating: "Heizzonen stehen nicht in der Liste. Ob sie allein weiter regeln, hängt von ihrem Regler ab.",
@@ -417,7 +417,9 @@ class OpusWithoutHa extends HTMLElement {
       el("div", { className: "share", "aria-hidden": "true" },
         ...[...present].reverse().map((status) => el("i", { className: status, style: `flex: ${count(status)}` }))),
       present.length > 1 && el("div", { className: "chips" }, chip(null, `${texts.all} (${outputs.length})`),
-        ...present.map((status) => chip(status, `${texts.status[status]} (${count(status)})`))));
+        ...present.map((status) => chip(status, `${texts.status[status]} (${count(status)})`))),
+      // Said once for all, not below most of the buttons.
+      outputs.some(({ ways }) => ways.some(({ pressed, proof }) => !pressed && !proof)) && el("p", { className: "muted" }, texts.never));
   }
 
   /** By room; within a room what does not work comes first. */
@@ -450,7 +452,7 @@ class OpusWithoutHa extends HTMLElement {
   }
 
   /** "Wall switch “Hall”, rocker A", and below it what is not certain. */
-  _way({ kind, sure, proof, pressed, rocker, source, effects, reason }, output) {
+  _way({ kind, sure, pressed, rocker, source, effects, reason }, output) {
     const texts = this._texts;
     const name = source && (source.name || fill(texts.unnamed_device, { id: source.id }));
     const text = kind === "switch" && !source.name ? fill(texts.unnamed, { id: source.id }) : fill(texts.ways[kind], { name });
@@ -460,8 +462,6 @@ class OpusWithoutHa extends HTMLElement {
     const why = sure ? [] : [texts.why[reason], texts.why[source?.state]].filter(Boolean);
     if (pressed) {
       why.push(fill(texts.pressed, { date: new Date(pressed).toLocaleDateString(this._language, { dateStyle: "medium" }) }));
-    } else if (!proof) {
-      why.push(texts.never);
     }
     return el("li", {}, icon(WAY_ICONS[kind]), el("span", {}, details.filter(Boolean).join(", "),
       ...why.map((item) => el("small", {}, item))));
