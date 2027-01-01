@@ -639,8 +639,8 @@ export const withRooms = (Base) => class extends Base {
     floor.image_hidden = hidden && rooms.length > 0;
     this._error = null;
     this._render();
-    this._sendLater(`${this._gateway.entry_id} rooms ${floor.id}`, { type: `${COMMAND}/set_rooms`, entry_id: this._gateway.entry_id,
-      floor_id: floor.id, rooms, image_hidden: floor.image_hidden });
+    this._sendLater(`${this._gateway.entry_id} rooms ${floor.id}`, this._drawnFrom(floor, ["rooms"], { type: `${COMMAND}/set_rooms`, entry_id: this._gateway.entry_id,
+      floor_id: floor.id, rooms, image_hidden: floor.image_hidden }, old));
   }
 
   /** Draw a room where somebody tapped, with the walls of the picture if there are any. */
@@ -978,7 +978,8 @@ export const withRooms = (Base) => class extends Base {
     const floor = this._newest(old);
     if (openings.length) floor.openings = openings;
     else delete floor.openings;
-    this._sendLater(`${entryId} openings ${floor.id}`, { type: `${COMMAND}/set_openings`, entry_id: entryId, floor_id: floor.id, openings });
+    this._sendLater(`${entryId} openings ${floor.id}`, this._drawnFrom(floor, ["openings"],
+      { type: `${COMMAND}/set_openings`, entry_id: entryId, floor_id: floor.id, openings }, old));
   }
 
   /** The place in a wall that is nearest to another place, or null when there is no wall near. */
@@ -1023,7 +1024,8 @@ export const withRooms = (Base) => class extends Base {
     if (signs.length) floor.signs = signs;
     else delete floor.signs;
     this._sign = null;
-    this._sendLater(`${entryId} signs ${floor.id}`, { type: `${COMMAND}/set_signs`, entry_id: entryId, floor_id: floor.id, signs });
+    this._sendLater(`${entryId} signs ${floor.id}`, this._drawnFrom(floor, ["signs"],
+      { type: `${COMMAND}/set_signs`, entry_id: entryId, floor_id: floor.id, signs }, old));
   }
 
   /** Put something with a name where there is still space, to be dragged from there. */

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import probatio as vol
+from homeassistant.auth.models import User
 from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import (
@@ -258,6 +259,23 @@ def _told(
 
 
 @callback
+def _may_read(hass: HomeAssistant, user: User, device_id: str) -> bool:
+    """Return whether this user may see what a device of the heating measures."""
+    if user.permissions.access_all_entities(POLICY_READ):
+        return True
+    values = [
+        entity.entity_id
+        for entity in er.async_entries_for_device(er.async_get(hass), device_id)
+        if entity.platform == DOMAIN
+        and entity.domain in ("climate", "sensor")
+        and entity.entity_category is None
+    ]
+    return bool(values) and all(
+        user.permissions.check_entity(entity, POLICY_READ) for entity in values
+    )
+
+
+@callback
 def _links(hass: HomeAssistant, by_entry: dict[str, dict[str, str]]) -> list[Any]:
     """Return which switch or sensor controls which devices without Home Assistant.
 
@@ -428,7 +446,11 @@ async def _get(
             # What it told before counts while it cannot be asked.
             if (one := told.get(key) or store.known.get(key)) is not None:
                 known[key] = one
-        heating |= warm
+        heating |= {
+            key: value
+            for key, value in warm.items()
+            if _may_read(hass, connection.user, key)
+        }
         devices, switches = _sirens(hass, entry, ids)
         locked |= switches
         for key in devices:

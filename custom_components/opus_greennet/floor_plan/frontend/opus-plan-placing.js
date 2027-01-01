@@ -366,6 +366,24 @@ export const withPlacing = (Base) => class extends Base {
 
   // -- saving ---------------------------------------------------------------------
 
+  /** Note what a change is about: a part of this floor that is replaced as a whole, or all that is drawn on it. */
+  _drawnFrom(floor, parts, message, old = floor) {
+    // What it was made from is older than what was read since: then it must not replace that.
+    if (floor.revisions && old.revisions) for (const part of parts) floor.revisions[part] = old.revisions[part];
+    this._changes.set(message, { floor, parts });
+    return message;
+  }
+
+  /** Send a change with the marks of what it was made from, and keep the new marks. */
+  async _deliver(message) {
+    const { floor, parts } = this._changes.get(message) || {};
+    if (!floor?.revisions) return this._send(message);
+    const answer = await this._send({ ...message, revisions: floor.revisions });
+    // Only of what was sent: another part may have been changed by somebody else.
+    for (const part of parts) if (answer?.revisions) floor.revisions[part] = answer.revisions[part];
+    return answer;
+  }
+
   /** Send a change; the page is read again when it did not work. */
   async _change(message, busy = "saving") {
     this._error = this._note = null;
@@ -374,7 +392,7 @@ export const withPlacing = (Base) => class extends Base {
     // What was moved just before belongs to it, for example in a file with all plans.
     await this._saved;
     try {
-      return await this._send(message);
+      return await this._deliver(message);
     } catch (err) {
       window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
       this._error = err?.code in this._texts.errors ? err.code : "other";
@@ -447,7 +465,7 @@ export const withPlacing = (Base) => class extends Base {
       const [[key, message]] = this._unsent;
       this._unsent.delete(key);
       try {
-        await this._send(message);
+        await this._deliver(message);
       } catch (err) {
         window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
         failed = err?.code in this._texts.errors ? err.code : "other";
@@ -543,12 +561,15 @@ export const withPlacing = (Base) => class extends Base {
     }
     // Where the devices were before does not fit any more.
     this._room = this._piece = this._marking = this._pane = this._movedBack = null;
-    await this._change({ type: `${COMMAND}/set_image`, entry_id: this._gateway.entry_id, floor_id: floor.id, image, turned: quarters }, "picture");
+    await this._change(this._drawnFrom(floor, ["image", "rooms", "signs", "openings"],
+      { type: `${COMMAND}/set_image`, entry_id: this._gateway.entry_id, floor_id: floor.id, image, turned: quarters }), "picture");
   }
 
   async _setImage(floorId, image) {
     this._asking = null;
-    return this._change({ type: `${COMMAND}/set_image`, entry_id: this._gateway.entry_id, floor_id: floorId, image }, image ? "picture" : "saving");
+    const message = { type: `${COMMAND}/set_image`, entry_id: this._gateway.entry_id, floor_id: floorId, image };
+    const floor = this._gateway.floors.find(({ id }) => id === floorId);
+    return this._change(floor ? this._drawnFrom(floor, ["image"], message) : message, image ? "picture" : "saving");
   }
 
   /** Use pictures and PDFs: each picture and page for a new floor, or one for the floor that is shown. */

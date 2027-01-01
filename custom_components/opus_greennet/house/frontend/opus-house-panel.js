@@ -166,7 +166,7 @@ const TEXTS = {
     scenes_none: "Home Assistant has no scenes or scripts yet.", scenes_count: "{number} of {most} chosen", scene: "Scene", script: "Script", scene_failed: "“{name}” could not be started. Perhaps this user may not start it.", scenes_unsaved: "That could not be saved.",
     groups: { light: "Lights", cover: "Blinds", wing: "Windows and doors", climate: "Heating and air", power: "Sockets and appliances", media: "TV and music", safety: "Safety", energy: "Electricity", garden: "Garden and weather", other: "Wall switches and more" },
     directly: "Controls {number} devices directly", directly_one: "Controls one device directly", by_link: "Linked directly with", also: "also controls {names}", alone: "controls only this device", for_output: "for {names}", rocker: "Rocker {names}", radio_switch: "Wall switch", rocker_here: "Switch", rocker_named: "Switch, rocker {names}", radio_sensor: "Sensor", badge: "controls {number} devices",
-    some_on: "{number} on", all_off: "off", some_open: "{number} open", moving: "Movement", works: "{number} active", unlocked: "{number} not locked",
+    some_on: "{number} on", some_unsure: "{number} not known", unsure_here: "Nothing is known about these at the moment:", all_off: "off", some_open: "{number} open", moving: "Movement", works: "{number} active", unlocked: "{number} not locked",
     seek: "Find a device", seek_hint: "Type a name, a room or a kind, for example “bath” or “blind”.", seek_none: "Nothing fits.", show: "Show",
     feel: "Hold a finger on the plan and move it: the nearer, the faster it pulses.", cold: "cold", warm: "warm", hot: "hot", there: "There it is!",
     check: "All good?", check_good: "Everything is shut, all lights are off", check_shut: "Everything is shut", check_dark: "All lights are off", check_none: "Nothing to report", check_found: "Have a look at this", check_lost: "No connection. Nothing can be checked now.",
@@ -204,7 +204,7 @@ const TEXTS = {
     scenes_none: "In Home Assistant gibt es noch keine Szenen oder Skripte.", scenes_count: "{number} von {most} gewählt", scene: "Szene", script: "Skript", scene_failed: "„{name}“ ließ sich nicht starten. Vielleicht darf dieser Benutzer das nicht.", scenes_unsaved: "Das ließ sich nicht speichern.",
     groups: { light: "Licht", cover: "Jalousien", wing: "Fenster und Türen", climate: "Heizung und Luft", power: "Steckdosen und Geräte", media: "Fernsehen und Musik", safety: "Sicherheit", energy: "Strom", garden: "Garten und Wetter", other: "Taster und Sonstiges" },
     directly: "Schaltet direkt {number} Geräte", directly_one: "Schaltet direkt ein Gerät", by_link: "Direkt verknüpft mit", also: "schaltet auch {names}", alone: "schaltet nur dieses Gerät", for_output: "für {names}", rocker: "Wippe {names}", radio_switch: "Wandtaster", rocker_here: "Taster", rocker_named: "Taster, Wippe {names}", radio_sensor: "Sensor", badge: "schaltet {number} Geräte",
-    some_on: "{number} an", all_off: "aus", some_open: "{number} offen", moving: "Bewegung", works: "{number} aktiv", unlocked: "{number} nicht abgeschlossen",
+    some_on: "{number} an", some_unsure: "{number} nicht bekannt", unsure_here: "Hierüber ist gerade nichts bekannt:", all_off: "aus", some_open: "{number} offen", moving: "Bewegung", works: "{number} aktiv", unlocked: "{number} nicht abgeschlossen",
     seek: "Gerät suchen", seek_hint: "Tippe einen Namen, einen Raum oder eine Art ein, zum Beispiel „Bad“ oder „Jalousie“.", seek_none: "Dazu passt nichts.", show: "Anzeigen",
     feel: "Finger auf dem Plan halten und bewegen: je näher, desto schneller pulsiert es.", cold: "kalt", warm: "warm", hot: "heiß", there: "Da ist es!",
     check: "Alles gut?", check_good: "Alles zu, alle Lichter aus", check_shut: "Alles zu", check_dark: "Alle Lichter aus", check_none: "Nichts zu melden", check_found: "Schau hier noch einmal hin", check_lost: "Keine Verbindung. Gerade lässt sich nichts prüfen.",
@@ -263,7 +263,7 @@ const HOUSE_STYLE = `
   /* The name of the chosen device is always there. */
   .mark.quiet:not([aria-pressed=true]) .tag { display: none; } .sheet.open .mark.quiet .tag { display: grid; }
   .control > .row.spread { flex-wrap: nowrap; align-items: flex-start; justify-self: stretch; margin: 0; } .control > .row.spread h2 { min-width: 0; padding-top: 10px; overflow-wrap: anywhere; hyphens: auto; } .control > .row.spread .btn { flex: none; }
-  .mark.away { opacity: .45; }
+  .mark.away { opacity: .45; } .onoff.unsure i::after { transform: translateX(12px); } .onoff.unsure i { outline: 2px dashed var(--secondary-text-color); outline-offset: -2px; }
   /* What is hidden still wakes the house: an alarm shows its device again, without drawing the plan anew. */
   .mark.unseen:not(.alarm):not(.linked):not(.partner):not([aria-pressed=true]) { display: none; }
   .sheet.nameless .mark:not([aria-pressed=true]):not(.linked) .tag { display: none; }
@@ -761,6 +761,19 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return super._isOwn(entity) || (!this._own?.has(id) && Boolean(this._gateways?.[0].live[id]));
     }
 
+    /** Also what has no entry in the registry, for example a lamp from the configuration file: it is switched and counted all the same. */
+    _outputs() {
+      const fresh = this._outputsOf !== this._hass.entities;
+      const found = super._outputs();
+      if (!fresh) return found;
+      for (const { id: key } of Object.values(this._gateway?.live || {})) {
+        if (!key.includes(".") || this._outputsOf[key]) continue;
+        this._ownOf.set(key, [{ entity_id: key }]);
+        found.set(key, { outputs: /^(light|switch|cover)\./.test(key) ? [key] : [], alarms: key.startsWith("binary_sensor.") ? [key] : [], enabled: true });
+      }
+      return found;
+    }
+
     _kind(id) {
       const kind = this._gateway.symbols?.[id];
       return kind in MORE_ICONS ? kind : super._kind(id);
@@ -819,7 +832,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const of = (domain) => states.find((state) => state.entity_id.startsWith(`${domain}.`));
       if (kind === "siren" && !this._own.has(id)) {
         const siren = of("alarm_control_panel") || of("siren");
-        if (!siren) return null;
+        if (!siren || !this._isKnown(siren.entity_id)) return this._unsureLive("mdi:alarm-light-outline");
         const raised = siren.state === "triggered" || (siren.entity_id.startsWith("siren.") && siren.state === "on");
         return raised ? { tone: "alarm siren", level: 1, text: this._say.raised, icon: "mdi:alarm-light", alarm: true } : { tone: "", level: 1, text: told(siren), icon: "mdi:alarm-light-outline" };
       }
@@ -855,11 +868,12 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (["sprinkler", "tap"].includes(kind)) {
         const valve = of("valve");
         const open = valve && ["open", "opening"].includes(valve.state);
+        if (valve && !this._isKnown(valve.entity_id)) return this._unsureLive();
         return valve ? { tone: open ? "on waters" : "", level: 1, text: told(valve), icon: null, on: open } : null;
       }
       if (["gas", "co"].includes(kind)) {
         const sensor = states.find(({ entity_id: entity, attributes }) => entity.startsWith("binary_sensor.") && attributes.device_class === (kind === "gas" ? "gas" : "carbon_monoxide"));
-        return sensor ? { tone: "", level: 1, text: told(sensor), icon: null } : null;
+        return sensor && this._isKnown(sensor.entity_id) ? { tone: "", level: 1, text: told(sensor), icon: null } : this._unsureLive();
       }
       if (kind === "air") {
         // The worst of its values decides; a good one beside it does not make the air better.
@@ -917,13 +931,14 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const output = of("switch");
         const runs = power ? power.watts > 5 : Boolean(said);
         if (runs) return { tone: "on runs", level: 1, text: this._say.runs, icon: null, on: true };
+        if (output && !this._isKnown(output.entity_id)) return this._unsureLive();
         return output ? plain(output, output.state === "on" ? "on" : "") : power ? { tone: "", level: 1, text: told(power.power), icon: null } : null;
       }
       const value = state.state;
       // Other entities of the device may still answer; this one tells nothing.
       const silent = { lock: "mdi:lock-question", garage: "mdi:garage-variant" }[kind] || null;
       if (value === "unavailable") return { tone: "away", level: 1, text: this._say.away, icon: silent };
-      if (value === "unknown" && silent) return { ...plain(state, ""), icon: silent };
+      if (value === "unknown") return this._unsureLive(silent);
       if (["tv", "speaker"].includes(kind)) return plain(state, value === "playing" ? "on plays" : ["off", "standby", "idle", "unknown"].includes(value) ? "" : "on");
       if (["vacuum", "mower"].includes(kind)) return plain(state, ["cleaning", "returning", "mowing"].includes(value) ? "on drives" : "");
       if (["fan", "ventilation"].includes(kind)) return plain(state, value === "on" ? "on spins" : "");
@@ -1926,34 +1941,38 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const words = this._say;
       const on = live.filter(([, now]) => now?.on).reduce((sum, [id]) => sum + (group === "light" ? this._lampsOf(id).length : 1), 0);
       const count = (text) => this._fill(text, { number: on });
+      // Whoever says nothing is counted as that, and never as off, shut or quiet.
+      const unsure = live.filter(([id, now]) => this._isUnsure(id, now)).length;
+      const doubt = unsure ? this._fill(words.some_unsure, { number: unsure }) : "";
+      const also = (text) => [text, doubt].filter(Boolean).join(", ");
+      const calm = (text) => doubt || text;
       // Nobody answers: then neither "off" nor "quiet" is known.
       if (live.every(([, now]) => now?.tone === "away")) return "–";
       if (group === "wing") {
         // A door that is not locked is not open yet.
         const loose = live.filter(([id, now]) => now?.on && this._kind(id) === "lock" && now.icon !== "mdi:door-open").length;
-        if (loose && loose === on) return this._fill(words.unlocked, { number: loose });
-        if (loose) return [[words.some_open, on - loose], [words.unlocked, loose]].map(([text, number]) => this._fill(text, { number })).join(", ");
+        if (loose && loose === on) return also(this._fill(words.unlocked, { number: loose }));
+        if (loose) return also([[words.some_open, on - loose], [words.unlocked, loose]].map(([text, number]) => this._fill(text, { number })).join(", "));
         const front = live.some(([id, now]) => now?.on && this._isDoor(id) && HOUSE_DOOR.test(this._nameOf(id)));
-        return front && on === 1 ? words.front_open : on ? count(words.some_open) : live.some(([, now]) => now && now.tone !== "away") ? words.all_closed : "";
+        return front && on === 1 ? also(words.front_open) : on ? also(count(words.some_open)) : calm(words.all_closed);
       }
       if (group === "cover") {
-        const known = live.filter(([, now]) => now && now.tone !== "away" && "shut" in now);
-        const open = known.filter(([, now]) => now.shut < 1).length;
-        return open ? this._fill(words.some_open, { number: open }) : known.length ? words.all_closed : "";
+        const open = live.filter(([, now]) => now?.shut < 1).length;
+        return open ? also(this._fill(words.some_open, { number: open })) : calm(words.all_closed);
       }
-      if (group === "safety") return live.some(([, now]) => now?.alarm) ? words.raised : live.some(([, now]) => now?.waves) ? words.moving : words.quiet;
+      if (group === "safety") return live.some(([, now]) => now?.alarm) ? words.raised : live.some(([, now]) => now?.waves) ? also(words.moving) : calm(words.quiet);
       if (group === "climate") {
         const works = live.filter(([id, now]) => now?.on || (["valve", "heating"].includes(this._kind(id)) && this._heatOf(id)?.warm)).length;
-        if (works) return this._fill(words.works, { number: works });
+        if (works) return also(this._fill(words.works, { number: works }));
         // Nothing heats or blows: then the temperature of the rooms says more.
         const degrees = live.map(([id]) => this._heatOf(id)?.temperature).filter(Number.isFinite).map(Math.round);
         const [least, most] = [Math.min(...degrees), Math.max(...degrees)];
-        return degrees.length ? (least === most ? `${least}°` : `${least}–${most}°`) : (live.length === 1 && live[0][1]?.text) || words.none_active;
+        return degrees.length ? (least === most ? `${least}°` : `${least}–${most}°`) : (live.length === 1 && live[0][1]?.text) || calm(words.none_active);
       }
       // One device can say it itself, for example the power of the meter.
-      if (["energy", "garden"].includes(group) && live.length === 1) return live[0][1]?.text || "";
-      if (["energy", "garden"].includes(group)) return on ? count(words.works) : "";
-      return group === "other" ? "" : on ? count(words.some_on) : words.all_off;
+      if (["energy", "garden"].includes(group) && live.length === 1) return live[0][1]?.text || doubt;
+      if (["energy", "garden"].includes(group)) return on ? also(count(words.works)) : doubt;
+      return group === "other" ? "" : on ? also(count(words.some_on)) : calm(words.all_off);
     }
 
     /** The devices of a group that its line counts: what is on, open, moving or raising an alarm. */
@@ -2100,8 +2119,11 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const all = lamps.length || active.length;
       const rest = all > MOST_LISTED && el("p", { className: "muted" }, this._fill(words.more_listed, { number: all - MOST_LISTED }));
       const box = (...parts) => el("div", { className: "members", role: "group", "aria-label": words.groups[group] }, ...parts);
-      if (!active.length) return box(el("p", { className: "muted" }, words.idle[{ light: "on", power: "on", media: "on", energy: "on", climate: "on", cover: "closed", wing: "closed", safety: "quiet" }[group] || "none"]));
-      if (group !== "light") return box(...active.slice(0, MOST_LISTED).map((id) => this._rowOf(id, true)), rest);
+      const unsure = live.filter(([id, now]) => this._isUnsure(id, now)).map(([id]) => id);
+      const doubts = unsure.length ? [el("p", { className: "muted" }, words.unsure_here), ...unsure.slice(0, MOST_LISTED).map((id) => this._rowOf(id, true)),
+        unsure.length > MOST_LISTED && el("p", { className: "muted" }, this._fill(words.more_listed, { number: unsure.length - MOST_LISTED }))] : [];
+      if (!active.length) return box(...doubts.length ? doubts : [el("p", { className: "muted" }, words.idle[{ light: "on", power: "on", media: "on", energy: "on", climate: "on", cover: "closed", wing: "closed", safety: "quiet" }[group] || "none"])]);
+      if (group !== "light") return box(...active.slice(0, MOST_LISTED).map((id) => this._rowOf(id, true)), rest, ...doubts);
       const lit = active.filter((id) => this._lit(id).length);
       const dark = lamps.filter(({ id }) => lit.includes(id));
       const inRoom = (room) => dark.filter((lamp) => lamp.room === room).length;
@@ -2117,7 +2139,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         ...sorted.flatMap(([room, some]) => [el("div", { className: "place" }, el("h3", {}, room || words.no_room),
           // With one room this would be the button above once more. It switches off the whole room, also what the list leaves out.
           inRoom(room) > 0 && inRoom(room) < dark.length && off(words.room_off, room, { "aria-label": this._fill(words.room_off_label, { room: room || words.no_room }) })), ...some.map(({ id, part }) => this._rowOf(id, false, part))]),
-        rest, this._bulkRefused && el("p", { role: "alert" }, words.refused));
+        rest, ...doubts, this._bulkRefused && el("p", { role: "alert" }, words.refused));
     }
 
     /** What matters at a glance. A line tells what is on in its group, its eye shows or hides the devices on the plan. */
@@ -2166,9 +2188,33 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return entity.startsWith("sensor.") && this._hass.entities?.[entity]?.translation_key === "handle_state";
     }
 
-    /** Whether nobody knows if a window, a door or a lock is shut. That is never told as shut. */
+    /** Whether nobody knows if a device is on, open or raising an alarm. That is never told as off, shut or quiet. */
     _isUnsure(id, now) {
-      if (this._groupOf(id) !== "wing") return false;
+      const group = this._groupOf(id);
+      const kind = this._kind(id);
+      if (group === "other") return false;
+      if (group !== "wing") {
+        // Who disables a lamp does so on purpose, and it has a line of its own. A detector that cannot warn is no good news.
+        if (now?.disabled) return ["smoke", "leak", "gas", "co", "siren"].includes(kind);
+        if (now?.tone === "away" || now?.unsure) return true;
+        const { outputs = [], alarms = [] } = this._outputs().get(this._gateway.live[id]?.id) || {};
+        const all = (entities) => entities.every((entity) => this._isKnown(entity));
+        const named = (domain) => outputs.filter((entity) => entity.startsWith(`${domain}.`));
+        if (group === "cover") return !named("cover").length || !all(named("cover"));
+        if (group === "light" || ["switch", "plug"].includes(kind)) {
+          const lamps = named("light").length ? named("light") : named("switch");
+          return !lamps.length || !all(lamps);
+        }
+        // A detector can watch for several things, and each of them counts.
+        if (["smoke", "leak", "gas", "co"].includes(kind)) {
+          const watched = alarms.filter((entity) => this._hass.entities?.[entity]?.translation_key !== "past_leak_detection"
+            && (!this._hass.states[entity] || HAZARDS.includes(this._hass.states[entity].attributes.device_class)));
+          return !watched.length || !all(watched);
+        }
+        // It has no state to go by, or none that says anything.
+        return !now && !this._statesOf(id).some(({ entity_id: entity }) => this._isKnown(entity));
+      }
+      if (now?.unsure) return true;
       if (!now || now.tone === "away" || now.disabled) return true;
       const known = ({ state }) => !["unknown", "unavailable"].includes(state);
       const domain = { lock: "lock", garage: "cover" }[this._kind(id)];
@@ -2232,7 +2278,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         open: pick((id, now) => now.on && (this._groupOf(id) === "wing" || ["tap", "sprinkler"].includes(this._kind(id)))),
         lit: pick((id, now) => now.on && this._groupOf(id) === "light"),
         runs: pick((id, now) => now.on && ["oven", "coffee", "tv", "speaker"].includes(this._kind(id))),
-        unsure: live.filter(([id, now]) => this._isUnsure(id, now) || (now?.tone === "away" && ["light", "safety"].includes(this._groupOf(id)))).map(([id]) => id),
+        unsure: live.filter(([id, now]) => (["wing", "light", "safety"].includes(this._groupOf(id)) || ["oven", "tap", "sprinkler"].includes(this._kind(id))) && this._isUnsure(id, now)).map(([id]) => id),
       };
       const found = Object.values(parts).some((ids) => ids.length);
       const lamps = live.some(([id]) => this._groupOf(id) === "light");
@@ -2720,7 +2766,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const words = this._say;
       const parts = ["light", "power", "cover", "wing"].map((group) => {
         const own = live.filter(([id]) => this._groupOf(id) === group);
-        return this._activeIn(group, own).length ? `${words.groups[group]}: ${this._stateOf(group, own)}` : null;
+        return this._activeIn(group, own).length || own.some(([id, now]) => this._isUnsure(id, now)) ? `${words.groups[group]}: ${this._stateOf(group, own)}` : null;
       });
       const climate = live.filter(([id]) => this._groupOf(id) === "climate");
       const degrees = climate.length && this._stateOf("climate", climate);
@@ -2750,7 +2796,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const name = this._nameOf(id);
       if (["light", "switch"].includes(domain)) {
         const on = state.state === "on";
-        const node = el("button", { type: "button", className: "onoff", role: "switch", "aria-checked": String(on), "aria-label": name, onclick: () => this._act(state, on ? "turn_off" : "turn_on", {}, id) }, el("i"));
+        const known = this._isKnown(state.entity_id);
+        const node = el("button", { type: "button", className: known ? "onoff" : "onoff unsure", role: "switch", "aria-checked": String(on), "aria-label": known ? name : `${name}: ${this._texts.live.unknown}`, onclick: () => this._act(state, on ? "turn_off" : "turn_on", {}, id) }, el("i"));
         node.dataset.focus = `quick ${id}`;
         return node;
       }

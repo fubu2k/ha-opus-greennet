@@ -95,7 +95,12 @@ def _files(hass: HomeAssistant) -> list[Path]:
 
 
 async def _floors(ask: Any) -> Any:
-    return (await ask("get"))["gateways"][0]["floors"]
+    floors = (await ask("get"))["gateways"][0]["floors"]
+    # What the page sends back has tests of its own.
+    return floors and [
+        {key: value for key, value in floor.items() if key != "revisions"}
+        for floor in floors
+    ]
 
 
 async def test_a_floor_with_a_picture_and_devices(
@@ -145,7 +150,8 @@ async def test_a_floor_with_a_picture_and_devices(
     assert newer["id"] != image["id"]
     assert await ask("image", image_id=image["id"]) == "not_found"
     assert (await _floors(ask))[0]["places"]
-    assert await ask("set_image", floor_id=floor, image=None) == {"image": None}
+    answer = await ask("set_image", floor_id=floor, image=None)
+    assert answer["image"] is None
     assert len(_files(hass)) == 1
     assert (await _floors(ask))[0]["image"] is None
 
@@ -573,6 +579,38 @@ async def test_everything_goes_with_the_floor_and_the_gateway(
     assert _files(hass) == []
 
 
+async def test_no_picture_stays_behind_a_damaged_plan(
+    hass: HomeAssistant, entry: Any, ask: Any
+) -> None:
+    """Nothing names the pictures any more, and they still go with the gateway."""
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    await ask("set_image", floor_id=floor, image=PICTURE)
+    folder = Path(hass.config.path(".storage"))
+    plan = folder / f"{store.STORE_KEY}.{entry.entry_id}"
+    await hass.async_add_executor_job(plan.write_text, "{damaged")
+    other = folder / f"{store.STORE_KEY}_image.{entry.entry_id}x.0123456789abcdef"
+    await hass.async_add_executor_job(other.write_text, "{}")
+    assert len(_files(hass)) == 3
+
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    # That one belongs to another gateway.
+    assert _files(hass) == [other]
+
+
+async def test_a_removed_gateway_tells_what_it_could_not_delete(
+    hass: HomeAssistant, entry: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A picture that cannot be deleted does not keep the gateway from going."""
+    name = f"{store.STORE_KEY}_image.{entry.entry_id}.0123456789abcdef"
+    stray = Path(hass.config.path(".storage")) / name
+    stray.parent.mkdir(exist_ok=True)
+    await hass.async_add_executor_job(stray.write_text, "{}")
+    with patch.object(Path, "unlink", side_effect=PermissionError):
+        await store.async_remove_plans(hass, entry.entry_id)
+    assert "could not be deleted: PermissionError" in caplog.text
+
+
 async def test_a_removed_device_leaves_the_plan(
     hass: HomeAssistant, entry: Any, ask: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -854,7 +892,8 @@ async def test_a_file_that_cannot_be_read_or_written(
     assert (await _floors(ask))[0]["image"] == image
     with monkeypatch.context() as patch:
         patch.setattr(Store, "async_remove", fail)
-        assert await ask("set_image", floor_id=floor, image=None) == {"image": None}
+        answer = await ask("set_image", floor_id=floor, image=None)
+        assert answer["image"] is None
     assert "could not be deleted: OSError" in caplog.text
 
 
