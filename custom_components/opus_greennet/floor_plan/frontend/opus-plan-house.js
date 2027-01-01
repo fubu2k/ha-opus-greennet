@@ -360,6 +360,7 @@ export const withHouse = (Base) => class extends Base {
       const key = this._roomAt(this._floor, this._floor.places[mark.dataset.focus.slice(5)]);
       const room = this._floor.rooms.filter((one) => key !== null && this._keyOf(this._floor, one) === key).map((one) => ofRoom(one.box));
       let best = null;
+      let beside = null;
       for (const width of [130, 96, 72]) {
         name.style.width = "";
         name.style.maxWidth = `${width}px`;
@@ -383,9 +384,14 @@ export const withHouse = (Base) => class extends Base {
         const inner = fits.find((spot) => room.some((one) => within(spot, one)));
         if (inner || (fits.length && !best)) best = { spot: inner || fits[0], wide, width, box };
         if (inner) break;
+        if (beside || !first(mark)) continue;
+        // What was asked for may stand next door; the chosen one also a little further off, before it covers another name.
+        const spot = (first(mark) === 2 ? [0, 20, -20, 40, -40] : [0]).flatMap((y) => spots.map((one) => moved(one, 0, y))).find((one) => within(one, edge) && free(one, null));
+        if (spot) beside = { spot, wide, width, box };
       }
-      if (!best && first(mark)) {
-        // What was asked for is told in any case, and stays on the screen.
+      best ||= beside;
+      if (!best && first(mark) === 2) {
+        // No space at all: the chosen one is told in any case, and stays on the screen. The card names what is linked.
         const box = boxOf(tag);
         const x = Math.max(edge[0] + 4 - box[0], Math.min(0, edge[2] - 4 - box[2]));
         best = { spot: moved(box, x, 0), wide: Number.parseFloat(name.style.width), width: Number.parseFloat(name.style.maxWidth), box };
@@ -575,7 +581,7 @@ export const withHouse = (Base) => class extends Base {
       const power = measured("power") || measured("current");
       if (power) return { tone: Number(power.state) > 0 ? "draws" : "", level: 1, icon: null, on: Number(power.state) > 0,
         value: this._short(Number(power.state), power.attributes.unit_of_measurement || ""),
-        text: this._fill(texts.draws, { power: `${new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: 1 }).format(Number(power.state))} ${power.attributes.unit_of_measurement || ""}`.trim() }) };
+        text: this._fill(texts.draws, { power: `${new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: 1 }).format(Number(power.state))}\u00a0${power.attributes.unit_of_measurement || ""}`.trim() }) };
     }
     if (all && TELLING.has(this._kind(id))) return this._told(id, live.id);
     // Something that is switched and wakes the house: it counts before all other outputs.
@@ -652,7 +658,7 @@ export const withHouse = (Base) => class extends Base {
   _lux(registered) {
     const state = (this._ownOf.get(registered) || []).map((entity) => this._hass.states[entity.entity_id])
       .find((one) => one?.entity_id.startsWith("sensor.") && one.attributes.device_class === "illuminance" && Number.isFinite(Number(one.state)));
-    return state ? `${new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: 0 }).format(Number(state.state))} ${state.attributes.unit_of_measurement || "lx"}` : "";
+    return state ? `${new Intl.NumberFormat(this._german ? "de" : "en", { maximumFractionDigits: 0 }).format(Number(state.state))}\u00a0${state.attributes.unit_of_measurement || "lx"}` : "";
   }
 
   /** What a device that measures shows: water first, then an open contact, then its values. */
@@ -668,7 +674,7 @@ export const withHouse = (Base) => class extends Base {
     // The temperature of the devices of the heating stands on its own already.
     const values = [...(this._gateway.heating?.[id] ? [] : ["temperature"]), "humidity", "illuminance"].map((name) => own.find(([entity, { state, attributes }]) =>
       entity.entity_id.startsWith("sensor.") && attributes.device_class === name && Number.isFinite(Number(state)))?.[1])
-      .filter(Boolean).map(({ state, attributes }) => `${format.format(Number(state))} ${attributes.unit_of_measurement || ""}`.trim());
+      .filter(Boolean).map(({ state, attributes }) => `${format.format(Number(state))}\u00a0${attributes.unit_of_measurement || ""}`.trim());
     const contact = flag("opening");
     const text = [contact && (contact === "on" ? texts.open : texts.closed), ...values].filter(Boolean).join(" · ");
     if (!text) return null;

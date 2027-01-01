@@ -1618,6 +1618,8 @@ def test_names_of_devices_are_placed_and_never_cut() -> None:
         < drawn.index("this._placeNames();")
         < drawn.index("this._grow();")
     )
+    # Before the letters are there, every name is measured too wide.
+    assert "document.fonts.ready.then(" in drawn
     # On a phone of 360 pixels the name of a room lay across its light.
     placed = script.split("\n  _placeNames() {", 1)[1].split("\n  }\n", 1)[0]
     assert 'label.classList.toggle("covered", !way);' in placed
