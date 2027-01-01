@@ -376,3 +376,20 @@ async def test_who_and_what_is_refused(
     assert _listeners(entry) == 0
     await hass.config_entries.async_unload(entry.entry_id)
     assert await code(admin, entry.entry_id) == "not_connected"
+
+
+async def test_a_user_who_is_no_administrator_any_more_sees_no_presses(
+    hass: HomeAssistant, gateway: FakeGateway, admin: User
+) -> None:
+    gateway.devices = [device_object(SWITCH, "F6-02-01")]
+    entry = await setup_bridge(hass, gateway)
+    await gateway.wait_for_stream()
+    await hass.http.start()
+    former = await hass.auth.async_create_user("Former", group_ids=["system-admin"])
+    async with _socket(hass, former) as ws:
+        await ws.send_json({"id": 1, "type": COMMAND_FIND, "entry_id": entry.entry_id})
+        assert (await ws.receive_json())["success"]
+        assert _listeners(entry) == 1
+        await hass.auth.async_update_user(former, group_ids=["system-users"])
+        await gateway.push(_press(SWITCH))
+        await wait_until(lambda: _listeners(entry) == 0, 1)

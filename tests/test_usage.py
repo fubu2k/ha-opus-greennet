@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -671,23 +672,26 @@ async def test_what_waits_for_the_profiles(
         functions = [{"key": "switch", "value": value, "channel": "0"}]
         return telegram(DEVICE, functions)
 
+    def waiting() -> int:
+        return sum(map(len, coordinator._uncounted.values()))
+
     gateway.devices = [device_object(DEVICE, "D2-01-14")]
     entry = await setup_bridge(hass, gateway)
     coordinator = entry.runtime_data.coordinator
-    coordinator._uncounted = []
+    coordinator._uncounted = {}
     # Without a profile nobody knows its type.
     await gateway.push(switch("on"))
-    await wait_until(lambda: len(coordinator._uncounted) == 1)
+    await wait_until(lambda: waiting() == 1)
     assert coordinator.usage.of(DEVICE) == {}
     # What follows waits as well, so an old state never comes last.
     device = coordinator.devices[DEVICE]
     device.profile = DeviceProfile(to_keys=frozenset({"switch"}))
     await gateway.push(switch("off"))
-    await wait_until(lambda: len(coordinator._uncounted) == 2)
+    await wait_until(lambda: waiting() == 2)
     # A lost connection and a deletion drop it.
-    waiting = list(coordinator._uncounted)
+    kept = dict(coordinator._uncounted)
     coordinator._stream_lost()
-    assert coordinator._uncounted == []
-    coordinator._uncounted = [*waiting, ("other", [], True, False)]
+    assert coordinator._uncounted == {}
+    coordinator._uncounted = {**kept, "other": deque()}
     coordinator._mark_device_deleted({"deviceId": DEVICE})
-    assert [item[0] for item in coordinator._uncounted] == ["other"]
+    assert list(coordinator._uncounted) == ["other"]

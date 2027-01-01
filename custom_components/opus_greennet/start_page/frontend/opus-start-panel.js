@@ -40,6 +40,7 @@ const TEXTS = {
     slow_gateway: "This takes longer than usual. The gateway may not be answering right now.",
     parts: { gateway: "Gateway", devices: "Devices", backup: "Backup" }, unknown: "Not checked",
     not_all: "Not everything could be checked", not_all_text: "The state of the backups could not be read.",
+    unheard: "Nothing is known about the devices yet.", unheard_one: "Nothing is known about 1 device yet.", unheard_some: "Nothing is known about {number} devices yet.",
     connected: "Connected", not_connected: "Not connected", starting: "Connecting …",
     no_gateway: "No gateway", add_gateway: "Add gateway",
     devices: "{number} devices", one_device: "1 device", no_devices: "No devices yet", unread: "Devices not read",
@@ -122,6 +123,7 @@ const TEXTS = {
     slow_gateway: "Das dauert länger als sonst. Vielleicht antwortet das Gateway gerade nicht.",
     parts: { gateway: "Gateway", devices: "Geräte", backup: "Sicherung" }, unknown: "Nicht geprüft",
     not_all: "Nicht alles ließ sich prüfen", not_all_text: "Der Stand der Sicherungen ließ sich nicht lesen.",
+    unheard: "Über die Geräte ist noch nichts bekannt.", unheard_one: "Über 1 Gerät ist noch nichts bekannt.", unheard_some: "Über {number} Geräte ist noch nichts bekannt.",
     connected: "Verbunden", not_connected: "Nicht verbunden", starting: "Verbindet …",
     no_gateway: "Kein Gateway", add_gateway: "Gateway hinzufügen",
     devices: "{number} Geräte", one_device: "1 Gerät", no_devices: "Noch keine Geräte", unread: "Geräte nicht gelesen",
@@ -718,6 +720,15 @@ class OpusStartPanel extends HTMLElement {
     else this._render();
   }
 
+  /** The devices the check found nothing to go by for, and the sentence about them. */
+  _unheard() {
+    const texts = this._texts;
+    const devices = (this._gateways || []).flatMap((gateway) => gateway.devices || []);
+    const number = devices.filter((device) => device.status === "unknown").length;
+    const all = number > 0 && number === devices.length;
+    return { all, text: all ? texts.unheard : number === 1 ? texts.unheard_one : number ? this._fill(texts.unheard_some, { number }) : "" };
+  }
+
   _status() {
     const texts = this._texts;
     const gateways = this._gateways || [];
@@ -739,8 +750,9 @@ class OpusStartPanel extends HTMLElement {
     const unread = gateways.some((gateway) => gateway.reason);
     const count = !devices.length ? (unread ? texts.unread : texts.no_devices)
       : devices.length === 1 ? texts.one_device : this._fill(texts.devices, { number: devices.length });
-    const device = tile(odd ? "warn" : devices.length ? "good" : "", odd ? "mdi:alert" : "mdi:devices", count,
-      devices.length ? (odd === 1 ? texts.one_stands_out : odd ? this._fill(texts.stand_out, { number: odd }) : texts.none_stand_out) : "",
+    const { all: allUnheard, text: unheard } = this._unheard();
+    const device = tile(odd ? "warn" : devices.length && !allUnheard ? "good" : "", odd ? "mdi:alert" : "mdi:devices", count,
+      devices.length ? (odd === 1 ? texts.one_stands_out : odd ? this._fill(texts.stand_out, { number: odd }) : unheard || texts.none_stand_out) : "",
       this._url("devices"));
     // Neither good nor bad: not answered yet, or not answered at all.
     const open = (name, href) => tile("", this._failed ? "mdi:help-circle-outline" : "mdi:progress-clock",
@@ -845,7 +857,9 @@ class OpusStartPanel extends HTMLElement {
     if (!this._gateways.length) return ["warn", "mdi:alert-circle-outline", texts.no_gateway, ""];
     if (!this._info) return ["", "mdi:help-circle-outline", texts.not_all, texts.not_all_text];
     if (steps) return ["", "mdi:flag-checkered", texts.steps.headline, texts.steps.text];
-    return ["good", "mdi:check-circle-outline", texts.all_good, texts.nothing_waits];
+    const { all, text } = this._unheard();
+    if (all) return ["", "mdi:help-circle-outline", texts.not_all, text];
+    return ["good", "mdi:check-circle-outline", texts.all_good, [texts.nothing_waits, text].filter(Boolean).join(" ")];
   }
 
   /** A switch for whoever wants a page that stands still; it is kept in this browser. */

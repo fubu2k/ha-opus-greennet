@@ -32,7 +32,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import label_registry as lr
 
 from ..const import CONF_EAG_ID, DOMAIN
-from ..coordinator import ISSUE_DEVICE_DELETED
+from ..coordinator import deleted_issue_id
 from ..device_notes import CONF_DEVICE_NOTES, device_notes, valid_notes
 from ..entity import OUTPUT_DOMAINS
 from ..floor_plan.store import async_rename_device
@@ -565,7 +565,7 @@ def _move(hass: HomeAssistant, entry: ConfigEntry, plan: HomePlan, kept: _Kept) 
     if options != dict(entry.options):
         hass.config_entries.async_update_entry(entry, options=options)
     # The notice that the old device is missing has no device any more.
-    ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_DEVICE_DELETED}_{eag_id}_{plan.old}")
+    ir.async_delete_issue(hass, DOMAIN, deleted_issue_id(entry.entry_id, plan.old))
 
 
 async def async_take_over(

@@ -856,7 +856,7 @@ class RepeaterTrial:
                     "The repeater of OPUS device %s could not be set back to %s: %s",
                     log_text(trial["device_id"]),
                     log_text(trial["original"]),
-                    err,
+                    error_text(self.hass, err),
                 )
                 self._raise_issue(trial)
                 self.async_changed()
