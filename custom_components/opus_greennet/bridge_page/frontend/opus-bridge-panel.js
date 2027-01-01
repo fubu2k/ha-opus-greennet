@@ -53,7 +53,7 @@ const STYLE = `
     border-radius: 28px; background: #212121; color: #fff; font-family: var(--ha-font-family-body, Roboto, sans-serif); font-size: 15px;
     line-height: 1.35; box-shadow: 0 4px 18px rgb(0 0 0 / 40%); }
   .old[hidden] { display: none; }
-  .old button { flex: none; min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: var(--primary-color); color: var(--text-primary-color, #fff);
+  .old button { flex: none; min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: color-mix(in srgb, var(--primary-color) 82%, #000); color: var(--text-primary-color, #fff);
     font: inherit; font-weight: 500; cursor: pointer; }
   .old button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .failed { padding: 24px 16px; line-height: 1.5; }
