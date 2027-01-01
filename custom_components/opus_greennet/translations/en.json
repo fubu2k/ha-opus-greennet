@@ -58,6 +58,10 @@
         "title": "Confirm the gateway certificate",
         "description": "The gateway at {host} uses WebUI 2026 and presents a self-signed certificate that Home Assistant cannot check. It will be remembered, and later connections accept only this certificate. Nothing was sent to the gateway yet. Fingerprint (SHA-256): {fingerprint}. Continue only if this is your gateway; compare the fingerprint with the one in the gateway's web interface if you can."
       },
+      "certificate_known": {
+        "title": "Replace the certificate of a configured gateway?",
+        "description": "The gateway at {host} says that it is gateway {eag_id}. That one is already configured, with a different certificate. This happens after a factory reset or when the gateway was replaced, but any other device can claim the same. If you continue, Home Assistant looks for gateway {eag_id} at this address from now on and accepts only the new certificate. Fingerprint (SHA-256): {fingerprint}. Continue only if you expect the change."
+      },
       "unencrypted_new": {
         "title": "Connect without encryption",
         "description": "The gateway at {host}:{port} answers without HTTPS. Gateways with firmware before 2.0 know no other way: the user name and password go unencrypted through your network. Nothing was sent yet. If your gateway has WebUI 2026 (firmware 2.0 or newer), close this dialog: it has to answer on port 443."

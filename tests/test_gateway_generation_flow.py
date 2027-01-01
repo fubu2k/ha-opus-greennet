@@ -405,6 +405,38 @@ async def test_only_a_new_password_is_asked_about_at_an_earlier_gateway(hass):
         assert read.await_count == 1
 
 
+async def test_a_gateway_that_claims_to_be_a_configured_one_does_not_replace_it(hass):
+    """Any device can name that EURID; its certificate is another one."""
+    entry = await _add(hass, {**WEBUI_DATA, "host": "192.168.1.9"})
+    endpoint = GatewayEndpoint(443, OTHER_FINGERPRINT)
+    with _detect(endpoint), _read(EAG_ID, EAG_ID):
+        result = await _first_form(hass, USER_INPUT)
+        assert result["step_id"] == "certificate_new"
+        flow_id = result["flow_id"]
+        result = await hass.config_entries.flow.async_configure(flow_id, {})
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "certificate_known"
+        assert result["description_placeholders"] == {
+            "fingerprint": ":".join(["CD"] * 32),
+            "eag_id": EAG_ID,
+            "host": "192.168.1.5",
+        }
+        assert dict(entry.data) == {**WEBUI_DATA, "host": "192.168.1.9"}
+        result = await hass.config_entries.flow.async_configure(flow_id, {})
+    assert result["reason"] == "already_configured"
+    assert entry.data["host"] == "192.168.1.5"
+    assert entry.data["certificate_fingerprint"] == OTHER_FINGERPRINT
+
+
+async def test_a_configured_gateway_with_its_certificate_moves_without_a_question(hass):
+    entry = await _add(hass, {**WEBUI_DATA, "host": "192.168.1.9"})
+    with _detect(ENDPOINT), _read(EAG_ID):
+        result = await _first_form(hass, USER_INPUT)
+        result = await _confirm_first_contact(hass, result)
+    assert result["reason"] == "already_configured"
+    assert entry.data["host"] == "192.168.1.5"
+
+
 # ── reauthentication and reconfiguration ───────────────────────────────────
 
 

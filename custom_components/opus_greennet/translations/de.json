@@ -58,6 +58,10 @@
         "title": "Gateway-Zertifikat bestätigen",
         "description": "Das Gateway unter {host} verwendet WebUI 2026 und zeigt ein selbstsigniertes Zertifikat, das Home Assistant nicht prüfen kann. Es wird gemerkt, spätere Verbindungen akzeptieren nur dieses Zertifikat. Es wurde noch nichts an das Gateway gesendet. Fingerabdruck (SHA-256): {fingerprint}. Fahre nur fort, wenn es dein Gateway ist; vergleiche den Fingerabdruck wenn möglich mit dem in der Weboberfläche des Gateways."
       },
+      "certificate_known": {
+        "title": "Zertifikat eines eingerichteten Gateways ersetzen?",
+        "description": "Das Gateway unter {host} gibt an, das Gateway {eag_id} zu sein. Dieses ist bereits eingerichtet, mit einem anderen Zertifikat. Das kommt nach einem Werksreset oder einem Austausch des Gateways vor, aber auch jedes andere Gerät kann das behaupten. Wenn du fortfährst, sucht Home Assistant das Gateway {eag_id} ab jetzt unter dieser Adresse und akzeptiert nur noch das neue Zertifikat. Fingerabdruck (SHA-256): {fingerprint}. Fahre nur fort, wenn du die Änderung erwartest."
+      },
       "unencrypted_new": {
         "title": "Ohne Verschlüsselung verbinden",
         "description": "Das Gateway unter {host}:{port} antwortet ohne HTTPS. Gateways mit einer Firmware vor 2.0 kennen es nicht anders: Benutzername und Passwort gehen unverschlüsselt durch dein Netzwerk. Bisher wurde nichts gesendet. Hat dein Gateway die WebUI 2026 (Firmware 2.0 oder neuer), schließe diesen Dialog: Dann muss es auf Port 443 antworten."

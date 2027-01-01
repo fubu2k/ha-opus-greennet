@@ -238,7 +238,9 @@ are in [docs/how-it-works.md](docs/how-it-works.md#vendor-documentation).
   you to confirm it before anything is sent to the gateway, also when a gateway
   of an earlier generation is updated. If it changes (factory reset, replaced
   device), or when you add a configured gateway again, the entry asks you to
-  confirm the new certificate; nothing is sent to it before.
+  confirm the new certificate; nothing is sent to it before. A gateway at a new
+  address that says it is a configured one, with another certificate, replaces
+  that one only after a question of its own.
 - A gateway that answers without HTTPS gets the password only after you confirmed
   that it goes unencrypted through your network.
 - The access token is requested by Home Assistant and kept in memory only; the

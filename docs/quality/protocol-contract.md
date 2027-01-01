@@ -410,6 +410,9 @@ had registered. **[HW][Test]**
   names the address (`unencrypted_new`). Legacy entries require confirmation
   before using an address announced over mDNS, and their stored password is
   not sent to one where a WebUI 2026 gateway answers **[Code][Test]**.
+- A gateway at a new address that reports the EURID of an entry pinned to
+  another certificate replaces address and certificate only after a dialog of
+  its own (`certificate_known`) **[Code][Test]**.
 - A running entry of the earlier generation whose gateway fails three health
   probes in a row is asked, at most every ten minutes, whether a WebUI 2026
   gateway answers at its address (`GET /auth/setup-status`, certificate

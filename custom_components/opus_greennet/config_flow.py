@@ -259,6 +259,8 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
     _certificate_changed: bool = False
     _certificate_gateway: str = ""
     _trusted_fingerprint: str | None = None
+    # The gateway the user confirmed a certificate for, and that certificate.
+    _trusted_for: tuple[str, str] | None = None
     # The step that asks before the password goes unencrypted, empty for none, and
     # the address the user agreed to: for a gateway known with HTTPS, and for one
     # that is connected the first time.
@@ -479,6 +481,14 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
                         self._certificate_gateway = eag_id
                         self._unencrypted_review = "unencrypted"
                         return await self._async_review("user", user_input)
+                    if self._replaces_certificate(known_entry.data, eag_id):
+                        self._connection_step = "user"
+                        self._pending_input = user_input
+                        self._certificate_gateway = eag_id
+                        self._certificate_review = self._extra[
+                            CONF_CERTIFICATE_FINGERPRINT
+                        ]
+                        return await self.async_step_certificate_known()
                     kept = {
                         key: value
                         for key, value in known_entry.data.items()
@@ -505,6 +515,19 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=_connection_schema({**defaults, **(user_input or {})}),
             errors=errors,
             description_placeholders={"role": self._role},
+        )
+
+    def _replaces_certificate(self, known: Mapping[str, Any], eag_id: str) -> bool:
+        """Return whether a configured gateway would get another certificate unasked.
+
+        Any device can claim to be it, and at another address than the configured
+        one its certificate looked like that of a new gateway.
+        """
+        fingerprint = self._extra.get(CONF_CERTIFICATE_FINGERPRINT)
+        return (
+            fingerprint is not None
+            and known.get(CONF_CERTIFICATE_FINGERPRINT) not in (None, fingerprint)
+            and self._trusted_for != (eag_id, fingerprint)
         )
 
     def _known_entry_data(self, host: str) -> Mapping[str, Any] | None:
@@ -803,6 +826,15 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         """
         return await self._async_confirm_certificate("certificate_new", user_input)
 
+    async def async_step_certificate_known(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask before a configured gateway moves to another certificate.
+
+        Only the answer of the gateway told which one it says it is.
+        """
+        return await self._async_confirm_certificate("certificate_known", user_input)
+
     async def async_step_unencrypted_new(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -876,6 +908,7 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         assert self._pending_input is not None
         if user_input is not None:
             self._trusted_fingerprint = fingerprint
+            self._trusted_for = (self._certificate_gateway, fingerprint)
             return await self._async_continue()
         pairs = [fingerprint[i : i + 2].upper() for i in range(0, len(fingerprint), 2)]
         return self.async_show_form(
