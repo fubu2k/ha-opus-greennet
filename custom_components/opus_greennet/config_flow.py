@@ -143,6 +143,22 @@ def former_entry_title(eag_id: str) -> str:
     return f"Opus GreenNet ({eag_id})"
 
 
+def _is_unchanged(
+    known: Mapping[str, Any] | None, user_input: Mapping[str, Any]
+) -> bool:
+    """Return whether this is the connection of a gateway known without HTTPS."""
+    return (
+        known is not None
+        and known.get(CONF_GENERATION) != GENERATION_WEBUI_2026
+        and known.get(CONF_CERTIFICATE_FINGERPRINT) is None
+        and known.get(CONF_HOST) == user_input[CONF_HOST].strip()
+        and all(
+            known.get(key) == user_input[key]
+            for key in (CONF_PORT, CONF_USERNAME, CONF_PASSWORD)
+        )
+    )
+
+
 def _gateway_answers(entry: ConfigEntry) -> bool:
     """Return whether the entry is loaded and its gateway is reachable now."""
     return (
@@ -317,14 +333,16 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         # asked without credentials whether a WebUI 2026 gateway answers there
         # (the default port stands for the HTTPS port, which is asked besides any
         # other one), so that a gateway that was updated never receives a new
-        # password as Basic authentication.
+        # password as Basic authentication. What a configured gateway already
+        # gets that way is not asked about again.
+        unchanged = _is_unchanged(known, user_input)
         webui_port = port == WEBUI_2026_PORT or (
             known is not None
             and known.get(CONF_GENERATION) == GENERATION_WEBUI_2026
             and known.get(CONF_PORT) == port
         )
         endpoint: GatewayEndpoint | None = None
-        if not webui_port:
+        if not webui_port and not unchanged:
             try:
                 endpoint = await async_detect_webui_2026(
                     self.hass, host, port, strict=True
@@ -349,9 +367,14 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = "invalid_auth"
                 return None
             except OpusConnectionError:
-                # Neither a WebUI 2026 gateway (asked above) nor an earlier one.
-                errors["base"] = "cannot_connect"
-                return None
+                # It may have been updated since. Without "strict" only the port
+                # that stands for the entered one is asked, as by the setup.
+                if unchanged:
+                    endpoint = await async_detect_webui_2026(self.hass, host, port)
+                if endpoint is None:
+                    # Neither a WebUI 2026 gateway nor an earlier one.
+                    errors["base"] = "cannot_connect"
+                    return None
             except OpusResponseError:
                 errors["base"] = "unsupported_gateway"
                 return None

@@ -226,7 +226,8 @@ are in [docs/how-it-works.md](docs/how-it-works.md#vendor-documentation).
   port you entered), an earlier gateway on its HTTP port (8080 by default).
   An entry still on 8080 also checks 443 when it looks for a WebUI 2026
   gateway, so keep both open during the switch. Setting up any gateway
-  checks 443 before a password is sent, also when you enter another port.
+  checks 443 before a password is sent, also when you enter another port
+  (not if you submit the saved connection unchanged).
   If a firewall silently drops that request, the setup stops there and says
   so (with port 8080 or 443). Discovery uses mDNS
   (UDP 5353). Across VLANs, allow only these from Home Assistant to the

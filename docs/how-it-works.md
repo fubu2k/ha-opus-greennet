@@ -49,6 +49,12 @@ connection if the HTTPS port refuses the connection or a custom port speaks plai
 HTTP and nothing on 443 answers as WebUI 2026. Timeouts, unexpected HTTPS replies,
 other TLS errors and unreadable certificates stop setup before any password is sent.
 
+A gateway that is already configured without HTTPS is not asked about it again if
+you submit the same host, port, user name and password. Two gateways behind one
+address (port forwarding) are a limit: if one with WebUI 2026 answers on port 443,
+an earlier one on another port of that address cannot be added or get a new
+password. Give Home Assistant a direct way to each gateway instead.
+
 Before a user name or password goes unencrypted for the first time, a dialog names
 the address and says so. Firmware before 2.0 knows no other way, so there you only
 confirm it. If the gateway has WebUI 2026, close the dialog: something in the

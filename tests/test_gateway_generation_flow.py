@@ -1133,3 +1133,83 @@ async def test_a_known_gateway_at_another_address_keeps_https_until_agreed(hass)
     assert result["reason"] == "already_configured"
     assert entry.data["host"] == "192.168.1.5"
     assert "generation" not in entry.data
+
+
+# ── the saved connection of an earlier gateway, submitted again ─────────────
+
+
+def _ports_answer(answers: dict[int, bool | None]):
+    """Let the real detection find these answers at the HTTPS probe."""
+    probe = AsyncMock(side_effect=lambda _session, _host, port: answers[port])
+    return probe, (
+        patch(f"{CONFIG_FLOW}.async_detect_webui_2026", async_detect_webui_2026),
+        patch(f"{DISCOVERY}.async_probe_webui_2026_status", probe),
+        patch(
+            f"{DISCOVERY}.async_read_certificate_fingerprint",
+            AsyncMock(return_value=FINGERPRINT),
+        ),
+    )
+
+
+async def _reconfigure(
+    hass: HomeAssistant, entry: ConfigEntry, user_input: dict[str, Any]
+) -> dict[str, Any]:
+    flow = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "entry_id": entry.entry_id,
+        },
+    )
+    return await hass.config_entries.flow.async_configure(flow["flow_id"], user_input)
+
+
+SAVED = {**LEGACY_DATA, "port": 8081}
+
+
+@pytest.mark.parametrize(
+    ("changed", "asked"),
+    [
+        ({}, []),
+        ({"host": " 192.168.1.5 "}, []),
+        ({"host": "192.168.1.6"}, [8081, 443]),
+        ({"port": 8082}, [8082, 443]),
+        ({"username": "installateur"}, [8081, 443]),
+        ({"password": PASSWORD}, [8081, 443]),
+    ],
+)
+async def test_only_a_changed_connection_is_asked_about_https(hass, changed, asked):
+    """Another gateway can answer on port 443 of the same address."""
+    entry = await _add(hass, dict(SAVED))
+    probe, patches = _ports_answer({8081: False, 8082: False, 443: True})
+    user_input = {key: value for key, value in SAVED.items() if key != "eag_id"}
+    with patches[0], patches[1], patches[2], _read(EAG_ID):
+        result = await _reconfigure(hass, entry, {**user_input, **changed})
+
+    assert [call.args[2] for call in probe.await_args_list] == asked
+    if asked:
+        assert result["step_id"] == "certificate_new"
+    else:
+        assert result["reason"] == "reconfigure_successful"
+        assert entry.data == SAVED
+
+
+@pytest.mark.parametrize("https", [True, False, None])
+async def test_a_saved_connection_that_is_gone_is_looked_for_over_https(hass, https):
+    """The gateway may have been updated, and its old port closed."""
+    entry = await _add(hass, dict(LEGACY_DATA))
+    probe, patches = _ports_answer({443: https})
+    user_input = {key: value for key, value in LEGACY_DATA.items() if key != "eag_id"}
+    with (
+        patches[0],
+        patches[1],
+        patches[2],
+        _read(OpusConnectionError("refused")) as read,
+    ):
+        result = await _reconfigure(hass, entry, user_input)
+
+    assert read.await_count == probe.await_count == 1
+    if https:
+        assert result["step_id"] == "certificate_new"
+    else:
+        assert result["errors"] == {"base": "cannot_connect"}
