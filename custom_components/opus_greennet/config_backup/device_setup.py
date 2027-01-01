@@ -26,7 +26,6 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_call_later
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from ..api import OpusApiError
@@ -40,6 +39,7 @@ from ..coordinator import (
 )
 from ..listeners import async_listen_while_set_up
 from ..protocol import learn_mode_supported
+from ..stores import Store
 from ..write_access import setting_writes_allowed
 from .errors import JobError, async_error_text, sendable
 from .gateway_engine import (
