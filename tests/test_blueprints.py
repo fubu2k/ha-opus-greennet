@@ -33,7 +33,7 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import extract_inputs, load_yaml_dict
 
-from custom_components.opus_greennet.const import BUTTON_KEYS
+from custom_components.opus_greennet.const import BUTTON_KEYS, markdown_text
 from tests.ha_helpers import wait_until
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -595,7 +595,8 @@ async def test_a_leak_reported_before_the_start_is_warned_about(
         hass.bus.async_fire(event)
     await _settle()
     assert len(messages) == 1
-    assert "Basement, Kitchen" in messages[0].data["message"]
+    # The notification is Markdown and shows the comma alone.
+    assert "Basement\\, Kitchen" in messages[0].data["message"]
 
     # Another reload leaves the warning to the run that is active.
     hass.bus.async_fire("automation_reloaded")
@@ -1340,3 +1341,35 @@ async def test_a_new_finding_does_not_hold_up_an_older_one(
     _system(hass, "attention", 1, devices=["Dose", "Lampe"], devices_since=since)
     await _look(hass)
     assert [m["message"] for m in messages] == ["These devices stand out: Dose"]
+
+
+@pytest.mark.parametrize(
+    ("name", "inputs", "expected"),
+    [
+        (
+            "water_leak_warning.yaml",
+            {"leak_sensors": ["sensor.named"]},
+            "{} reports a water leak.",
+        ),
+        (
+            "water_leak_warning_de.yaml",
+            {"leak_sensors": ["sensor.named"]},
+            "{} meldet Wasser.",
+        ),
+        (
+            "window_handle_notification.yaml",
+            {"handle_sensor": "sensor.named", "handle_states": ["on"]},
+            "{}: on",
+        ),
+    ],
+)
+async def test_a_device_name_is_no_markdown_in_the_notification(
+    hass: HomeAssistant, name: str, inputs: dict[str, Any], expected: str
+) -> None:
+    messages = _record(hass, "persistent_notification", "create")
+    shown = "Küche 1 [x](http://192.0.2.1) ![](a) <b>*_`~\\"
+    hass.states.async_set("sensor.named", "off", {"friendly_name": shown})
+    await _use(hass, name, inputs)
+    hass.states.async_set("sensor.named", "on", {"friendly_name": shown})
+    await wait_until(lambda: messages)
+    assert messages[0].data["message"] == expected.format(markdown_text(shown))
