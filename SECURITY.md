@@ -1,16 +1,14 @@
 # Security policy
 
+This fork is an unofficial preview. For a problem that also exists in the
+original project, please use the
+[security policy of kegelmeier/ha-opus-greennet](https://github.com/kegelmeier/ha-opus-greennet/security/policy).
+
 ## Supported versions
 
-Security fixes are made for the latest stable release only. Beta releases
-receive fixes in the next beta or stable release. Older releases are not
-patched: please update first and check whether the problem still exists.
-
-| Version               | Supported |
-| --------------------- | --------- |
-| Latest stable release | Yes       |
-| Current beta          | Best effort, fixed in the next release |
-| Older releases        | No        |
+Only the newest preview receives fixes, as best effort and in the next preview.
+Older previews are not patched: please update first and check whether the
+problem still exists.
 
 ## Reporting a vulnerability
 
@@ -19,7 +17,7 @@ discussion or pull request.
 
 Open the **Security** tab of this repository and choose
 **Report a vulnerability** (GitHub private vulnerability reporting):
-<https://github.com/kegelmeier/ha-opus-greennet/security/advisories/new>
+<https://github.com/fubu2k/ha-opus-greennet/security/advisories/new>
 
 The report is visible only to you and the maintainers. Helpful details:
 

@@ -2,13 +2,13 @@
   "domain": "opus_greennet",
   "name": "Opus GreenNet Bridge",
   "after_dependencies": ["blueprint", "config", "frontend", "hassio", "http", "network", "zeroconf"],
-  "codeowners": ["@kegelmeier"],
+  "codeowners": ["@fubu2k"],
   "config_flow": true,
-  "documentation": "https://github.com/kegelmeier/ha-opus-greennet",
+  "documentation": "https://github.com/fubu2k/ha-opus-greennet",
   "integration_type": "hub",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/kegelmeier/ha-opus-greennet/issues",
+  "issue_tracker": "https://github.com/fubu2k/ha-opus-greennet/issues",
   "requirements": [],
-  "version": "1.4.0b4",
+  "version": "1.4.0-preview.1",
   "zeroconf": [{ "type": "_enocean._tcp.local.", "name": "opusshgw*" }]
 }

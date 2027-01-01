@@ -9,7 +9,7 @@ blueprint:
     unavailable. The blinds stay up when the handle is closed again.
   domain: automation
   author: Opus GreenNet Bridge
-  source_url: https://github.com/kegelmeier/ha-opus-greennet/blob/main/blueprints/automation/opus_greennet/window_handle_blind_up.yaml
+  source_url: https://github.com/fubu2k/ha-opus-greennet/blob/main/blueprints/automation/opus_greennet/window_handle_blind_up.yaml
   homeassistant:
     min_version: 2026.11.0
   input:

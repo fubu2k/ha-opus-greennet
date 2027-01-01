@@ -9,7 +9,7 @@ blueprint:
     hidden by default; they are found under the device of the rocker.
   domain: automation
   author: Opus GreenNet Bridge
-  source_url: https://github.com/kegelmeier/ha-opus-greennet/blob/main/blueprints/automation/opus_greennet/button_to_light.yaml
+  source_url: https://github.com/fubu2k/ha-opus-greennet/blob/main/blueprints/automation/opus_greennet/button_to_light.yaml
   homeassistant:
     min_version: 2026.11.0
   input:

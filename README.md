@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/kegelmeier/ha-opus-greennet/main/custom_components/opus_greennet/brand/logo.png" alt="Opus GreenNet Bridge" width="180">
+<img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/main/custom_components/opus_greennet/brand/logo.png" alt="Opus GreenNet Bridge" width="180">
 
 # Opus GreenNet Bridge
 
@@ -16,6 +16,19 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 [![Open in the Marketplace][marketplace-repo-badge]][marketplace-repo]
 
 </div>
+
+> [!WARNING]
+> **Unofficial preview.** This fork bundles 1.4.0 Beta 4 with new functions that
+> are not part of the original project yet. It is not a release of
+> [kegelmeier/ha-opus-greennet](https://github.com/kegelmeier/ha-opus-greennet),
+> which is the place for stable versions and betas.
+>
+> - Create a full Home Assistant backup before you install it.
+> - Report problems with the preview [here](https://github.com/fubu2k/ha-opus-greennet/issues),
+>   not in the original project.
+> - Already using the original? The Marketplace cannot install both, because they
+>   share the domain `opus_greennet`. Uninstalling the original there also deletes
+>   its entry with all devices and entities, so try the preview on a test system.
 
 > [!NOTE]
 > **Version 1.0 connects to the gateway directly over its REST API** instead of
@@ -188,25 +201,20 @@ No MQTT broker, MQTT integration or Mosquitto bridge is needed.
 
 ## Installation
 
-### Marketplace (recommended)
+### Marketplace
 
-The integration is in the Home Assistant Marketplace.
+The preview is not listed in the Marketplace catalog. Add it from its link; this
+needs a GitHub account connected to the Marketplace.
 
-1. Open **Settings → Marketplace** and search for **Opus GreenNet Bridge**, or
-   open it directly:
+1. Open **Settings → Marketplace**, choose **Add from link** and enter
+   `fubu2k/ha-opus-greennet`, or use the button:
 
    [![Open in the Marketplace][marketplace-repo-badge]][marketplace-repo]
 
-2. Install it and restart Home Assistant.
+2. Install it and restart Home Assistant if a repair asks for it.
 
 The first time you open the Marketplace, Home Assistant asks you to confirm a
 notice; installs and updates work only after that.
-
-If you installed the integration through HACS before, Home Assistant 2026.11
-moved it into the Marketplace for you, and updates keep coming from there.
-
-To try a beta, open the integration in the Marketplace, choose **Install other
-version** and select the beta.
 
 ### Manual
 
@@ -506,12 +514,12 @@ Released under the [MIT License](LICENSE).
 
 <!-- badges -->
 [marketplace-shield]: https://img.shields.io/badge/Marketplace-Opus%20GreenNet%20Bridge-41BDF5.svg?style=for-the-badge
-[releases]: https://github.com/kegelmeier/ha-opus-greennet/releases
-[release-shield]: https://img.shields.io/github/v/release/kegelmeier/ha-opus-greennet?style=for-the-badge
-[license]: https://github.com/kegelmeier/ha-opus-greennet/blob/main/LICENSE
-[license-shield]: https://img.shields.io/github/license/kegelmeier/ha-opus-greennet?style=for-the-badge
+[releases]: https://github.com/fubu2k/ha-opus-greennet/releases
+[release-shield]: https://img.shields.io/github/v/release/fubu2k/ha-opus-greennet?include_prereleases&style=for-the-badge
+[license]: https://github.com/fubu2k/ha-opus-greennet/blob/main/LICENSE
+[license-shield]: https://img.shields.io/github/license/fubu2k/ha-opus-greennet?style=for-the-badge
 [ha-shield]: https://img.shields.io/badge/Home%20Assistant-2026.11.0%2B-41BDF5.svg?style=for-the-badge&logo=home-assistant&logoColor=white
-[marketplace-repo]: https://my.home-assistant.io/redirect/marketplace_repository/?owner=kegelmeier&repository=ha-opus-greennet&category=integration
+[marketplace-repo]: https://my.home-assistant.io/redirect/marketplace_repository/?owner=fubu2k&repository=ha-opus-greennet&category=integration
 [marketplace-repo-badge]: https://my.home-assistant.io/badges/marketplace_repository.svg
 [config-flow]: https://my.home-assistant.io/redirect/config_flow_start/?domain=opus_greennet
 [config-flow-badge]: https://my.home-assistant.io/badges/config_flow_start.svg
