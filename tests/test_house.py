@@ -894,6 +894,65 @@ async def test_which_switch_controls_several_devices(
     assert not any(one in text for one in (button, stranger, "BEEF", EURID.upper()))
 
 
+async def test_which_of_two_outputs_a_wall_switch_controls(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    page: Any,  # noqa: F811
+) -> None:
+    """Each output is told as Home Assistant shows it, as a light or a switch."""
+    links = [("FEF0BEE1", 1), ("FEF0BEE2", 1), ("FEF0BEE3", 0), ("FEF0BEE4", None)]
+    gateway.devices = [
+        device_object(
+            OTHER,
+            "D2-01-11",
+            friendly_id="Licht",
+            linkTables={
+                "inbound": [
+                    {
+                        "deviceId": sender,
+                        "eep": "F6-02-01",
+                        "parameters": [{"key": "rocker", "value": "A0AI"}]
+                        + (
+                            []
+                            if channel is None
+                            else [{"key": "channel", "value": str(channel)}]
+                        ),
+                    }
+                    for sender, channel in links
+                ],
+                "outbound": [],
+            },
+        ),
+        device_object(DEVICE, "D2-01-01", friendly_id="Dose"),
+    ]
+    await setup_bridge(hass, gateway)
+    key, entities = _id(hass, OTHER), er.async_get(hass)
+    plain, shown = (
+        next(
+            entity
+            for entity in er.async_entries_for_device(entities, key)
+            if entity.domain == "switch"
+            and entity.entity_category is None
+            and entity.unique_id.endswith(f"{OTHER}_ch{channel}")
+        )
+        for channel in (0, 1)
+    )
+    helper = _helper(hass, shown, "light")
+    twin = entities.async_get_or_create(
+        "light", "switch_as_x", "twin", config_entry=helper, device_id=key
+    )
+    async with page() as call:
+        await call(type=f"{COMMAND}/show", on=True)
+        answer = (await call(type=f"{COMMAND}/get"))["result"]
+    assert [link["outputs"] for link in answer["links"]] == [
+        {key: [twin.entity_id]},
+        {key: [twin.entity_id]},
+        {key: [plain.entity_id]},
+        {},
+    ]
+
+
 async def test_an_administrator_chooses_the_scenes_with_a_button(
     hass: HomeAssistant,
     ask: Any,
@@ -966,10 +1025,10 @@ def test_only_lamps_are_switched_off_together() -> None:
     assert 'entity.startsWith("light.") && state === "on"' in lit
     # Through what can be switched here at all, so never what an alarm system hangs on.
     assert "this._switchable(id).filter(" in lit
-    together = script.split("    async _lightsOff(ids) {", 1)[1].split("\n    }", 1)[0]
+    together = _method("async _lightsOff(ids, room = null)")
     assert together.count("callService(") == 1
     assert 'callService("light", "turn_off", {}, { entity_id: entities }' in together
-    assert "ids.flatMap((id) => this._lit(id))" in together
+    assert "ids.flatMap((id) => this._lit(id)" in together
     # The line of a group opens its list; what the plan shows is set on its own page.
     now = script.split("    _nowCard() {", 1)[1].split("\n    }\n", 1)[0]
     assert '"aria-expanded": String(open)' in now
@@ -1044,14 +1103,14 @@ def test_the_button_of_a_room_reaches_lamps_the_list_leaves_out() -> None:
     """With many lamps on, only the first are listed; none may stay on for that."""
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
     members = script.split("    _members(group, live) {")[1].split("\n    }\n", 1)[0]
-    assert "off(words.room_off, lights(room)" in members
-    assert "const lights = (room) => lit.filter(" in members
+    assert "off(words.room_off, room" in members
+    assert "this._lightsOff(lit, room)" in members
 
 
 def test_a_second_tap_does_not_send_the_lights_off_again() -> None:
     """The gateway sends one command after the other, so the first takes a while."""
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
-    together = script.split("    async _lightsOff(ids) {", 1)[1].split("\n    }", 1)[0]
+    together = _method("async _lightsOff(ids, room = null)")
     guard = "if (!entities.length || this._bulkBusy) return;"
     assert together.index(guard) < together.index("callService(")
     # After an error as well: the buttons come back.
@@ -1332,7 +1391,7 @@ console.log(JSON.stringify([
     want = ["Light · Kitchen", "Light · Hall", "Table", "Light", "Light"]
     assert json.loads(told.stdout) == want
     card = Path(PANEL_FILE).read_text(encoding="utf-8")
-    assert "this._nameAmong(id, ids));" in card.split("    _checkCard() {")[1]
+    assert "this._nameAmong(id, parts.lit));" in card.split("    _checkCard() {")[1]
 
 
 def test_two_lamps_at_one_device_are_told_apart_in_the_list_of_events() -> None:
@@ -1386,6 +1445,103 @@ house._loadPast().then(() => console.log(JSON.stringify(house._events().map(
         [["Table"], "On", 1],
         [["Light · Hall"], "Off", 3],
         [["Light · Kitchen"], "On", 1],
+    ]
+
+
+def _run(script: str, **methods: str) -> Any:
+    """Run methods of the dashboard in Node.js and return what they print."""
+    for mark, name in methods.items():
+        script = script.replace(f"{{ {mark} }}", f"{{ {_method(name)} }}")
+    if (node := shutil.which("node")) is None:
+        pytest.skip("Node.js is not installed")
+    told = subprocess.run([node, "-e", script], capture_output=True, check=True)  # noqa: S603
+    return json.loads(told.stdout)
+
+
+def test_two_lamps_at_one_device_belong_to_their_own_rooms() -> None:
+    """The button of a room must not switch off the lamp of the next one."""
+    assert _run(
+        """
+const lamp = (name) => ({ entity_id: name, state: "on" });
+const lamps = { two: [lamp("light.a"), lamp("light.b")], one: [lamp("light.c")] };
+const sent = [];
+const house = {
+  _hass: {
+    areas: { hall: { name: "Hall" } },
+    entities: { "light.b": { area_id: "hall" } },
+    async callService(domain, service, data, target) { sent.push(target.entity_id); },
+  },
+  _groupOf() { return "light"; },
+  _device(id) { return { area: id === "two" ? "Kitchen" : "Hall" }; },
+  _switchable(id) { return lamps[id]; },
+  _refresh() {}, _buzz() {},
+  _lit(id) { LIT },
+  _roomOf(id, entity) { ROOM },
+  _lampsOf(id) { LAMPS },
+  async _lightsOff(ids, room = null) { OFF },
+};
+(async () => {
+  for (const room of ["Kitchen", "Hall", null])
+    await house._lightsOff(["two", "one"], room);
+  const told = ["two", "one"].flatMap((id) => house._lampsOf(id));
+  lamps.two[0].state = "off";
+  const left = house._lampsOf("two");
+  lamps.two[1].state = "off";
+  console.log(JSON.stringify([sent, told, left, house._lampsOf("two")]));
+})();
+""",
+        LIT="_lit(id)",
+        ROOM="_roomOf(id, entity)",
+        LAMPS="_lampsOf(id)",
+        OFF="async _lightsOff(ids, room = null)",
+    ) == [
+        [["light.a"], ["light.b", "light.c"], ["light.a", "light.b", "light.c"]],
+        [
+            {"id": "two", "part": "light.a", "room": "Kitchen"},
+            {"id": "two", "part": "light.b", "room": "Hall"},
+            {"id": "one", "part": None, "room": "Hall"},
+        ],
+        # With one of the two on, it still says which.
+        [{"id": "two", "part": "light.b", "room": "Hall"}],
+        [{"id": "two", "part": None, "room": "Kitchen"}],
+    ]
+
+
+def test_nameless_wall_switches_are_told_apart() -> None:
+    """Two switches for one lamp and one for the other lamp of the same device."""
+    told = _run(
+        """
+const ACTUATORS = [], KIND_ICONS = {};
+const icon = () => null, firstOf = (names) => names.join(", ");
+const el = (tag, about, ...parts) => (tag === "small" ? { small: parts[0] } : parts);
+const state = (name) => ({ attributes: { friendly_name: name } });
+const wall = (outputs, name = null) => ({
+  from: null, name, kind: "button", to: { two: ["A"] }, outputs: { two: outputs },
+});
+const house = {
+  _say: { rocker: "Rocker {names}", for_output: "for {names}", alone: "alone",
+    radio_switch: "Wall switch", by_link: "Linked" },
+  _gateway: { floors: [] },
+  _hass: { states: {
+    "light.a": state("Light Kitchen"), "light.b": state("Light Hall") } },
+  _linked: [wall(["light.a"]), wall(["light.a"]), wall(["light.b"], "Door"), wall([])],
+  _nameOf() { return "Light"; },
+  _device() { return { name: "Light" }; },
+  _fill(text, { names }) { return text.replace("{names}", names); },
+  _entityName(state, device) { ENTITY },
+  _linkCards(id) { CARDS },
+};
+const rows = house._linkCards("two")[1].slice(1);
+console.log(JSON.stringify(rows.map(([, [name, { small }]]) => [name, small])));
+""",
+        ENTITY="_entityName(state, device)",
+        CARDS="_linkCards(id)",
+    )
+    assert told == [
+        ["Wall switch 1", "for Kitchen · Rocker A · alone"],
+        ["Wall switch 2", "for Kitchen · Rocker A · alone"],
+        ["Door", "for Hall · Rocker A · alone"],
+        ["Wall switch 3", "Rocker A · alone"],
     ]
 
 
