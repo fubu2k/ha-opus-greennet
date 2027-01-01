@@ -40,11 +40,27 @@ CONTEXT = 40
 SECRET_RE = re.compile(
     r"passw|passcode|pwd|psw|secret|token|credential|key|code|pin$", re.I
 )
-# An address with a login or a token in it, in whatever field it is.
-SECRET_URL_RE = re.compile(
-    r"://[^/\s@]+@|[?&#][^=&\s]*(pas|pw|psw|psk|pin|code|secret|token|credential|key|auth|sig)[^=&\s]*=",
-    re.I,
+# An address with a login or a token in it, in whatever field it is. Each place of a
+# text is only looked at once: a file can hold one of any length.
+LOGIN_RE = re.compile(r"://[^/\s@]++@")
+VALUE_NAME_RE = re.compile(r"(?<![^=&\s])([^=&\s]++)=")
+SECRET_NAME_RE = re.compile(
+    r"pas|pw|psw|psk|pin|code|secret|token|credential|key|auth|sig", re.I
 )
+
+
+def _has_secret(text: str) -> bool:
+    """Tell an address with a login, or with a value whose name stands for a secret."""
+    if LOGIN_RE.search(text):
+        return True
+    for found in VALUE_NAME_RE.finditer(text):
+        name, start = found[1], found.start()
+        if start == 0 or text[start - 1] != "&":
+            # The values of an address begin behind one of these.
+            name = "".join(re.split("[?#]", name, maxsplit=1)[1:])
+        if SECRET_NAME_RE.search(name):
+            return True
+    return False
 
 
 def _field_name(name: str) -> str:
@@ -151,7 +167,7 @@ class PlainComparison(Comparison):
             hidden
             or SECRET_RE.search(name) is not None
             # Before they are cut: the end of an address may be the secret one.
-            or any(SECRET_URL_RE.search(str(value)) for value in (old, new))
+            or any(_has_secret(str(value)) for value in (old, new))
             # Too much for a line. Beside a text it would look as if it were empty.
             or any(
                 text is None and value not in (None, "", [], {})
@@ -393,6 +409,15 @@ def _behind(backup: dict[str, Any], gaps: set[Node]) -> set[Node]:
             ]
             refs[node] = set().union(*referenced_tokens(used))
 
+    named: dict[str | None, set[Node]] = {}
+    for node, texts in names.items():
+        for text in texts:
+            named.setdefault(text, set()).add(node)
+    using: dict[str | None, set[Node]] = {}
+    for node, tokens in refs.items():
+        for token in tokens:
+            using.setdefault(token, set()).add(node)
+
     def spared(node: Node) -> bool:
         return not node[0].endswith("helpers") and bool(refs[node] & devices)
 
@@ -403,8 +428,9 @@ def _behind(backup: dict[str, Any], gaps: set[Node]) -> set[Node]:
         node = queue.pop()
         more = {
             other
-            for other in names.keys() - users - gaps
-            if refs[other] & names[node] and not spared(other)
+            for name in names[node]
+            for other in using.pop(name, ())
+            if other not in users and other not in gaps and not spared(other)
         }
         users |= more
         queue += more
@@ -412,12 +438,18 @@ def _behind(backup: dict[str, Any], gaps: set[Node]) -> set[Node]:
     # uses the same helper is found without them.
     found = set(users)
     queue = [*gaps, *users]
+    # Each name is only followed once, and once more from a dashboard.
+    followed: dict[bool, set[str]] = {True: set(), False: set()}
     while queue:
         node = queue.pop()
+        new = refs[node] - followed[node[0] == "dashboards"]
+        followed[node[0] == "dashboards"] |= new
         more = {
             other
-            for other in names.keys() - found - gaps
-            if names[other] & refs[node]
+            for name in new
+            for other in named.get(name, ())
+            if other not in found
+            and other not in gaps
             # Of what a dashboard shows only the helpers.
             and not (node[0] == "dashboards" and other[0] == "configs")
             and not spared(other)
@@ -463,6 +495,7 @@ def _readable(
             }
 
     present = set(other.get("present_helpers") or [])
+    held_there: dict[str, set[tuple[Any, ...]]] = {}
 
     def lacks(key: str, item: dict[str, Any]) -> bool:
         """Whether the other backup does not hold it, though it may be there."""
@@ -472,8 +505,11 @@ def _readable(
             name = f"{item['domain']}|{item['item'].get('id')}"
             if name not in present:
                 return False
-        known = (i for o in other.get(key) or [] for i in _identities(key, o))
-        return _identities(key, item).isdisjoint(known)
+        if key not in held_there:
+            held_there[key] = {
+                i for o in other.get(key) or [] for i in _identities(key, o)
+            }
+        return _identities(key, item).isdisjoint(held_there[key])
 
     behind = {(key, n) for key, n in behind if lacks(key, backup[key][n])}
     hidden = dashboards | behind
@@ -560,7 +596,7 @@ def compare_ha_backups(
             )
         )
     # What only one of them could not save, such as a dashboard that was not read.
-    known = [backup.get("warnings") or [] for backup in (old, new)]
+    known = [dict.fromkeys(backup.get("warnings") or []) for backup in (old, new)]
     notes += [
         tr("Older backup: {line}", line=line)
         for line in known[0]
