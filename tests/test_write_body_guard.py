@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import datetime
 import json
+from pathlib import Path
 
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.opus_greennet.const import CONF_ALLOW_SETTING_WRITES, DOMAIN
+from custom_components.opus_greennet.protocol import configuration_limit_problem
 from custom_components.opus_greennet.wire import (
     MAX_BODY_DEPTH,
     MAX_BODY_SIZE,
@@ -234,6 +236,53 @@ async def test_a_value_outside_the_limits_of_the_device_is_not_written(
         )
     sent = answering_gateway.requests_to("PUT", CONFIGURATION_PATH)
     assert sent == ([configuration] if accepted else [])
+
+
+async def test_what_was_read_can_be_written_back_with_one_change(
+    hass: HomeAssistant,
+    answering_gateway: FakeGateway,  # noqa: F811
+) -> None:
+    """A switch can report a number its own list of values does not name."""
+    fixtures = Path(__file__).parent / "fixtures"
+    stored, limits = (
+        json.loads((fixtures / f"{kind}_d2_01_01.json").read_text(encoding="utf-8"))
+        for kind in ("configuration", "parameters")
+    )
+    answering_gateway.responses[CONFIGURATION_PATH] = stored
+    answering_gateway.responses[PARAMETERS_PATH] = limits
+    await _setup_entry(hass, answering_gateway)
+    values = {
+        item["key"]: item["value"] for item in stored["configuration"]["parameters"]
+    }
+
+    def changed(**change: object) -> dict[str, object]:
+        return _configuration(
+            *(
+                {"key": key, "value": value}
+                for key, value in {**values, **change}.items()
+            )
+        )
+
+    # 3 is the default the device names, 0 is what it holds.
+    for change in ({"timer": 120}, {"functionRockerA": 3}):
+        await _write(hass, changed(**change))
+    assert answering_gateway.requests_to("PUT", CONFIGURATION_PATH) == [
+        changed(timer=120),
+        changed(functionRockerA=3),
+    ]
+    for change in ({"functionRockerA": 1}, {"functionRockerA": False}, {"timer": 1}):
+        with pytest.raises(ServiceValidationError):
+            await _write(hass, changed(**change))
+    assert len(answering_gateway.requests_to("PUT", CONFIGURATION_PATH)) == 2
+
+
+async def test_a_value_of_another_channel_is_not_the_one_stored() -> None:
+    limits = {"parameters": [{"key": "mode", "values": [{"value": "a"}]}]}
+    stored = _configuration({"key": "mode", "channel": 1, "value": 7})
+    for channel, known in ((1, True), (0, False)):
+        written = _configuration({"key": "mode", "channel": channel, "value": 7})
+        problem = configuration_limit_problem(written, limits, stored)
+        assert (problem is None) == known
 
 
 async def test_nothing_is_written_when_the_limits_cannot_be_read(

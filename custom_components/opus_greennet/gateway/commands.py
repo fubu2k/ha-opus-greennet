@@ -24,6 +24,7 @@ from ..api import (
     PRIORITY_BACKGROUND,
     PRIORITY_COMMAND,
     PRIORITY_QUERY,
+    BlindMove,
     OpusApiError,
     OpusAuthError,
     OpusGatewayClient,
@@ -80,7 +81,7 @@ RADIO_FAILURE_CODES: Final = frozenset({4000, 4001, 4002})
 
 
 # What goes before the other commands that wait: a stop first, then what keeps a
-# blind from moving or moves it out of the way of the wind and of a door.
+# blind from moving.
 URGENCY_STOP: Final = 2
 URGENCY_PROTECT: Final = 1
 
@@ -144,9 +145,17 @@ def command_urgency(functions: Sequence[WireFunction]) -> int:
     sent = {(function.get("key"), str(function.get("value"))) for function in functions}
     if (KEY_STOP, "true") in sent:
         return URGENCY_STOP
-    if (KEY_POSITION, "0") in sent or (KEY_LOCKING_MODE, LOCKING_MODE_BLOCK) in sent:
+    if (KEY_LOCKING_MODE, LOCKING_MODE_BLOCK) in sent:
         return URGENCY_PROTECT
     return 0
+
+
+def blind_move(functions: Sequence[WireFunction]) -> BlindMove:
+    """Return whether a command moves a blind, and whether it opens it fully."""
+    sent = {function.get("key"): str(function.get("value")) for function in functions}
+    if sent.get(KEY_POSITION) == "0":
+        return BlindMove.OPENS
+    return BlindMove.MOVES if {KEY_POSITION, KEY_ANGLE} & set(sent) else BlindMove.NONE
 
 
 def command_replaces(
@@ -155,17 +164,21 @@ def command_replaces(
     """Return whether nothing of an older command is left after a newer one.
 
     Both are for the same output. What blocks, unblocks or stops is never
-    replaced, and neither is a brightness by switching on.
+    replaced, and neither is a brightness by switching on. Opening a blind is not
+    either: it can be for the wind or a door, and the newer one can still fail.
     """
+    if blind_move(older) is BlindMove.OPENS:
+        return False
     new = {function.get("key"): function.get("value") for function in newer}
     old = {function.get("key") for function in older} - {KEY_CHANNEL}
-    moving = {KEY_POSITION, KEY_ANGLE, KEY_REPOSITIONING}
-    if new.get(KEY_STOP) == "true" or (KEY_POSITION in new and KEY_POSITION in old):
-        return old <= moving
+    if new.get(KEY_STOP) == "true":
+        return old <= {KEY_POSITION, KEY_ANGLE, KEY_REPOSITIONING}
     if KEY_DIMMER in new or new.get(KEY_SWITCH) == "off":
         return old <= {KEY_SWITCH, KEY_DIMMER, KEY_RAMPING_MODE}
     return old <= set(new) & {
+        KEY_POSITION,
         KEY_ANGLE,
+        KEY_REPOSITIONING,
         KEY_SWITCH,
         KEY_TEMPERATURE_SETPOINT,
         KEY_HEATER_MODE,
@@ -429,6 +442,7 @@ class DeviceCommands:
             values=journal_values(functions),
             before_send=lambda: self._remember_feedback(sending),
             urgency=command_urgency(functions),
+            move=blind_move(functions),
             sent_late=lambda: sending.send_late,
             expires=COMMANDED_BY_HAND.get()
             and not any(

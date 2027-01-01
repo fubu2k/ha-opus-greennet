@@ -610,6 +610,15 @@ class RadioHold(IntEnum):
     ALL_BUT_COMMANDS = 2
 
 
+class BlindMove(IntEnum):
+    """Whether a command moves a blind."""
+
+    NONE = 0
+    MOVES = 1
+    # Fully, which brings it out of the wind and frees a door.
+    OPENS = 2
+
+
 @dataclass(eq=False, slots=True)
 class _Waiter:
     """One request that waits for the lock."""
@@ -620,6 +629,7 @@ class _Waiter:
     long: bool
     device_id: str | None
     future: asyncio.Future[None]
+    move: BlindMove = BlindMove.NONE
 
     @property
     def order(self) -> tuple[int, int, int]:
@@ -658,12 +668,14 @@ class PriorityLock:
         long: bool = False,
         urgency: int = 0,
         device_id: str | None = None,
+        move: BlindMove = BlindMove.NONE,
     ) -> None:
         """Acquire the lock, queueing by priority while it is held.
 
         ``long`` marks a request that can occupy the radio for many seconds.
         ``urgency`` lets it overtake others of the same priority, but never an
-        earlier one for the same device: that one moves up with it.
+        earlier one for the same device: that one moves up with it. ``move`` lets
+        a blind that opens take the turn of one that moves elsewhere.
         """
         # Waiters of an unlocked lock are all held back.
         if not self._locked and not self._held_back(priority, long):
@@ -674,7 +686,9 @@ class PriorityLock:
             for waiter in self._waiters:
                 if waiter.priority == priority and waiter.device_id == device_id:
                     waiter.urgency = max(waiter.urgency, urgency)
-        entry = _Waiter(priority, urgency, next(self._counter), long, device_id, future)
+        entry = _Waiter(
+            priority, urgency, next(self._counter), long, device_id, future, move
+        )
         self._waiters.append(entry)
         try:
             await future
@@ -694,12 +708,58 @@ class PriorityLock:
         if not self._locked:
             self.release()
 
+    def _opening_first(self, entry: _Waiter) -> _Waiter:
+        """Return who gets the turn of ``entry``.
+
+        A blind that opens gets the one of another movement, which waits in its
+        place then, so nothing else waits longer. The commands for one device keep
+        their order.
+        """
+        if entry.move is not BlindMove.MOVES or entry.urgency:
+            return entry
+        waiting = sorted(
+            (
+                waiter
+                for waiter in self._waiters
+                if waiter.priority == entry.priority
+                and not waiter.future.done()
+                and not self._held_back(waiter.priority, waiter.long)
+            ),
+            key=lambda waiter: waiter.number,
+        )
+        opening = next((one for one in waiting if one.move is BlindMove.OPENS), None)
+        if opening is None:
+            return entry
+        device = opening.device_id
+        first = next(
+            one
+            for one in waiting
+            if one is opening or (device is not None and one.device_id == device)
+        )
+        if first is entry:
+            return entry
+        delayed = [
+            one
+            for one in waiting
+            if one is entry
+            or (
+                entry.device_id is not None
+                and one.device_id == entry.device_id
+                and one.number < first.number
+            )
+        ]
+        numbers = sorted(one.number for one in (first, *delayed))
+        for one, number in zip((first, *delayed), numbers, strict=True):
+            one.number = number
+        return first
+
     def release(self) -> None:
         """Hand the lock to the highest-priority waiter that may go, if any."""
         for entry in sorted(self._waiters, key=lambda waiter: waiter.order):
             if entry.future.done():
                 self._waiters.remove(entry)
             elif not self._held_back(entry.priority, entry.long):
+                entry = self._opening_first(entry)
                 self._waiters.remove(entry)
                 # Ownership transfers directly. The lock is usually still held,
                 # but not when a hold ends.

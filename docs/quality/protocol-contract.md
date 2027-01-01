@@ -246,14 +246,16 @@ pretty-printed JSON documents back to back without delimiters
 - One radio request (`PUT …/state`, ReCom) in flight at a time
   (`PriorityLock`): commands (0) before queries (10) before background status
   checks (20), FIFO within a priority. Among commands a Stop goes first, then a
-  blockage (`block`) and fully opening a blind (`position` 0), which protects it
-  from wind and frees a door. None overtakes an earlier command for the same
-  device: that one moves up with it. System and device-list reads bypass the
-  queue. **[Code][Test]**
+  blockage (`block`). Fully opening a blind (`position` 0), which can be for the
+  wind or a door, takes the turn of a waiting movement (`position` or `angle`);
+  switches, dimmers, heating and locks keep theirs. None overtakes an earlier
+  command for the same device: that one moves up with it. System and device-list
+  reads bypass the queue. **[Code][Test]**
 - A command that waited more than 8 seconds behind something else than commands
   is not sent if a newer one for the same output waits and leaves nothing of it;
-  the newer one is sent however long it waited. Stop, blockage and the answer of
-  an AutoLock handle are never replaced. **[Code][Test]**
+  the newer one is sent however long it waited. A position with an angle or a
+  reference run is only replaced by one that sets these too. Stop, blockage,
+  fully opening a blind and the answer of an AutoLock handle are never replaced. **[Code][Test]**
 - A queued background status check is dropped before sending if feedback or a
   newer command made it unnecessary (`superseded`). **[Code][Test]**
 - A rejected repeat of an accepted blind movement preserves the original

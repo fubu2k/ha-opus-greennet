@@ -32,6 +32,10 @@ from custom_components.opus_greennet.config_backup.store import (
 )
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.device_notes import async_set_note, device_notes
+from custom_components.opus_greennet.gateway.device_notices import (
+    ISSUE_DEVICE_DELETED,
+    deleted_issue_id,
+)
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge, wait_for_entity, wait_until
 from tests.test_config_backup import (
@@ -303,6 +307,23 @@ async def test_replacing_and_taking_it_back(setup: Setup) -> None:
     await setup.write()
     entity = setup.registry.entities["cover.bad"]
     assert entity.unique_id == f"{setup.gateway.eurid}_{NEW}"
+
+
+async def test_the_notice_about_the_old_device_goes_with_it(setup: Setup) -> None:
+    notices = ir.async_get(setup.hass)
+    issue = deleted_issue_id(setup.entry.entry_id, OLD)
+    ir.async_create_issue(
+        setup.hass,
+        DOMAIN,
+        issue,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_DEVICE_DELETED,
+    )
+    await setup.check()
+    done = await setup.write()
+    assert done["home"]["moved"] is True
+    assert notices.async_get_issue(DOMAIN, issue) is None
 
 
 async def test_candidates_are_of_the_same_type(setup: Setup) -> None:
