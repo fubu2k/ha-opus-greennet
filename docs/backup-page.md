@@ -991,6 +991,9 @@ written and set back. Everything else was tested with the simulated gateway only
   **Check** again before writing.
 - A file that is not an encrypted gateway backup or a Home Assistant backup is refused
   on upload.
+- So is a file with more than any installation holds: over 200 gateways, 5,000 devices in
+  a gateway, 500 links in one direction of a device, 50,000 entries in a list or
+  3 million values in all.
 - A damaged Home Assistant backup is refused on upload. One already in the folder
   is listed with its error, the other backups stay usable. An encrypted one is refused
   if its signature does not fit, see [below](#every-backup-is-checked).
