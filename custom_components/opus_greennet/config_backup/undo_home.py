@@ -187,9 +187,11 @@ def _differs(key: str, then: Item, now: Item | None) -> bool:
     )
 
 
-def _strings(safety: Mapping[str, Any], key: str) -> list[str]:
+def _strings(safety: Mapping[str, Any], key: str) -> set[str]:
     found = safety.get(key)
-    return [v for v in found if isinstance(v, str)] if isinstance(found, list) else []
+    return (
+        {v for v in found if isinstance(v, str)} if isinstance(found, list) else set()
+    )
 
 
 def mark(
@@ -218,7 +220,7 @@ def leave_out(
 
     That is what could not be read right before. Returns the rest and the names.
     """
-    failed = list(failed)
+    failed = set(failed)
     kept = dict(saved)
     names = []
     for name in (
@@ -358,11 +360,10 @@ def narrow(before: dict[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
         if owner or key in changed or entity["entity_id"] in needed:
             kept["entities"].append(entity)
     safety = before[KEY]
+    unread = set(safety["unread"])
     there = {key for key, _ in _names(before)}
     created = {
-        key
-        for key, _ in _names(after)
-        if key not in there and not _unread(key, safety["unread"])
+        key for key, _ in _names(after) if key not in there and not _unread(key, unread)
     }
     kept["gateways"] = [
         {
@@ -405,7 +406,7 @@ def prepare(backup: dict[str, Any], now: Mapping[str, Any]) -> dict[str, Any]:
     """
     if is_whole(backup):
         return backup
-    changed = set(_strings(backup[KEY], "changed"))
+    changed = _strings(backup[KEY], "changed")
     present = _all(now)
     ready = dict(backup)
     written: list[Item] = []

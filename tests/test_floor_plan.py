@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.auth.models import User
+from homeassistant.config_entries import ConfigEntry, ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
@@ -94,7 +95,12 @@ def _files(hass: HomeAssistant) -> list[Path]:
 
 
 async def _floors(ask: Any) -> Any:
-    return (await ask("get"))["gateways"][0]["floors"]
+    floors = (await ask("get"))["gateways"][0]["floors"]
+    # What the page sends back has tests of its own.
+    return floors and [
+        {key: value for key, value in floor.items() if key != "revisions"}
+        for floor in floors
+    ]
 
 
 async def test_a_floor_with_a_picture_and_devices(
@@ -144,7 +150,8 @@ async def test_a_floor_with_a_picture_and_devices(
     assert newer["id"] != image["id"]
     assert await ask("image", image_id=image["id"]) == "not_found"
     assert (await _floors(ask))[0]["places"]
-    assert await ask("set_image", floor_id=floor, image=None) == {"image": None}
+    answer = await ask("set_image", floor_id=floor, image=None)
+    assert answer["image"] is None
     assert len(_files(hass)) == 1
     assert (await _floors(ask))[0]["image"] is None
 
@@ -566,6 +573,38 @@ async def test_everything_goes_with_the_floor_and_the_gateway(
     assert _files(hass) == []
 
 
+async def test_no_picture_stays_behind_a_damaged_plan(
+    hass: HomeAssistant, entry: Any, ask: Any
+) -> None:
+    """Nothing names the pictures any more, and they still go with the gateway."""
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    await ask("set_image", floor_id=floor, image=PICTURE)
+    folder = Path(hass.config.path(".storage"))
+    plan = folder / f"{store.STORE_KEY}.{entry.entry_id}"
+    await hass.async_add_executor_job(plan.write_text, "{damaged")
+    other = folder / f"{store.STORE_KEY}_image.{entry.entry_id}x.0123456789abcdef"
+    await hass.async_add_executor_job(other.write_text, "{}")
+    assert len(_files(hass)) == 3
+
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    # That one belongs to another gateway.
+    assert _files(hass) == [other]
+
+
+async def test_a_removed_gateway_tells_what_it_could_not_delete(
+    hass: HomeAssistant, entry: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A picture that cannot be deleted does not keep the gateway from going."""
+    name = f"{store.STORE_KEY}_image.{entry.entry_id}.0123456789abcdef"
+    stray = Path(hass.config.path(".storage")) / name
+    stray.parent.mkdir(exist_ok=True)
+    await hass.async_add_executor_job(stray.write_text, "{}")
+    with patch.object(Path, "unlink", side_effect=PermissionError):
+        await store.async_remove_plans(hass, entry.entry_id)
+    assert "could not be deleted: PermissionError" in caplog.text
+
+
 async def test_a_removed_device_leaves_the_plan(
     hass: HomeAssistant, entry: Any, ask: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -842,7 +881,8 @@ async def test_a_file_that_cannot_be_read_or_written(
     assert (await _floors(ask))[0]["image"] == image
     with monkeypatch.context() as patch:
         patch.setattr(Store, "async_remove", fail)
-        assert await ask("set_image", floor_id=floor, image=None) == {"image": None}
+        answer = await ask("set_image", floor_id=floor, image=None)
+        assert answer["image"] is None
     assert "could not be deleted: OSError" in caplog.text
 
 
@@ -906,6 +946,38 @@ async def _drawn_floor(ask: Any, name: str = "Attic") -> dict[str, Any]:
     await ask("place", floor_id=floor, device_id=store.GATEWAY, at=[0, 1])
     (saved,) = (await ask("export"))["floors"]
     return dict(saved)
+
+
+@pytest.mark.parametrize("loaded", [True, False])
+async def test_the_file_never_names_another_gateway(
+    hass: HomeAssistant, entry: Any, ask: Any, loaded: bool
+) -> None:
+    """It was placed as a device before it was set up as a gateway itself."""
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    for device in (DEVICE, OTHER):
+        await ask("place", floor_id=floor, device_id=device, at=[0.2, 0.3])
+    second = ConfigEntry(
+        version=1,
+        minor_version=2,
+        domain=DOMAIN,
+        title="Second",
+        data={"eag_id": OTHER},
+        source="user",
+        options={},
+        unique_id=OTHER,
+        discovery_keys={},
+        subentries_data=None,
+        disabled_by=ConfigEntryDisabler.USER,
+    )
+    await hass.config_entries.async_add(second)
+    if not loaded:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    file = await ask("export")
+    (saved,) = file["floors"]
+    assert saved["places"] == {DEVICE: [0.2, 0.3]}
+    assert OTHER not in json.dumps(file["floors"])
+    # The page says that something is missing.
+    assert len(file["gone"]) == 1
 
 
 async def test_plans_leave_as_a_file_and_come_back(
@@ -1668,6 +1740,31 @@ def test_a_name_on_the_plan_leaves_out_its_room(
     assert json.loads(done.stdout) == expected
 
 
+def test_the_gaps_in_a_name_are_looked_at_once() -> None:
+    """With a pattern that starts at every gap, a name of gaps took many seconds."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    method = page_text().split("  _shortName(name, room) {", 1)[1]
+    method = method.split("\n  }\n", 1)[0]
+    script = f"""
+        const short = (name, room) => {{ {method} }};
+        const since = performance.now();
+        const kept = short(`a${{" ".repeat(50000)}}b - Flur`, "Flur").length;
+        console.log(JSON.stringify([kept, performance.now() - since]));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    kept, milliseconds = json.loads(done.stdout)
+    assert kept == 50002
+    assert milliseconds < 500
+
+
 def test_names_of_devices_are_placed_and_never_cut() -> None:
     """With the names switched on, most of them ended in three dots."""
     script = page_text()
@@ -1695,3 +1792,69 @@ def test_names_of_devices_are_placed_and_never_cut() -> None:
     # Only its own circle: that of the next room would seem to belong here.
     assert "circle[2]?.dataset.focus === `crowd ${label.textContent}`" in placed
     assert ".sheet .label.covered { visibility: hidden; }" in script
+
+
+def test_the_walls_of_a_floor_are_looked_at_once() -> None:
+    """Every opening looked at all walls twice, at 240 places for each."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    script = f"""
+        globalThis.HTMLElement = class {{}};
+        globalThis.window = globalThis;
+        const node = () => ({{ style: {{}}, append() {{}} }});
+        globalThis.document = {{ createElement: node }};
+        const known = new Map();
+        globalThis.customElements = {{
+          define: (name, one) => known.set(name, one), get: (name) => known.get(name),
+        }};
+        await import({json.dumps(PANEL_FILE.as_uri())});
+        const Page = [...known.values()].find((one) => one.prototype._outerWalls);
+        const page = Object.create(Page.prototype);
+        page._kind = () => "";
+        // Two rooms beside each other, and a garden that has no walls.
+        const box = (name, left, right) => ({{ name, box: [left, 0.1, right, 0.5] }});
+        const rooms = [box("A", 0.1, 0.5), box("B", 0.5, 0.9)];
+        const openings = Array.from({{ length: 200 }}, (_, at) => ({{
+          kind: at % 2 ? "door" : "window", at: [0.1 + 0.004 * at, 0.1], wide: 0.05,
+        }}));
+        const floor = (one) => structuredClone({{
+          name: "EG", ratio: 1.5, places: {{}}, rooms, openings, ...one,
+        }});
+        let looked = 0;
+        const name = Page.prototype._keyOf;
+        page._keyOf = (...all) => {{ looked += 1; return name.apply(page, all); }};
+        const first = page._windows(floor()).openings;
+        const once = looked;
+        // The next reading brings the same plan as new objects.
+        const again = page._windows(floor()).openings;
+        const short = (wall) => [wall.key, wall.long];
+        const same = JSON.stringify(first) === JSON.stringify(again);
+        const inner = page._outerWalls(floor(), true).map(short);
+        const outer = page._outerWalls(floor()).map(short);
+        const repeated = looked;
+        const moved = page._outerWalls(floor({{ rooms: [rooms[0]] }})).map(short);
+        const garden = page._outerWalls(floor({{ name: "Garten" }}));
+        for (let at = 1; at < 60; at += 1) page._outerWalls(floor({{ ratio: at }}));
+        console.log(JSON.stringify({{
+          openings: first.length, same, once, repeated, inner, outer, moved, garden,
+          kept: page._wallsKnown?.size,
+        }}));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    found = json.loads(done.stdout)
+    assert found["openings"] == 200
+    assert found["same"]
+    # One name for each of the eight parts of walls, whatever is drawn on them.
+    assert found["once"] == found["repeated"] == 8
+    assert [key for key, *_ in found["inner"]] == ["A", "B"]
+    assert [key for key, *_ in found["outer"]] == ["A", "A", "A", "B", "B", "B"]
+    assert [key for key, *_ in found["moved"]] == ["A"] * 4
+    assert found["garden"] == []
+    assert found["kept"] <= 24
