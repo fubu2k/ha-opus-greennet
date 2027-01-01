@@ -1820,7 +1820,7 @@ async def test_devices_of_other_brands_turn_with_the_picture(
     lamp = _foreign(hass, entry)
     house = hass.data[DATA_HOUSE]
     # Nothing of another brand is there yet.
-    assert await ask(f"{PLAN}/set_image", turned=1, **target) == {"image": None}
+    assert (await ask(f"{PLAN}/set_image", turned=1, **target))["image"] is None
     assert house.places == {}
     await ask(f"{COMMAND}/place", floor_id=floor, places={lamp: [0.2, 0.3]})
     await ask(f"{PLAN}/set_image", turned=1, **target)
@@ -1828,10 +1828,10 @@ async def test_devices_of_other_brands_turn_with_the_picture(
     await ask(f"{PLAN}/set_image", turned=3, **target)
     assert house.places == {floor: {lamp: [0.2, 0.3]}}
     with patch.object(HouseStore, "_async_save", side_effect=HouseError("save_failed")):
-        assert await ask(f"{PLAN}/set_image", turned=1, **target) == {"image": None}
+        assert (await ask(f"{PLAN}/set_image", turned=1, **target))["image"] is None
     assert house.places == {floor: {lamp: [0.2, 0.3]}}
     hass.data.pop(DATA_HOUSE)
-    assert await ask(f"{PLAN}/set_image", turned=1, **target) == {"image": None}
+    assert (await ask(f"{PLAN}/set_image", turned=1, **target))["image"] is None
 
 
 async def test_loading_plans_while_the_dashboard_is_changed_loses_nothing(

@@ -95,7 +95,12 @@ def _files(hass: HomeAssistant) -> list[Path]:
 
 
 async def _floors(ask: Any) -> Any:
-    return (await ask("get"))["gateways"][0]["floors"]
+    floors = (await ask("get"))["gateways"][0]["floors"]
+    # What the page sends back has tests of its own.
+    return floors and [
+        {key: value for key, value in floor.items() if key != "revisions"}
+        for floor in floors
+    ]
 
 
 async def test_a_floor_with_a_picture_and_devices(
@@ -145,7 +150,8 @@ async def test_a_floor_with_a_picture_and_devices(
     assert newer["id"] != image["id"]
     assert await ask("image", image_id=image["id"]) == "not_found"
     assert (await _floors(ask))[0]["places"]
-    assert await ask("set_image", floor_id=floor, image=None) == {"image": None}
+    answer = await ask("set_image", floor_id=floor, image=None)
+    assert answer["image"] is None
     assert len(_files(hass)) == 1
     assert (await _floors(ask))[0]["image"] is None
 
@@ -854,7 +860,8 @@ async def test_a_file_that_cannot_be_read_or_written(
     assert (await _floors(ask))[0]["image"] == image
     with monkeypatch.context() as patch:
         patch.setattr(Store, "async_remove", fail)
-        assert await ask("set_image", floor_id=floor, image=None) == {"image": None}
+        answer = await ask("set_image", floor_id=floor, image=None)
+        assert answer["image"] is None
     assert "could not be deleted: OSError" in caplog.text
 
 

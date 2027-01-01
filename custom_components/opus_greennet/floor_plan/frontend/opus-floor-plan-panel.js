@@ -89,6 +89,8 @@ class OpusFloorPlanPanel extends withPlacing(withLinks(withHouse(withRooms(HTMLE
     this._reading = 0;
     // Changes that were not sent yet, by device or floor.
     this._unsent = new Map();
+    // Which floor a change is about, to send along what of it was known.
+    this._changes = new WeakMap();
   }
 
   set hass(hass) {

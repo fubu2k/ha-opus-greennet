@@ -203,6 +203,8 @@ settings for each channel, and sensors, cannot be changed here.
 
 A browser keeps the old page while its tab stays open. If the page has changed in the meantime, a
 line at the bottom says so and offers **Reload**. What you draw is saved at once, so nothing gets lost.
+If two pages change the same plan at once, for example on a tablet and a computer, the second change is not
+saved over the first: the page says so, reads the plan again, and you make the change once more.
 
 ## Rooms with many devices
 
