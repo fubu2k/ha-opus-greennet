@@ -27,6 +27,7 @@ from .common import (
     STORAGE_HELPER_DOMAINS,
     TEMPLATES,
     HAError,
+    blueprint_inputs,
     blueprint_values,
     config_path,
     device_entry_ids,
@@ -148,13 +149,20 @@ class UnreadTag:
 
 
 # An address in the text of a card: written out, without "http:" or without both.
-# A browser takes a backslash for a slash. "www." is a link also right after a sign
-# that makes the text bold or a table.
+# A browser takes a backslash for a slash and leaves out tabs and line breaks. "www."
+# is a link also right after a sign that makes the text bold or a table. What a
+# template fills in belongs to the address.
+BREAKS = r"[\t\r\n]*"
 TEXT_ADDRESS_RE = re.compile(
-    r"""(?:(?<![a-z0-9])https?:|(?<![^\s"'(<>=*_~|\[])(?:[/\\]{2}|www\.))"""
-    r"""[^\s<>"'`()\[\]|]+""",
+    rf"""(?:(?<![a-z0-9]){BREAKS.join("http")}{BREAKS}(?:s{BREAKS})?:{BREAKS}"""
+    rf"""|(?<![^\x00-\x20\s"'(<>=*_~|\[])(?:[/\\]{BREAKS}[/\\]|www\.))"""
+    r"""(?:\{\{[^{}]{0,300}\}\}|\{%[^{}]{0,300}%\}|[^\s<>"'`()\[\]|])+""",
     re.IGNORECASE,
 )
+
+
+# A text that Home Assistant only puts together when it is used.
+TEMPLATE_RE = re.compile(r"\{[{%#]")
 
 
 def text_addresses(text: str) -> set[str]:
@@ -163,7 +171,7 @@ def text_addresses(text: str) -> set[str]:
     What a template puts together only when the card is shown is not found.
     """
     return {
-        address.rstrip(".,;:!?*_~\\")
+        re.sub(r"[\t\r\n]", "", address).rstrip(".,;:!?*_~\\")
         for address in TEXT_ADDRESS_RE.findall(html.unescape(text))
     }
 
@@ -188,6 +196,64 @@ def picture_addresses(value: Any, picture: bool = False) -> set[str]:
         return set()
     texts = [value] if picture else STYLE_URL_RE.findall(value)
     return {address for text in texts for address in text_addresses(text)}
+
+
+def picture_lines(value: Any) -> set[str]:
+    """Return the lines of the check for what a picture is loaded from."""
+    return {
+        tr("loads a picture or style from {url}", url=url)
+        for url in picture_addresses(value, True)
+    }
+
+
+URL_KEY_RE = re.compile(r"url|image|picture", re.IGNORECASE)
+
+
+def web_addresses(config: Any, *, templates: bool = False) -> set[str]:
+    """Return the lines for the web addresses in what is not a dashboard.
+
+    With ``templates`` also for an address that is only known later.
+    """
+    found: set[str] = set()
+    seen: set[int] = set()
+    left: list[tuple[str, Any]] = [("", config)]
+    while left:
+        key, item = left.pop()
+        if isinstance(item, str):
+            addresses = {
+                address
+                for address in text_addresses(item)
+                # Within a text two slashes are mostly a division.
+                if address[0] not in "/\\" or item.lstrip()[:1] == address[0]
+            }
+            found |= {tr("uses the web address {url}", url=url) for url in addresses}
+            if (
+                templates
+                and URL_KEY_RE.search(key)
+                and TEMPLATE_RE.search(item)
+                and not re.match(r"\s*https?://", item, re.IGNORECASE)
+            ):
+                found.add(tr("uses an address that is only known when it runs"))
+        elif isinstance(item, (dict, list)) and id(item) not in seen:
+            seen.add(id(item))
+            left.extend(
+                ((str(name), part) for name, part in item.items())
+                if isinstance(item, dict)
+                else ((key, part) for part in item)
+            )
+    return found
+
+
+def running_parts(config: Any) -> Any:
+    """Return an automation, a script or a blueprint without what only describes it."""
+    if not isinstance(config, dict):
+        return config
+    parts = {key: value for key, value in config.items() if key != "description"}
+    if "blueprint" in parts:
+        parts["blueprint"] = [
+            item.get("default") for _, item in blueprint_inputs(config)
+        ]
+    return parts
 
 
 def embedded_pages(config: Any) -> set[str]:
@@ -216,6 +282,13 @@ def embedded_pages(config: Any) -> set[str]:
             tr("has the web address {url} in a text", url=url)
             for url in text_addresses(config["content"])
         }
+        if TEMPLATE_RE.search(config["content"]):
+            found.add(
+                tr(
+                    "has a text that is only put together when it is shown and can "
+                    "load pictures from addresses not listed here"
+                )
+            )
     elif isinstance(kind, str) and kind.startswith("custom:"):
         found.add(tr("uses the add-on {name}, which may run code", name=kind))
     if config.get("action") == "url" and config.get("url_path"):

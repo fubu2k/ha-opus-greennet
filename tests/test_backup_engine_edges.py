@@ -317,6 +317,99 @@ actions:
     }
 
 
+async def test_the_check_names_the_web_addresses_of_automations() -> None:
+    """Also those in a blueprint, but not what only describes one."""
+    site = "https://example.invalid"
+    config = {
+        "kind": "automation",
+        "key": "1",
+        "entity_id": "automation.a",
+        "config": {
+            "alias": "A",
+            "description": f"See {site}/manual",
+            "actions": [
+                {"action": "notify.me", "data": {"image": f"{site}/a.png"}},
+                {"action": "notify.me", "data": {"image": "//example.invalid/b"}},
+                {"variables": {"half": "{{ 5 //2 }}"}},
+            ],
+        },
+    }
+    content = f"""
+blueprint:
+  name: B
+  domain: script
+  description: See {site}/forum
+  source_url: {site}/source
+  input:
+    url: {{description: "{site}/help", default: "{site}/c"}}
+sequence: &steps
+  - {{action: notify.me, data: {{url: "{site}/d"}}}}
+variables: {{again: *steps}}
+"""
+    blueprint = {"domain": "script", "path": "b.yaml", "content": content}
+    home = _Home({"blueprint/list": {}})
+    restorer = _restorer(
+        home,
+        {"configs": [config], "blueprints": [blueprint]},
+        apply=False,
+        load_yaml=_load_yaml,
+    )
+    await restorer.restore_blueprints()
+    await restorer.restore_configs()
+    assert restorer.report.actions == {
+        "notify.me",
+        "Blueprint script/b.yaml",
+        f"automation 'A': uses the web address {site}/a.png",
+        "automation 'A': uses the web address //example.invalid/b",
+        f"Blueprint script/b.yaml: uses the web address {site}/c",
+        f"Blueprint script/b.yaml: uses the web address {site}/d",
+    }
+
+
+@pytest.mark.parametrize("apply", [False, True])
+async def test_the_check_names_the_web_address_of_a_helper(apply: bool) -> None:
+    """Home Assistant loads the picture of a template helper from there."""
+    site = "https://example.invalid/?a={{ states('person.a') }}"
+    label = "Helper 'Mean' (min_max): "
+    for url, line in (
+        (site, f"uses the web address {site}"),
+        ("{{ 'ht' ~ 'tps://x' }}", "uses an address that is only known when it runs"),
+    ):
+        home = _helper_home(**{"config/entity_registry/list": []})
+        home.views["POST", FLOW] = CREATED
+        helper = _helper(options={"values": {"url": url, "state": "{{ 1 }}"}})
+        restorer = _restorer(home, {"entry_helpers": [helper]}, apply=apply)
+        await restorer.restore_entry_helpers()
+        assert restorer.report.actions == {label + line}
+
+
+@pytest.mark.parametrize("apply", [False, True])
+async def test_the_check_names_where_the_picture_of_an_area_is_loaded(
+    apply: bool,
+) -> None:
+    """Everybody who sees the area loads it from there."""
+    address = "https://example.invalid/p.png"
+    areas = [
+        {"area_id": "hall", "name": "Hall", "picture": address},
+        {"area_id": "bath", "name": "Bath", "picture": "/api/image/serve/1/512x512"},
+    ]
+    line = f"'Hall': loads a picture or style from {address}"
+    present = [{"area_id": "hall", "name": "Hall", "picture": None}]
+    for areas_now, refused in (([], False), (present, False), (present, True)):
+        answer: Any = DEAD if refused and apply else {"area_id": "new"}
+        home = _Home(
+            {
+                "config/area_registry/create": answer,
+                "config/area_registry/update": answer,
+            }
+        )
+        restorer = _restorer(
+            home, {"areas": areas}, apply=apply, overwrite=True, areas=areas_now
+        )
+        await restorer.restore_structure()
+        assert restorer.report.actions == (set() if refused and apply else {line})
+
+
 def test_repeated_objects_are_compared_once() -> None:
     """YAML aliases of mappings do not multiply the work."""
     old: Any = {"x": 1}
@@ -1461,6 +1554,7 @@ async def test_a_blueprint_is_searched_as_text_without_a_loader() -> None:
         ("? [1, 2]\n: 1\nb: !includ%65 secrets.yaml\n", "could not be checked"),
         ("a: !!python/name:os.system x\n", "could not be checked"),
         ("a: [\n", "could not be checked"),
+        ("# nothing\n", "could not be checked"),
         # Home Assistant follows the first of two equal keys as well.
         ("a: !include_dir_list /\na: 1\n", "with !include_dir_list"),
         ("a: !!pairs [x: !include secrets.yaml]\n", "could not be checked"),
@@ -1582,6 +1676,16 @@ def test_sections_of_a_blueprint_are_searched_once() -> None:
     assert place_inputs({"blueprint": {"input": group}}) == {"room": "area_id"}
     sections = {"part": {"input": {"room": area, "deeper": {"input": {"x": area}}}}}
     assert place_inputs({"blueprint": {"input": sections}}) == {"room": "area_id"}
+
+
+async def test_what_is_no_blueprint_at_all_is_left_to_home_assistant() -> None:
+    """It refuses such a text itself."""
+    home = _Home({"blueprint/list": {}, "blueprint/save": DEAD})
+    restorer = await _restore_blueprint(home, content="- a\n", load_yaml=_load_yaml)
+    assert restorer.report.errors and restorer.report.actions == set()
+    home.answers["blueprint/save"] = {}
+    restorer = await _restore_blueprint(home, content="- a\n", load_yaml=_load_yaml)
+    assert restorer.report.actions == {"Blueprint script/a.yaml"}
 
 
 async def test_the_list_of_blueprints_is_read_once() -> None:

@@ -415,8 +415,11 @@ An encrypted backup asks for its password when you open it; writing after the ch
 not ask again.
 
 **Check** counts what would change and lists what the automations,
-scripts, scenes and dashboards to be written will run, including embedded web
-pages. Read that list before you restore a
+scripts, scenes, helpers and dashboards to be written will run, including the events
+they fire, embedded web pages and the web addresses they name or load pictures from,
+also those of areas. An address that a template puts together is only known when it
+runs: for text cards and helpers the list says so, for automations and scripts it does
+not. Read that list before you restore a
 file you did not create yourself. It is a list of names to look at, not a
 security check.
 

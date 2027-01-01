@@ -720,6 +720,14 @@ GERMAN: dict[str, str] = {
     ),
     "shows the web page {url}": "zeigt die Webseite {url}",
     "loads a picture or style from {url}": "lädt ein Bild oder einen Stil von {url}",
+    "has a text that is only put together when it is shown and can load pictures from addresses not listed here": (
+        "enthält einen Text, der erst beim Anzeigen entsteht und Bilder von Adressen "
+        "laden kann, die hier nicht stehen"
+    ),
+    "uses the web address {url}": "nutzt die Webadresse {url}",
+    "uses an address that is only known when it runs": (
+        "nutzt eine Adresse, die erst beim Ausführen entsteht"
+    ),
     "has the web address {url} in a text": "enthält in einem Text die Adresse {url}",
     "opens the web page {url}": "öffnet die Webseite {url}",
     "uses the add-on {name}, which may run code": (
