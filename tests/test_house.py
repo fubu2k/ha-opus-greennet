@@ -1592,6 +1592,30 @@ console.log(JSON.stringify(rows.map(([, [name, { small }]]) => [name, small])));
     ]
 
 
+def test_the_page_finds_the_output_of_a_link() -> None:
+    """Home Assistant writes its IDs in small letters, the plan in capitals."""
+    told = _run(
+        """
+const STARTED = [];
+const house = {
+  _idOf(key) { ID },
+  _adopt(answer) { ADOPT },
+};
+house._adopt({ admin: true, automations: false, own: [], locked: [], floors: [],
+  symbols: {}, alarms: {}, heating: {}, links: [
+    { from: "ab1", to: { cd2: ["A"] }, outputs: { cd2: ["light.a"] } },
+    { from: null, to: { cd2: ["B"] } }] });
+console.log(JSON.stringify(house._linked));
+""",
+        ID="_idOf(key)",
+        ADOPT="_adopt(answer)",
+    )
+    assert told == [
+        {"from": "AB1", "to": {"CD2": ["A"]}, "outputs": {"CD2": ["light.a"]}},
+        {"from": None, "to": {"CD2": ["B"]}, "outputs": {}},
+    ]
+
+
 def test_what_happened_only_asks_the_history_of_home_assistant() -> None:
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
     assert 'const HISTORY = "history/history_during_period";' in script
