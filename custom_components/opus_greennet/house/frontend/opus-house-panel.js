@@ -2706,8 +2706,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
           this._refresh(true);
         } }, el("span", {}, el("b", {}, room || words.no_room), el("small", {}, alarm ? words.raised : this._roomText(live))), icon(open ? "mdi:chevron-up" : "mdi:chevron-down"));
         head.dataset.focus = `room ${room}`;
-        const lit = ids.filter((id) => this._lit(id).length);
-        const off = open && lit.length > 1 && this._button("btn toggle", "mdi:lightbulb-off-outline", words.room_lights_off, () => this._lightsOff(lit), { disabled: this._bulkBusy });
+        // A device of this room may have a lamp in the next one, which stays on.
+        const lamps = ids.flatMap((id) => this._lampsOf(id)).filter((lamp) => lamp.room === (room || "") && this._lit(lamp.id).length);
+        const off = open && lamps.length > 1 && this._button("btn toggle", "mdi:lightbulb-off-outline", words.room_lights_off, () => this._lightsOff(ids, room || ""), { disabled: this._bulkBusy });
         if (off) off.dataset.focus = `dark ${room}`;
         return el("section", { className: "card homeroom" }, head, ...(open ? live.flatMap(([id, now]) => this._homeDevice(id, now)) : []), off,
           off && this._bulkRefused && el("p", { role: "alert" }, words.refused));
