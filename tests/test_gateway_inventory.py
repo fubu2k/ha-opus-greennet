@@ -18,7 +18,11 @@ from custom_components.opus_greennet.api import (
 )
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.gateway.device_notices import DeviceNotices
-from custom_components.opus_greennet.gateway.inventory import DeviceInventory
+from custom_components.opus_greennet.gateway.inventory import (
+    UNKNOWN_DEVICE_LOOKUPS,
+    UNKNOWN_DEVICE_LOOKUPS_WAITING,
+    DeviceInventory,
+)
 from custom_components.opus_greennet.gateway.pairing import (
     DeviceInventoryError,
     DevicePairing,
@@ -75,7 +79,7 @@ class Bench:
             hass,
             client,
             EAG_ID,
-            DeviceNotices(hass, EAG_ID, "entry"),
+            DeviceNotices(hass, "entry"),
             config_entry_id="entry",
             get_profile=lambda _: None,
             local_travel_times=None,
@@ -227,6 +231,39 @@ async def test_an_unknown_sender_is_looked_up_once(bench: Bench) -> None:
     release.set()
     await asyncio.gather(*bench.inventory._tasks)
     assert list(bench.inventory.devices) == [LAMP]
+
+
+async def test_few_unknown_senders_are_looked_up_at_once(bench: Bench) -> None:
+    """Many strangers on the radio must not keep the gateway busy."""
+    bench.client.hold = asyncio.Event()
+    senders = [f"AA{number:06X}" for number in range(100)]
+    for sender in senders:
+        bench.inventory.lookup_unknown(sender)
+    await asyncio.sleep(0)
+
+    assert len(bench.client.sent) == UNKNOWN_DEVICE_LOOKUPS
+    accepted = UNKNOWN_DEVICE_LOOKUPS + UNKNOWN_DEVICE_LOOKUPS_WAITING
+    assert len(bench.inventory._tasks) == accepted
+
+    bench.client.hold.set()
+    await asyncio.gather(*bench.inventory._tasks, return_exceptions=True)
+    assert len(bench.client.sent) == accepted
+
+    # One that found no room is asked about when it is heard again.
+    bench.inventory.lookup_unknown(senders[-1])
+    await asyncio.gather(*bench.inventory._tasks, return_exceptions=True)
+    assert bench.client.sent[-1] == ("GET", f"/devices/{senders[-1]}")
+
+
+async def test_a_listed_device_needs_no_lookup_any_more(bench: Bench) -> None:
+    bench.client.hold = asyncio.Event()
+    for sender in ("AA000001", "AA000002", LAMP):
+        bench.inventory.lookup_unknown(sender)
+    await asyncio.sleep(0)
+    bench.list(_lamp())
+    bench.client.hold.set()
+    await asyncio.gather(*bench.inventory._tasks, return_exceptions=True)
+    assert ("GET", f"/devices/{LAMP}") not in bench.client.sent
 
 
 async def test_a_device_removed_during_its_lookup_stays_away(bench: Bench) -> None:

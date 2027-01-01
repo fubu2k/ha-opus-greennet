@@ -29,6 +29,7 @@ from ..const import (
     KEY_REPOSITIONING,
     KEY_STOP,
     KEY_SWITCH,
+    log_eurid,
     log_text,
 )
 from ..enocean_device import EnOceanDevice
@@ -97,6 +98,15 @@ class CoverMovement:
         return self.started_at + self.travel + self.grace
 
 
+@dataclass(slots=True)
+class _StoppedRun:
+    """What a stop ended that has not been acknowledged yet."""
+
+    movement: CoverMovement | None = None
+    # The fields whose status checks were cancelled.
+    fields: frozenset[str] = frozenset()
+
+
 class CommandFeedback:
     """Own the estimates of commands and the checks that follow them."""
 
@@ -137,6 +147,7 @@ class CommandFeedback:
         self._on_goals_changed = on_goals_changed
         self._on_command_answer = on_command_answer
         self._cover_movements: dict[tuple[str, int], CoverMovement] = {}
+        self._stopped_runs: dict[tuple[str, int], _StoppedRun] = {}
         # Origin and value of each cover position at the moment the integration
         # set it (diagnostics only). A position that differs from the recorded
         # value was written by an entity estimate.
@@ -201,6 +212,7 @@ class CommandFeedback:
     @callback
     def drop_estimates(self) -> None:
         """Drop estimates and delayed checks that assume a working gateway."""
+        self._stopped_runs.clear()
         for device_id, channel_id in list(self._cover_movements):
             self.end_movement(device_id, channel_id, notify=False)
         for device_id, channel_id in list(self._pending_reconciliation_queries):
@@ -215,6 +227,8 @@ class CommandFeedback:
 
     def cancel(self, device_id: str) -> None:
         """Drop the estimates of a device and everything that waits for its reports."""
+        for stopped_key in [key for key in self._stopped_runs if key[0] == device_id]:
+            del self._stopped_runs[stopped_key]
         for did, channel_id in list(self._cover_movements):
             if did == device_id:
                 self.end_movement(did, channel_id, notify=False)
@@ -327,6 +341,41 @@ class CommandFeedback:
                 self._schedule_cover_estimate_timeout((device_id, channel_id))
         self._show(device)
 
+    def prepare_stop(self, device_id: str, channel_id: int) -> None:
+        """Show a blind as stopped before the gateway has taken the stop.
+
+        ``stop_failed`` brings back what this ends, ``stop_accepted`` does not.
+        """
+        key = (device_id, channel_id)
+        run = self._stopped_runs.setdefault(key, _StoppedRun())
+        run.movement = self._cover_movements.get(key) or run.movement
+        run.fields |= self._pending_reconciliation_fields.get(key, frozenset())
+        self.stop_movement(device_id, channel_id)
+        self.cancel_checks(device_id, channel_id)
+
+    def stop_accepted(self, device_id: str, channel_id: int) -> None:
+        """Forget what a stop ended: the gateway took it."""
+        self._stopped_runs.pop((device_id, channel_id), None)
+
+    def stop_failed(self, device_id: str, channel_id: int) -> None:
+        """Watch the run again that a failed stop may not have ended.
+
+        The blind can go on to its target. Without the checks a lost report
+        would leave it where it was at the stop.
+        """
+        run = self._stopped_runs.pop((device_id, channel_id), None)
+        device = self._get_device(device_id)
+        if run is None or device is None or not self._is_available():
+            return
+        if (stopped := run.movement) is not None and stopped.accepted:
+            movement = self._start_movement(
+                device, channel_id, stopped.target, stopped.via
+            )
+            if movement is not None:
+                run.fields |= {KEY_POSITION}
+        if run.fields:
+            self.expect(device_id, channel_id, fields=set(run.fields))
+
     def _start_movement(
         self,
         device: EnOceanDevice,
@@ -338,6 +387,7 @@ class CommandFeedback:
         # time only applies while the channel is the one it saw before.
         known = device.channels.get(channel_id)
         key = (device.device_id, channel_id)
+        self._stopped_runs.pop(key, None)
         previous = self._cover_movements.get(key)
         if previous is not None and previous.target == target and previous.via == via:
             # An outbound echo must not extend the same movement's deadline.
@@ -453,8 +503,11 @@ class CommandFeedback:
             if channel_id is None:
                 continue
             if function.get("key") == KEY_STOP and function.get("value") == "true":
-                self.stop_movement(device.device_id, channel_id)
-                self.cancel_checks(device.device_id, channel_id)
+                if only_new:
+                    self.prepare_stop(device.device_id, channel_id)
+                else:
+                    self.stop_movement(device.device_id, channel_id)
+                    self.cancel_checks(device.device_id, channel_id)
             elif function.get("key") == KEY_POSITION:
                 target = EnOceanDevice._parse_integer(
                     function.get("value"), minimum=0, maximum=100
@@ -474,6 +527,7 @@ class CommandFeedback:
         confirmed = protocol.confirmed_fields_by_channel(functions)
         for channel_id, fields in confirmed.items():
             if KEY_POSITION in fields:
+                self._stopped_runs.pop((device_id, channel_id), None)
                 self._runs.position_reported(device_id, channel_id)
                 self.end_movement(device_id, channel_id, notify=False)
                 self._cancel_cover_estimate_timeout((device_id, channel_id))
@@ -746,7 +800,7 @@ class CommandFeedback:
     ) -> asyncio.Task[None]:
         """Own every background operation until unload."""
         task = self._hass.async_create_background_task(
-            coroutine, f"{DOMAIN} {self._eag_id} {name}"
+            coroutine, f"{DOMAIN} {log_eurid(self._eag_id)} {name}"
         )
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)

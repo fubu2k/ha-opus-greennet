@@ -83,6 +83,11 @@ class BackupKeys(ManagerCore):
         if len(new) < MIN_PASSWORD_LENGTH:
             raise JobError(too_short())
         self.raise_if_busy()
+        if self._importing:
+            # It would keep the old password without being counted.
+            raise JobError(
+                tr("Something is already running. Wait until it has finished.")
+            )
         self._rekeying = True
         try:
             key = (await self.async_backup_key()).key

@@ -33,7 +33,6 @@ from .manager_parts.common import (
     _hand_over,
     _input,
     _is_about,
-    _is_small,
     _is_waiting,
     _kept,
     _load_blueprint,
@@ -48,6 +47,7 @@ from .manager_parts.common import (
     _say_plan,
     _shown,
     _unread,
+    _yaml_tags,
 )
 from .manager_parts.core import ManagerCore
 from .manager_parts.jobs import Jobs
@@ -92,7 +92,6 @@ __all__ = [
     "_hand_over",
     "_input",
     "_is_about",
-    "_is_small",
     "_is_waiting",
     "_kept",
     "_load_blueprint",
@@ -107,6 +106,7 @@ __all__ = [
     "_say_plan",
     "_shown",
     "_unread",
+    "_yaml_tags",
     "emergency_sheet",
     "keys",
     "lacks_common_parts",

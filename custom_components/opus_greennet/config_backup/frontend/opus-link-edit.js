@@ -207,12 +207,23 @@ export const GERMAN = {
   "Write these links now?": "Diese Verknüpfungen jetzt schreiben?",
   "The present links of all these devices are saved first, so you can undo this.":
     "Vorher werden die jetzigen Verknüpfungen aller dieser Geräte gesichert, du kannst es also rückgängig machen.",
+  "The present links of all these devices are saved first. But the page cannot completely take back the first link of a device. That applies to: {names}.":
+    "Vorher werden die jetzigen Verknüpfungen aller dieser Geräte gesichert. Die erste Verknüpfung eines Geräts kann die Seite aber nicht ganz zurücknehmen. Das betrifft: {names}.",
   "From then on the buttons work directly, also without Home Assistant.":
     "Danach wirken die Taster direkt, auch ohne Home Assistant.",
 };
 
 const KINDS = ["link_check", "link_restore"];
 const FIND = "opus_greennet/link_plan/find_button";
+
+/** What is saved before writing, and whether an undo can take all of it back. */
+export const savedFirst = (devices, t) => {
+  const names = devices.filter((device) => device.first_link).map((device) => device.name).join(", ");
+  return names
+    ? t("The present links of all these devices are saved first. But the page cannot completely take back the first link of a device. That applies to: {names}.", { names })
+    : t("The present links of all these devices are saved first, so you can undo this.");
+};
+
 export const ROCKERS = [["A", "A0AI"], ["B", "B0BI"], ["C", "C0CI"], ["D", "D0DI"], ["all", "all"]];
 const WALL_SWITCHES = ["F6-02-01", "F6-03-01"];
 const SENDER_KINDS = { button: "Wall switch", motion: "Motion detector" };
@@ -1114,7 +1125,7 @@ export class LinkEditView {
       t("To: {gateway}", { gateway: gateway.title }),
       job.result.devices.filter((device) => device.changes.length).map((device) => device.name).join(", "),
       left.length > 0 && t("By hand: {names}. Something is left for you to do there, the check says what.", { names: left.join(", ") }),
-      t("The present links of all these devices are saved first, so you can undo this."),
+      savedFirst(job.result.devices, t),
       t(this._receiver ? "These devices go on reporting to the gateway in use." : "From then on the buttons work directly, also without Home Assistant."),
     ].filter(Boolean), t("Write"), () => this._run(() => this._page._ws("gateway_restore", { check_id: job.id })));
   }

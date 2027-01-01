@@ -8,7 +8,7 @@ from contextlib import suppress
 from typing import Any
 
 from ...const import CONF_EAG_ID, DOMAIN
-from ...coordinator import mask_gateway_identifiers
+from ...coordinator import gateway_mask
 from ...device_notes import device_notes
 from ...floor_plan.store import Floor, FloorPlanError, async_floors
 from ...without_ha.outputs import async_outputs
@@ -46,16 +46,21 @@ class BackupManager(NightlyBackup):
     ) -> dict[str, Any]:
         """Return the names of what a Home Assistant backup holds."""
         saved, _ = await self._async_load(backup_id, password)
-        shown = {
-            "contents": _contents(saved),
-            "skipped": saved.get("skipped") or [],
-            "details": {
-                **describe_ha(saved),
-                "other_time": other_time(backup_id, created_time(saved)),
-                "undo": undo_home.KEY in saved,
-            },
-        }
-        return sendable(_masked(shown, self._ha_mask(saved)))
+        mask = self._ha_mask(saved)
+
+        def show() -> dict[str, Any]:
+            shown = {
+                "contents": _contents(saved),
+                "skipped": saved.get("skipped") or [],
+                "details": {
+                    **describe_ha(saved),
+                    "other_time": other_time(backup_id, created_time(saved)),
+                    "undo": undo_home.KEY in saved,
+                },
+            }
+            return sendable(_masked(shown, mask))
+
+        return await self.async_executor(show)
 
     async def async_gateway_show(
         self, backup_id: str, password: str, entry_id: str | None = None
@@ -206,9 +211,7 @@ class BackupManager(NightlyBackup):
         entry = self.hass.config_entries.async_get_entry(entry_id or "")
         title = entry.title if entry else f"Gateway {eurid or ''}"
         notes = device_notes(entry) if entry else {}
-
-        def mask(text: str) -> str:
-            return mask_gateway_identifiers(text, *ids)
+        mask = gateway_mask(*ids)
 
         try:
             name = file_name(backup.get("created"), title, kind, ids)
@@ -230,6 +233,7 @@ class BackupManager(NightlyBackup):
             try:
                 await self.async_executor(self.store.delete, backup_id)
                 await self.open_parts.async_clear(backup_id)
+                await self.automatic.async_tell_kept()
                 if self.job is not None and _is_about(self.job, backup_id):
                     # What it made or found cannot be looked at or written any more.
                     self.job = None
@@ -252,7 +256,12 @@ class BackupManager(NightlyBackup):
             raise BackupFileError(
                 tr("Something is already running. Wait until it has finished.")
             )
-        backup_id = await self.async_executor(self.store.import_file, data, name)
+        # Nor may the password change before the file is stored.
+        self._importing += 1
+        try:
+            backup_id = await self.async_executor(self.store.import_file, data, name)
+        finally:
+            self._importing -= 1
         await self.automatic.async_note(UPLOADS, backup_id)
         self.async_state_changed()
         self.copies.async_soon()
