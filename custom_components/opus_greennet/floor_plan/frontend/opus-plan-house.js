@@ -323,7 +323,7 @@ export const withHouse = (Base) => class extends Base {
     const within = (one, other) => one[0] >= other[0] && one[1] >= other[1] && one[2] <= other[2] && one[3] <= other[3];
     const ofRoom = (box) => box.map((line, wall) => line * (wall % 2 ? paper.height : paper.width));
     const seen = (node) => node.getClientRects().length > 0;
-    const taken = [...this._paper.querySelectorAll(".mark .dot, .mark .measured, .mark .degrees, .crowd .ring")].filter(seen).map((node) => [node.closest(".mark"), boxOf(node)]);
+    const taken = [...this._paper.querySelectorAll(".mark .dot, .mark .measured, .mark .degrees, .crowd .ring")].filter(seen).map((node) => [node.closest(".mark"), boxOf(node), node.closest(".crowd")]);
     const free = (box, own) => !taken.some(([of, other]) => (of !== own || !own) && meets(box, other));
     const text = document.createRange();
     for (const label of this._paper.querySelectorAll(".label:not(.middle):not(.wide)")) {
@@ -339,12 +339,27 @@ export const withHouse = (Base) => class extends Base {
       let box = null;
       let way = null;
       // Close to its corner, a little smaller if that is enough; then further into the room. 10px only where nothing else is left.
-      for (const [size, near] of [[1, true], [0.9, true], [0.8, true], [1, false], [Math.min(1, 10 / full), false]]) {
+      for (const [size, near, top] of [[1, true], [0.9, true], [0.8, true], [1, false], [Math.min(1, 10 / full), false], [Math.min(1, 10 / full), false, true]]) {
         if (size < 1 && near && full * size < 11) continue;
+        // The space kept for a blind above is not needed where the blind went into the circle of its room.
+        if (top) label.classList.remove("under");
         label.style.fontSize = `${full * size}px`;
         box = measure();
         way = WAYS.find(([x, y]) => (!near || x + y <= 24) && free(moved(box, x, y), null) && (!(x || y) || within(moved(box, x, y), room)));
         if (way) break;
+      }
+      if (!way) {
+        // A circle stands for the whole room, not for one place in it: it makes way for the name.
+        const inside = [room[0] - 8, room[1] - 8, room[2] + 8, room[3] + 8];
+        const under = taken.filter(([, other]) => meets(box, other));
+        const [circle] = under;
+        const aside = under.length === 1 && circle[2] && WAYS.map(([x, y]) => moved(circle[1], x, y))
+          .find((spot) => !meets(box, spot) && within(spot, inside) && !taken.some((one) => one !== circle && meets(one[1], spot)));
+        if (aside) {
+          circle[2].style.translate = `${aside[0] - circle[1][0]}px ${aside[1] - circle[1][1]}px`;
+          circle[1] = aside;
+          way = [0, 0];
+        }
       }
       // A name across a device would hide both of them. The room tells its name when it is opened.
       label.classList.toggle("covered", !way);

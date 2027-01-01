@@ -1833,4 +1833,6 @@ def test_names_of_devices_are_placed_and_never_cut() -> None:
     # On a phone of 360 pixels the name of a room lay across its light.
     placed = script.split("\n  _placeNames() {", 1)[1].split("\n  }\n", 1)[0]
     assert 'label.classList.toggle("covered", !way);' in placed
+    # Before the name is left out, the circle of its room moves aside.
+    assert placed.index("circle[2].style.translate") < placed.index('"covered", !way')
     assert ".sheet .label.covered { visibility: hidden; }" in script
