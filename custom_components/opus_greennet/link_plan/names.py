@@ -14,11 +14,11 @@ import probatio as vol
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
 from ..const import DOMAIN
 from ..coordinator import OpusGreenNetCoordinator
+from ..stores import Store
 from .plan import async_unknown_switch
 
 COMMAND_NAME = f"{DOMAIN}/link_plan/name_switch"
@@ -44,7 +44,7 @@ async def _async_save(
     """Save the names and return whether they are really there."""
     try:
         await store(hass, entry_id).async_save(names)
-        # Home Assistant only logs it when a file cannot be written.
+        # A file that cannot be written is only logged (see stores.py).
         return await store(hass, entry_id).async_load() == names
     except OSError, HomeAssistantError:
         return False
