@@ -447,12 +447,14 @@ Looking for an automation you can import? Browse the
 What stays on purpose, so that a backup can still be opened later:
 
 - the folder `opus_greennet_backups` in the configuration folder,
-- the settings of the backup page: the files `.storage/opus_greennet.*`,
+- the key pair and the settings of the backup page: the files
+  `.storage/opus_greennet.*`, among them `opus_greennet.backup_key`,
 - blueprints you imported, and automations made with them.
 
 The saved address and password of the gateway are removed with the entry. Home
 Assistant backups made earlier still contain them. To remove the rest as well,
-stop Home Assistant and delete the files named above.
+stop Home Assistant and delete the files named above. **Without the key pair and
+its password, encrypted backups cannot be opened any more.**
 
 ## Contributing
 

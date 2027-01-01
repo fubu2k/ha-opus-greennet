@@ -441,7 +441,8 @@ class BackupStore:
 
         Only the locked private key in each file is replaced, the backup itself
         stays as it is. Returns how many files now have the new password and
-        how many keep another one, which this password did not open. Backups
+        how many keep another one, which this password did not open or which could
+        not be read. Backups
         with a password of their own, from before the key pair, are not counted.
         """
         if not self.folder.is_dir():
@@ -457,8 +458,17 @@ class BackupStore:
                 if path.stat().st_size > MAX_FILE_BYTES:
                     continue
                 data = path.read_bytes()
-            except OSError:
+            except FileNotFoundError:
                 # Deleted just now: the others still get the password.
+                continue
+            except OSError as err:
+                # It is still there and keeps the old password.
+                _LOGGER.warning(
+                    "%s cannot be read and keeps its password: %s",
+                    path.name,
+                    type(err).__name__,
+                )
+                kept += 1
                 continue
             if not keys.is_sealed(data):
                 continue

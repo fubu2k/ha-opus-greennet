@@ -405,6 +405,8 @@ class BackupManager:
         self.keys = KeyStore(hass)
         # A new password is being given to the backups: nothing else may write.
         self._rekeying = False
+        # How many uploads are being stored.
+        self._importing = 0
         self.job: dict[str, Any] | None = None
         self._task: asyncio.Task[None] | None = None
         self._deleting = False
@@ -1033,6 +1035,11 @@ class BackupManager:
         if len(new) < MIN_PASSWORD_LENGTH:
             raise JobError(too_short())
         self._raise_if_busy()
+        if self._importing:
+            # It would keep the old password without being counted.
+            raise JobError(
+                tr("Something is already running. Wait until it has finished.")
+            )
         self._rekeying = True
         try:
             key = (await self.async_backup_key()).key
@@ -1619,7 +1626,12 @@ class BackupManager:
             raise BackupFileError(
                 tr("Something is already running. Wait until it has finished.")
             )
-        return await self.async_executor(self.store.import_file, data, name)
+        # Nor may the password change before the file is stored.
+        self._importing += 1
+        try:
+            return await self.async_executor(self.store.import_file, data, name)
+        finally:
+            self._importing -= 1
 
 
 def _contents(backup: dict[str, Any]) -> dict[str, list[str]]:
