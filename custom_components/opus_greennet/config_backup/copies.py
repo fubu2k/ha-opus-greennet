@@ -411,7 +411,7 @@ class StorageCopies:
         self._manager.async_state_changed()
 
     @callback
-    def _async_failed(self, error: str, state: str | None) -> None:
+    def _async_failed(self, error: str, state: str | None = None) -> None:
         """Say so, and try again later.
 
         The state may change from one attempt to the next, so it is no news by itself.
