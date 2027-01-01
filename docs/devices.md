@@ -1003,6 +1003,9 @@ way; remove the integration entry instead.
 
 ## Finding an actuator
 
+The quickest way is the page in the sidebar: **Find a device** on **Start** lists what can be searched, a tap on a device asks
+and **Switch briefly** does it. It is also in the card of every such device under **Devices**. Both follow the rules below.
+
 *Settings → Devices & services → Opus GreenNet Bridge → Find actuator* shows which
 actuator belongs to a name: it is switched over for about two seconds and then
 back. Only administrators can open the dialog, and it asks before every
