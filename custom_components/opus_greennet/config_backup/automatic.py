@@ -21,10 +21,10 @@ from homeassistant.core import CALLBACK_TYPE, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later, async_track_time_change
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
+from ..stores import Store
 from .errors import JobError, sendable
 from .fingerprint import Changes, Fingerprint, fingerprint, merge
 from .gateway_engine import (
