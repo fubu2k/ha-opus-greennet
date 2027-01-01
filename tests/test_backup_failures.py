@@ -1072,9 +1072,9 @@ async def test_half_an_emoji_does_not_cost_the_backup(
     assert job["state"] == "done", job
     # Home Assistant could not send it otherwise, and the page would wait forever.
     assert json.dumps(job, ensure_ascii=False).encode()
-    assert ("Lamp ?" in "\n".join(job["lines"])) is radio
+    assert ("Lamp:" in "\n".join(job["lines"])) is radio
     shown = await jobs.async_gateway_show(job["result"]["backup_id"], PASSWORD)
-    assert "Lamp ?" in [device["name"] for device in shown["devices"]]
+    assert "Lamp" in [device["name"] for device in shown["devices"]]
 
 
 # -- reading the gateway -------------------------------------------------------------

@@ -908,7 +908,7 @@ async def test_half_an_emoji_in_a_name_harms_nothing(
     """The page gets its answer and the file is written."""
     await ready.automatic.async_set(True, **KEEP)
     gateway.devices[1] = _actuator("0511A003") | {"friendlyId": "Lamp \ud83d"}
-    assert (await _night(ready))["new"] == ["Lamp ?"]
+    assert (await _night(ready))["new"] == ["Lamp"]
     json.dumps(await ready.async_info(), ensure_ascii=False).encode()
     again = BackupManager(hass)
     assert (await _night(again))["outcome"] == "unchanged"
