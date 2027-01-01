@@ -705,8 +705,12 @@ async def test_outages_during_a_leak_do_not_hide_a_second_leak(
         hass.states.async_set(LEAK, "unavailable")
         await asyncio.sleep(0.02)
         assert _runs(hass) == 1
+        warned = len(messages)
         hass.states.async_set(LEAK, "on")
-        await asyncio.sleep(0.02)
+        # The new run warns, and the one before it ends.
+        await wait_until(
+            lambda warned=warned: len(messages) > warned and _runs(hass) == 1
+        )
     before = len(messages)
     hass.states.async_set(SECOND_LEAK, "on")
     await _settle()
