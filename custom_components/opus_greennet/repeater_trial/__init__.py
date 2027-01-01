@@ -17,6 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util.hass_dict import HassKey
 
+from ..admin_stream import async_still_admin
 from ..bridge_page import Tab, async_add_tab, async_serve_module
 from ..const import DOMAIN
 from ..page_log import logged, logged_async
@@ -78,6 +79,8 @@ def _handle_subscribe(
 
     @callback
     def _send(*_args: object) -> None:
+        if not async_still_admin(connection, msg["id"]):
+            return
         connection.send_event(msg["id"], sendable(trial.async_state()))
 
     ends = (
