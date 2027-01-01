@@ -71,8 +71,9 @@ directions).
 1. Update the integration and restart Home Assistant.
 2. At the first start the entry looks for its gateway in the local network
    (mDNS, a few seconds). If exactly one OPUS gateway is announced, its address
-   is stored. Nothing is sent to it yet: an announcement proves nothing, and
-   the entry only knows the vendor default password.
+   is suggested in the next step. It is not stored and nothing is sent to it
+   yet: any device can announce itself, and the entry only knows the vendor
+   default password.
 3. The entry reports **Re-authentication required**. Check the port and
    username. Legacy defaults are port `8080`, username `admin` and the
    gateway EURID in capital letters for the password.

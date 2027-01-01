@@ -10,14 +10,18 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import logging
+import socket
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant import config_entries
+from homeassistant.const import EVENT_HOMEASSISTANT_CLOSE
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from zeroconf import IPVersion, ServiceStateChange
 
 from custom_components.opus_greennet import async_setup_entry
@@ -27,13 +31,18 @@ from custom_components.opus_greennet.discovery import (
     LOCAL_NETWORKS,
     ZEROCONF_TYPE,
     async_browse_gateway_hosts,
+    async_get_basic_session,
     async_local_networks,
+    async_read_gateway_id,
     async_resolve_host,
     is_local_address,
     parse_host_literal,
 )
 from tests.fake_gateway import FakeGateway
-from tests.ha_helpers import setup_bridge
+from tests.ha_helpers import (
+    setup_bridge,
+    submit_connection,
+)
 from tests.test_config_flow import _entry_with_legacy_mqtt_data
 from tests.test_discovery import _announcement
 from tests.test_init import ENTRY_DATA, _mock_setup
@@ -210,17 +219,15 @@ async def test_user_flow_refuses_a_public_address_and_recovers(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     with patch(f"{CONFIG_FLOW}.async_read_gateway_id") as read_gateway_id:
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {**gateway.config, "host": host}
+        result = await submit_connection(
+            hass, result["flow_id"], {**gateway.config, "host": host}
         )
     # No request, and so no credentials, left Home Assistant.
     read_gateway_id.assert_not_called()
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"host": "host_not_local"}
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], gateway.config
-    )
+    result = await submit_connection(hass, result["flow_id"], gateway.config)
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
@@ -235,8 +242,8 @@ async def test_user_flow_refuses_a_name_with_any_public_address(
         patch(f"{CONFIG_FLOW}.async_resolve_host", AsyncMock(return_value=resolved)),
         patch(f"{CONFIG_FLOW}.async_read_gateway_id") as read_gateway_id,
     ):
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {**gateway.config, "host": "gateway.example.org"}
+        result = await submit_connection(
+            hass, result["flow_id"], {**gateway.config, "host": "gateway.example.org"}
         )
     read_gateway_id.assert_not_called()
     assert result["errors"] == {"host": "host_not_local"}
@@ -252,15 +259,13 @@ async def test_user_flow_treats_an_unresolvable_name_as_unreachable(
         patch(f"{CONFIG_FLOW}.async_resolve_host", AsyncMock(return_value=[])),
         patch(f"{CONFIG_FLOW}.async_read_gateway_id") as read_gateway_id,
     ):
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {**gateway.config, "host": "gateway.example.org"}
+        result = await submit_connection(
+            hass, result["flow_id"], {**gateway.config, "host": "gateway.example.org"}
         )
     read_gateway_id.assert_not_called()
     assert result["errors"] == {"base": "cannot_connect"}
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], gateway.config
-    )
+    result = await submit_connection(hass, result["flow_id"], gateway.config)
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
@@ -270,14 +275,14 @@ async def test_reauth_refuses_a_public_address_and_recovers(
     entry = await _entry_with_legacy_mqtt_data(hass, gateway.eurid)
     flow_id = hass.config_entries.flow.async_progress_by_handler(DOMAIN)[0]["flow_id"]
     with patch(f"{CONFIG_FLOW}.async_read_gateway_id") as read_gateway_id:
-        result = await hass.config_entries.flow.async_configure(
-            flow_id, {**gateway.config, "host": "8.8.8.8"}
+        result = await submit_connection(
+            hass, flow_id, {**gateway.config, "host": "8.8.8.8"}
         )
     read_gateway_id.assert_not_called()
     assert result["errors"] == {"host": "host_not_local"}
     assert "host" not in entry.data
 
-    result = await hass.config_entries.flow.async_configure(flow_id, gateway.config)
+    result = await submit_connection(hass, flow_id, gateway.config)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
     await hass.async_block_till_done()
@@ -297,16 +302,14 @@ async def test_reconfigure_refuses_a_public_address_and_recovers(
         },
     )
     with patch(f"{CONFIG_FLOW}.async_read_gateway_id") as read_gateway_id:
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {**gateway.config, "host": "8.8.8.8"}
+        result = await submit_connection(
+            hass, result["flow_id"], {**gateway.config, "host": "8.8.8.8"}
         )
     read_gateway_id.assert_not_called()
     assert result["errors"] == {"host": "host_not_local"}
     assert entry.data["host"] == original_host
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], gateway.config
-    )
+    result = await submit_connection(hass, result["flow_id"], gateway.config)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
 
@@ -428,7 +431,11 @@ async def test_an_existing_entry_whose_host_name_resolves_to_a_public_address_wa
     coordinator.async_unload = AsyncMock()
     coordinator.async_restore_setting_guards = AsyncMock()
     host = "opusshgw.example.org"
-    entry = SimpleNamespace(entry_id="entry-id", data={**ENTRY_DATA, "host": host})
+    entry = SimpleNamespace(
+        entry_id="entry-id",
+        data={**ENTRY_DATA, "host": host},
+        async_on_unload=MagicMock(),
+    )
     coordinator_patch, session_patch = _mock_setup(coordinator)
     hass = MagicMock()
     with (
@@ -551,9 +558,117 @@ async def test_user_flow_accepts_a_name_with_an_on_link_global_address(
             AsyncMock(side_effect=OpusConnectionError("nothing there")),
         ) as read_gateway_id,
     ):
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {**gateway.config, "host": "opusshgw.fritz.box"}
+        result = await submit_connection(
+            hass, result["flow_id"], {**gateway.config, "host": "opusshgw.fritz.box"}
         )
     # The local check passed; the connection itself was attempted.
     read_gateway_id.assert_awaited_once()
     assert result["errors"] == {"base": "cannot_connect"}
+
+
+# ── the connection itself ───────────────────────────────────────────────────
+
+
+def _resolves(*addresses: str):
+    """Let every host name lead to ``addresses``."""
+    return patch(
+        f"{DISCOVERY}.async_resolve_host",
+        AsyncMock(return_value=[ipaddress.ip_address(a) for a in addresses]),
+    )
+
+
+def _shared_connector(hass: HomeAssistant, *addresses: str):
+    """Let Home Assistant's shared session resolve every name to ``addresses``."""
+    return patch.object(
+        async_get_clientsession(hass).connector,
+        "_resolve_host",
+        AsyncMock(
+            side_effect=lambda host, port, traces=None: [
+                {
+                    "hostname": host,
+                    "host": address,
+                    "port": port,
+                    "family": socket.AF_INET6 if ":" in address else socket.AF_INET,
+                    "proto": 0,
+                    "flags": 0,
+                }
+                for address in addresses
+            ]
+        ),
+    )
+
+
+async def test_a_name_that_leads_elsewhere_later_gets_no_password(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """The check before the setup says nothing about the next connection."""
+    # The device behind the other address is the fake gateway: everything that
+    # was sent to it would be recorded.
+    data = {**gateway.config, "host": "opusshgw.example.org"}
+    with (
+        _shared_connector(hass, "127.0.0.1"),
+        patch(f"{DISCOVERY}.LOCAL_NETWORKS", (ipaddress.ip_network("10.0.0.0/8"),)),
+        pytest.raises(OpusConnectionError),
+    ):
+        await async_read_gateway_id(hass, data)
+    assert gateway.requests == []
+
+
+@pytest.mark.parametrize(
+    "addresses", [("127.0.0.1",), ("8.8.8.8", "127.0.0.1"), ("::1", "127.0.0.1")]
+)
+async def test_a_name_is_connected_at_its_local_addresses(
+    hass: HomeAssistant, gateway: FakeGateway, addresses: tuple[str, ...]
+) -> None:
+    """One that does not answer is followed by the next."""
+    data = {**gateway.config, "host": "opusshgw.local"}
+    with _shared_connector(hass, *addresses):
+        assert await async_read_gateway_id(hass, data) == gateway.eurid
+
+
+async def test_the_session_offers_only_checked_addresses_to_a_connection(
+    hass: HomeAssistant,
+) -> None:
+    session = async_get_basic_session(hass)
+    assert async_get_basic_session(hass) is session
+    resolve = session.connector._resolver.resolve
+    with _resolves("192.168.1.5", "8.8.8.8", "fe80::1%2", "2001:4860:4860::8888"):
+        found = await resolve("opusshgw.local", 8080)
+    assert [(entry["host"], entry["port"], entry["family"]) for entry in found] == [
+        ("192.168.1.5", 8080, socket.AF_INET),
+        ("fe80::1%2", 8080, socket.AF_INET6),
+    ]
+    for addresses in ((), ("8.8.8.8",)):
+        with _resolves(*addresses), pytest.raises(OSError, match="local network"):
+            await resolve("opusshgw.local", 8080)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_CLOSE)
+    await hass.async_block_till_done()
+    assert session.closed
+
+
+async def test_the_notice_follows_the_name_of_a_running_entry(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    with (
+        _shared_connector(hass, "127.0.0.1"),
+        patch.object(gateway, "host", "GW.local"),
+    ):
+        entry = await setup_bridge(hass, gateway)
+    assert entry.state is config_entries.ConfigEntryState.LOADED
+    issue = (DOMAIN, f"non_local_gateway_address_{entry.entry_id}")
+    issues = ir.async_get(hass)
+    resolve = async_get_basic_session(hass).connector._resolver.resolve
+    with _resolves("8.8.8.8"):
+        with pytest.raises(OSError, match="local network"):
+            await resolve("other.local")
+        assert issues.async_get_issue(*issue) is None
+        with pytest.raises(OSError, match="local network"):
+            await resolve("gw.local")
+    assert issues.async_get_issue(*issue) is not None
+    # A name that does not resolve for a moment says nothing.
+    with _resolves(), pytest.raises(OSError, match="local network"):
+        await resolve("gw.local")
+    assert issues.async_get_issue(*issue) is not None
+    with _resolves("192.168.1.5"):
+        await resolve("gw.local")
+    assert issues.async_get_issue(*issue) is None

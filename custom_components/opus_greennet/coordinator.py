@@ -356,6 +356,7 @@ class OpusGreenNetCoordinator:
             usage=self.usage,
             get_device=self.get_device,
             show=self._dispatch_state,
+            read_unlock_answer=self._inventory.read_unlock_answer,
         )
         self._pairing = DevicePairing(
             client,
@@ -466,8 +467,7 @@ class OpusGreenNetCoordinator:
         # metadata refresh runs once before setup returns, so entities start
         # with their movement times. It is not authoritative: live state stays
         # with the stream, and newer telegram metadata is kept (B-5). A failure
-        # is only logged; the 30 min refresh tries again. No radio telegram is
-        # sent.
+        # is only logged; the 30 min refresh tries again. No radio telegram.
         await self._inventory.async_refresh()
 
     async def async_unload(self) -> None:

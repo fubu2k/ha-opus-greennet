@@ -27,25 +27,31 @@ integration checks each address before requesting `/system/info`.
     lists every configured gateway that cannot be reached, and a new one. Only
     the credentials of the gateway you choose are sent; if the gateway reports
     the entry's EURID, the address is updated. If it is another gateway, you
-    can choose again. If the address cannot be checked, nothing changes and
-    you can try again.
+    can choose again. If a WebUI 2026 gateway answers there, the stored password
+    is not sent, because it needs another login. If the address cannot be
+    checked, nothing changes and you can try again.
 - **Entry of the former MQTT setup** (EURID only): handled like an entry of
   the earlier generation, with the vendor default credentials (`admin`,
-  password = EURID) after the confirmation. When such an entry is set up,
-  the only announced gateway is stored as its address without contacting it,
-  and the re-authentication form asks to confirm address and password.
+  password = EURID) after the confirmation. The re-authentication of such an
+  entry suggests the address of the only announced gateway without contacting
+  it, says that nobody has checked it, and asks for the password.
 - **New gateway:** offered under **Discovered** with its address; the user
   enters the password.
 
 Discovery only reads `/system/info`; it sends no radio telegram. IPv6-only
 announcements are ignored.
 
-When a gateway is added by hand, the integration first asks the HTTPS port
-without credentials whether a WebUI 2026 gateway answers (port 443 when the
-default port 8080 is entered). Setup permits the legacy HTTP connection if
-the HTTPS port refuses the connection or a custom port speaks plain HTTP.
-Timeouts, unexpected HTTPS replies, other TLS errors and unreadable
-certificates stop setup before any password is sent. A gateway that is already
+When a gateway is added, the integration first asks without credentials whether a
+WebUI 2026 gateway answers: on port 443 when the default port 8080 is entered, and
+on both the entered port and 443 for any other port. Setup permits the legacy HTTP
+connection if the HTTPS port refuses the connection or a custom port speaks plain
+HTTP and nothing on 443 answers as WebUI 2026. Timeouts, unexpected HTTPS replies,
+other TLS errors and unreadable certificates stop setup before any password is sent.
+
+Before a user name or password goes unencrypted for the first time, a dialog names
+the address and says so. Firmware before 2.0 knows no other way, so there you only
+confirm it. If the gateway has WebUI 2026, close the dialog: something in the
+network keeps its HTTPS port from answering. A gateway that is already
 configured with HTTPS is not asked without it until you agree in a dialog of its
 own: the password would go unencrypted, and the remembered certificate is dropped.
 

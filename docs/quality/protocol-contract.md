@@ -378,8 +378,9 @@ had registered. **[HW][Test]**
   **[Code][Test]**
 - Entries of the former MQTT transport contain only `eag_id`. Their setup raises
   `ConfigEntryAuthFailed` (`gateway_address_required`); the reauthentication
-  flow asks for the address and keeps entry, devices and entities.
-  **[Code][Test]**
+  flow asks for the address and keeps entry, devices and entities. An address
+  that was only announced is suggested with a warning and never stored before
+  the gateway answered there as the configured one. **[Code][Test]**
 - Reauthentication and reconfiguration reject an address that answers with a
   different EURID (`wrong_gateway`); setup does the same for a stored address.
   **[Code][Test]**
@@ -394,19 +395,26 @@ had registered. **[HW][Test]**
   addresses; a name that does not resolve is `cannot_connect`. A zeroconf
   announcement or mDNS search result outside it is ignored
   (`not_local_address`), so stored or default credentials are never tried on it.
-  Entries stored with a public address still set up, log a warning and show
-  the repair notice. Every setup of such an entry (earlier generation only)
-  checks again, a host name by **all** the addresses it resolves to then, so a
-  name that later resolves elsewhere is noticed; the entry is not blocked. A
+  Entries stored with a public IP address still set up, log a warning and show
+  the repair notice. A host name of an entry of the earlier generation is judged
+  again at every setup and with every new connection, by **all** the addresses
+  it resolves to then. The connection uses only the local ones
+  (`async_get_basic_session`); without one it fails before anything is sent. A
   name that does not resolve (or not within `RESOLVE_HOST_SECONDS`) raises no
   notice **[Code][Test]**.
 - The config flow never sends credentials in clear text to a TLS service. The
   ports 443 and the port of a configured WebUI 2026 gateway are not tried over
   plain HTTP. Manual setup checks `GET /auth/setup-status` without
-  credentials on port 443 for default port 8080, or on the custom port entered.
-  Ambiguous HTTPS replies stop the flow. Legacy entries require confirmation
-  before using an address announced over mDNS
-  **[Code][Test]**.
+  credentials on port 443 for default port 8080, or on the custom port entered
+  and then on 443. Ambiguous HTTPS replies stop the flow, except on 443 behind
+  a custom port that speaks plain HTTP. A user name or password that has not
+  gone unencrypted before is sent over plain HTTP only after a dialog that
+  names the address (`unencrypted_new`). Legacy entries require confirmation
+  before using an address announced over mDNS, and their stored password is
+  not sent to one where a WebUI 2026 gateway answers **[Code][Test]**.
+- A gateway at a new address that reports the EURID of an entry pinned to
+  another certificate replaces address and certificate only after a dialog of
+  its own (`certificate_known`) **[Code][Test]**.
 - A running entry of the earlier generation whose gateway fails three health
   probes in a row is asked, at most every ten minutes, whether a WebUI 2026
   gateway answers at its address (`GET /auth/setup-status`, certificate

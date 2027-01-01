@@ -41,7 +41,10 @@ blueprint:
         - action: persistent_notification.create
           data:
             title: Water leak
-            message: "{{ trigger.to_state.name }} reports a water leak."
+            # This message is Markdown, and a name must not change how it looks.
+            message: >-
+              {{ trigger.to_state.name | regex_replace('([!-/:-@\\[-`{-~])', '\\\\\\1') }}
+              reports a water leak.
       selector:
         action:
     protection:

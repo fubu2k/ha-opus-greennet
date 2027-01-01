@@ -15,14 +15,21 @@ import pytest
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.auth.models import User
 from homeassistant.components.frontend import DATA_PANELS
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryState,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.dispatcher import (
+    async_dispatcher_connect,
+    async_dispatcher_send,
+)
 from homeassistant.setup import async_setup_component
 
 from custom_components.opus_greennet import blind_times, coordinator
@@ -1708,3 +1715,23 @@ async def test_cancelling_a_run_on_its_way_to_the_gateway_still_stops_it(
     await times.async_cancel(session.number)
     await running
     assert _commands(gateway) == [{"position": "100"}, {"stop": "true"}]
+
+
+async def test_a_user_who_is_no_administrator_any_more_does_not_follow_the_measuring(
+    hass: HomeAssistant, gateway: FakeGateway, page: Any, admin: User
+) -> None:
+    gateway.devices = [_blind(**OLD)]
+    entry = await setup_bridge(hass, gateway)
+    times = async_blind_times(hass)
+    former = await hass.auth.async_create_user("Former", group_ids=["system-admin"])
+    async with page(former) as (call, _events):
+        known = len(times._listeners)
+        assert (await call("subscribe"))["success"]
+        assert len(times._listeners) == known + 1
+        # A changed entry is shown while the user is an administrator.
+        async_dispatcher_send(hass, SIGNAL_CONFIG_ENTRY_CHANGED, None, entry)
+        await hass.async_block_till_done()
+        assert len(times._listeners) == known + 1
+        await hass.auth.async_update_user(former, group_ids=["system-users"])
+        async_dispatcher_send(hass, SIGNAL_CONFIG_ENTRY_CHANGED, None, entry)
+        await wait_until(lambda: len(times._listeners) == known, 1)

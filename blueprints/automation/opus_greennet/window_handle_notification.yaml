@@ -56,8 +56,9 @@ blueprint:
         - action: persistent_notification.create
           data:
             title: Window
+            # This message is Markdown, and a name must not change how it looks.
             message: >-
-              {{ trigger.to_state.name }}: {{ state_translated(trigger.entity_id) }}
+              {{ trigger.to_state.name | regex_replace('([!-/:-@\\[-`{-~])', '\\\\\\1') }}: {{ state_translated(trigger.entity_id) }}
       selector:
         action:
 

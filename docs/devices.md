@@ -599,7 +599,9 @@ The gateway stores the answer as the handle's target state (status 202) and
 uses it at every request, also while the handle sleeps. Home Assistant sends it
 10 seconds after the last press; if the integration is reloaded before that, the
 action fails with a message and nothing is sent. The entity shows the
-stored answer, read from the device list at start-up; the attribute
+stored answer. It is read from the device list at start-up and every 30 minutes.
+If the gateway does not confirm a request, the entity is *unknown* until the
+answer was read from the gateway, which needs no radio. The attribute
 `bolt_locked` repeats the reported lock bolt. Quick changes settle for 10
 seconds (*locking* / *unlocking*) and only the last one is sent, because the
 gateway queues every answer for the sleeping handle.

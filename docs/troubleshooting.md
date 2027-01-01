@@ -42,13 +42,16 @@ ignored entry to see it again.
 ### "The gateway address is not in the local network"
 
 For gateways that use unencrypted HTTP, the integration checks the configured
-address during setup. If a host name is configured, it checks every address the
-name resolves to at that point. An entry with an address outside the local
-network still loads if it can connect, and **Settings → System → Repairs**
-shows this notice because the login can be read on the way. Choose
+address during setup, and a host name again with every new connection. An entry
+with an IP address outside the local network still loads if it can connect, and
+**Settings → System → Repairs** shows this notice because the login can be read
+on the way. A host name is connected only to those of its addresses that are in
+the local network. If it has none, nothing is sent and the gateway stays
+unavailable. Choose
 **Reconfigure** in the integration's menu and enter the gateway's local
 address, or reach the gateway through a VPN. The notice disappears the next
-time the integration loads with a local address.
+time the integration loads with a local address, or when the host name leads
+only to local addresses again.
 
 ### "The gateway will soon stop answering on its HTTP port"
 
