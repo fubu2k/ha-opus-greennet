@@ -485,6 +485,16 @@ const STYLE = `
     .views { order: -1; flex: 1 1 100%; }
     .views button { flex: 1; padding: 0 8px; }
     .controls select, .controls input[type=search] { flex-basis: 120px; }
+    /* The plan starts on the first screen: one row each, and what explains it stands below. */
+    .chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -10px; padding: 0 10px; scrollbar-width: none; }
+    .chips .chip { flex: none; }
+    .finder:not(.open) { justify-items: stretch; }
+    .finder:not(.open) .top { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+    .finder:not(.open) .btn { justify-content: center; padding: 0 8px; }
+    .links.notes { display: contents; }
+    .links.notes > .fine { order: 1; }
+    .canvas > .notes { display: contents; }
+    .canvas .legend { order: 1; }
     .room, .rest { padding: 14px 12px; border-radius: 18px; }
     .levels { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .level { padding: 10px 12px; font-size: 12.5px; }
@@ -1008,7 +1018,7 @@ class OpusLinkPlan extends HTMLElement {
     }
     short.push(t("without automations from Home Assistant"));
     fine.push(t("Not included: automations in Home Assistant, buttons on the actuator itself and the connection to the gateway."));
-    return el("div", { className: "notes" }, warnings.length > 0 && this._warning(warnings),
+    return el("div", { className: "notes links" }, warnings.length > 0 && this._warning(warnings),
       el("details", { className: "fine" }, el("summary", {}, short.join(" · ")), ...fine.map((text) => el("p", {}, text))));
   }
 
