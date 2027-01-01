@@ -1025,6 +1025,81 @@ async def test_old_automatic_backups_go(
     assert f"Old automatic backup removed: {ids['old']}" in caplog.text
 
 
+async def test_a_gateway_that_is_set_up_anew_keeps_its_full_backup(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    ready: BackupManager,
+) -> None:
+    """Its small backups must not push out the last one with all devices."""
+    devices = [_actuator(f"0511A{number:03d}") for number in range(1, 13)]
+    gateway.devices = devices
+    auto = ready.automatic
+    await auto.async_set(True, at="05:30", keep_last=2, keep_months=0)
+    (full,) = (backup["id"] for backup in ready.store.describe_all())
+    entry_id = ready.gateways()[0]["entry_id"]
+    issue_id = f"automatic_backups_kept_{entry_id}"
+    issues = ir.async_get(hass)
+
+    gateway.devices = devices[:11]
+    assert (await _night(ready))["outcome"] == "saved"
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
+    for count in range(1, 5):
+        gateway.devices = devices[:count]
+        assert (await _night(ready))["outcome"] == "saved"
+    assert ready.store.exists(full)
+    assert await auto.async_preview(keep_last=1, keep_months=0) == []
+    issue = issues.async_get_issue(DOMAIN, issue_id)
+    assert issue is not None
+    assert issue.translation_placeholders is not None
+    assert issue.translation_placeholders["backup"] == full
+    assert issue.translation_placeholders["before"] == "12"
+    assert issue.translation_placeholders["now"] == "4"
+
+    # Also after a restart, and until really all are back.
+    ir.async_delete_issue(hass, DOMAIN, issue_id)
+    again = BackupManager(hass)
+    await again.automatic.async_start()
+    again.automatic.async_stop()
+    assert issues.async_get_issue(DOMAIN, issue_id) is not None
+    gateway.devices = devices[:11]
+    assert (await _night(ready))["outcome"] == "saved"
+    assert ready.store.exists(full)
+    gateway.devices = devices
+    assert (await _night(ready))["outcome"] == "saved"
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
+    assert not ready.store.exists(full)
+
+
+async def test_deleting_the_full_backup_says_the_smaller_number_is_right(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    ready: BackupManager,
+) -> None:
+    """Then old ones go again."""
+    gateway.devices = [_actuator(f"0511A{number:03d}") for number in range(1, 5)]
+    auto = ready.automatic
+    await auto.async_set(True, at="05:30", keep_last=1, keep_months=0)
+    (full,) = (backup["id"] for backup in ready.store.describe_all())
+    entry_id = ready.gateways()[0]["entry_id"]
+    # Noted by a version that did not count the devices.
+    del (await auto._async_load())["gateways"][entry_id]["fullest"]
+    gateway.devices = gateway.devices[:1]
+    assert (await _night(ready))["outcome"] == "saved"
+    assert list(await auto.async_kept()) == [entry_id]
+    issues = ir.async_get(hass)
+    issue = issues.async_get_issue(DOMAIN, f"automatic_backups_kept_{entry_id}")
+    # Goes with the entry, like its other notices.
+    assert issue is not None and issue.data == {"config_entry_id": entry_id}
+
+    await ready.async_delete(full)
+    assert await auto.async_kept() == {}
+    issue_id = f"automatic_backups_kept_{entry_id}"
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
+    gateway.devices[0]["location"] = "Kitchen"
+    assert (await _night(ready))["outcome"] == "saved"
+    assert len(ready.store.describe_all()) == 1
+
+
 async def test_the_page_switches_it(
     hass: HomeAssistant,
     gateway: FakeGateway,

@@ -24,7 +24,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later, async_track_time_change
 from homeassistant.util import dt as dt_util
 
-from ..const import DOMAIN
+from ..const import DOMAIN, ISSUE_DATA_CONFIG_ENTRY_ID
 from ..stores import Store
 from .errors import ChangedMeanwhileError, JobError, sendable
 from .fingerprint import Changes, Fingerprint, fingerprint, merge
@@ -57,6 +57,9 @@ KEEP_MONTHS = 6
 MAX_KEEP_LAST = 50
 MAX_KEEP_MONTHS = 24
 ISSUE_FAILED = "automatic_backup_failed"
+# Backups of a gateway that lost at least this many devices, and a quarter of all.
+ISSUE_KEPT = "automatic_backups_kept"
+MANY_DEVICES = 3
 # What is read at night. All else is only asked for by a thorough backup.
 NIGHTLY_PATHS = ("/system/info", "/devices", "/devices/states")
 
@@ -84,6 +87,26 @@ def expendable(
             kept.add(backup_id)
         months.add(month)
     return [backup_id for backup_id in newest if backup_id not in kept]
+
+
+def _fullest(
+    before: Mapping[str, Any] | None, backup_id: str, devices: int, complete: bool
+) -> dict[str, Any]:
+    """Return which backup holds the most devices, and whether a lot is missing now.
+
+    ``short`` stays until all are back: a gateway that is set up anew gets them one
+    by one, and the backups of that time must not push out the last full one.
+    """
+    if before is None or devices >= before["devices"]:
+        if before is not None and not complete:
+            return {**before, "short": False}
+        return {"backup_id": backup_id, "devices": devices, "short": False}
+    lost = before["devices"] - devices
+    return {
+        **before,
+        "short": before["short"]
+        or (lost >= MANY_DEVICES and lost * 4 >= before["devices"]),
+    }
 
 
 def retry_delay() -> float:
@@ -233,6 +256,7 @@ class AutomaticBackup:
     async def async_start(self) -> None:
         """Wait for the night, if this was switched on before."""
         data = await self._async_load()
+        await self.async_tell_kept()
         if data["enabled"]:
             self._schedule(data["at"])
 
@@ -335,7 +359,12 @@ class AutomaticBackup:
         known = data["gateways"].get(entry_id) or {"made": []}
         # What only a lost backup held is in none any more.
         usable = await self._manager.async_executor(self._usable, known)
-        merge(known["fingerprint"] if usable else None, now)
+        last = known["fingerprint"] if usable else None
+        fullest = await self._async_fullest(known)
+        if fullest is None and last is not None:
+            # Noted by a version that did not count the devices.
+            fullest = _fullest(None, known["backup_id"], len(last["devices"]), True)
+        merge(last, now)
         gaps = any(device["carried"] for device in now["devices"].values())
         data["gateways"][entry_id] = {
             "backup_id": backup_id,
@@ -347,8 +376,68 @@ class AutomaticBackup:
             # Complete, but an earlier one holds something this one lacks.
             "gaps": [*known.get("gaps", []), *([backup_id] if gaps else [])],
             "made": [*known["made"], *([backup_id] if automatic else [])],
+            "fullest": _fullest(
+                fullest, backup_id, len(now["devices"]), not incomplete
+            ),
         }
         await self._store.async_save(data)
+        await self.async_tell_kept()
+
+    async def _async_fullest(self, known: Mapping[str, Any]) -> dict[str, Any] | None:
+        """Return the backup with the most devices, if it is still there."""
+        match known.get("fullest"):
+            case {
+                "backup_id": str() as backup_id,
+                "devices": int() as devices,
+                "short": bool() as short,
+            } if ID_RE.fullmatch(backup_id):
+                if await self._manager.async_executor(
+                    self._manager.store.exists, backup_id
+                ):
+                    return {
+                        "backup_id": backup_id,
+                        "devices": devices,
+                        "short": short,
+                    }
+        return None
+
+    async def async_kept(self) -> dict[str, dict[str, Any]]:
+        """Return the gateways that lost many devices, with their fullest backup.
+
+        None of their automatic backups goes until the devices are back or the user
+        deleted that one.
+        """
+        return {
+            entry_id: fullest
+            for entry_id, known in (await self._async_load())["gateways"].items()
+            if (fullest := await self._async_fullest(known)) and fullest["short"]
+        }
+
+    async def async_tell_kept(self) -> None:
+        """Tell about gateways whose old backups all stay, and take it back."""
+        kept = await self.async_kept()
+        gateways = (await self._async_load())["gateways"]
+        titles = {g["entry_id"]: g["title"] for g in self._manager.gateways()}
+        for entry_id, known in gateways.items():
+            issue_id = f"{ISSUE_KEPT}_{entry_id}"
+            if (full := kept.get(entry_id)) is None or entry_id not in titles:
+                ir.async_delete_issue(self._hass, DOMAIN, issue_id)
+                continue
+            ir.async_create_issue(
+                self._hass,
+                DOMAIN,
+                issue_id,
+                data={ISSUE_DATA_CONFIG_ENTRY_ID: entry_id},
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_KEPT,
+                translation_placeholders={
+                    "gateway": self._manager.masked(titles[entry_id]),
+                    "backup": full["backup_id"],
+                    "before": str(full["devices"]),
+                    "now": str(len(known["fingerprint"]["devices"])),
+                },
+            )
 
     async def async_made_by_hand(
         self,
@@ -699,11 +788,14 @@ class AutomaticBackup:
 
         Complete and incomplete ones are counted apart, and after an incomplete one no
         complete one goes: it never takes the place of those. One that lacks what an
-        earlier one holds counts as incomplete here.
+        earlier one holds counts as incomplete here. None goes while the gateway lacks
+        many of its devices, see ``async_kept``.
         """
         data = await self._async_load()
         known = data["gateways"].get(entry_id) or {"made": []}
         store = self._manager.store
+        if entry_id in await self.async_kept():
+            return []
         # Something of these is still to be written back.
         waiting = await self._manager.open_parts.async_all(known["made"])
         now = dt_util.now().replace(tzinfo=None)

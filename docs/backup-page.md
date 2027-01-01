@@ -183,6 +183,11 @@ before you save them. Old ones are deleted only after a new backup was stored
 completely. Incomplete backups are counted apart, so they never replace a complete one. The same goes
 for a backup made while the gateway did not list some values it had before. Another one
 follows once it lists them again.
+If a backup holds far fewer devices than an earlier one (at least three and a quarter of
+all are missing, e.g. because the gateway is set up anew), no automatic backup of this
+gateway is deleted any more, neither here nor on the network storage. A notice under
+**Settings > System > Repairs** names the fullest backup. Tidying up goes on once the gateway
+has as many devices again, or after you deleted that backup.
 Each deletion is in the log of the backup and in the log of Home Assistant. Backups
 you made or uploaded, those from before writing and those with something not confirmed yet
 are never deleted. Automatic backups are tagged, and their file name ends in `-auto`. After
