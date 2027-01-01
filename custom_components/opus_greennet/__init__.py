@@ -90,6 +90,7 @@ from .entity import (
     async_set_non_local_address_issue,
 )
 from .find_actuator import ActuatorFinder
+from .gateway_entity_ids import async_update_long_entity_ids_issue
 from .link_plan import async_setup_link_plan
 from .protocol import firmware_major_version
 from .repairs import async_offer_gateway_removal
@@ -547,6 +548,7 @@ async def async_setup_entry(
     except BaseException:
         await coordinator.async_unload()
         raise
+    async_update_long_entity_ids_issue(hass, entry)
 
     _LOGGER.info("Opus GreenNet Bridge setup complete: %s", log_eurid(eag_id))
     return True
