@@ -592,7 +592,7 @@ const badge = (name, tone = "", small = false) =>
 /** Language of the page: German, or English for everyone else. */
 const shared = { german: false, locale: {} };
 
-const t = (text, values = {}) => ((shared.german && GERMAN[text]) || text)
+const t = (text, values = {}) => ((shared.german && Object.hasOwn(GERMAN, text) && GERMAN[text]) || text)
   .replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
 
 const languageQuery = () => new URLSearchParams({ language: shared.locale.language });
