@@ -12,6 +12,7 @@ from homeassistant.util import dt as dt_util
 from .. import protocol
 from ..const import (
     KEY_ANGLE,
+    KEY_CHANNEL,
     KEY_POSITION,
     KEY_QUERY,
     KEY_REPOSITIONING,
@@ -86,7 +87,7 @@ class TelegramReader:
 
         It is live feedback, unlike a list.
         """
-        if isinstance(device_id := data.get("deviceId"), str):
+        if protocol.is_device_id(device_id := data.get("deviceId")):
             states = protocol.device_state_functions(data)
             self._feedback.confirm(device_id, states)
             self._changes.reported(
@@ -135,7 +136,7 @@ class TelegramReader:
         received_at = monotonic()
         device_id = telegram.get("deviceId")
         direction = telegram.get("direction")
-        if not isinstance(device_id, str) or direction not in ("from", "to"):
+        if not protocol.is_device_id(device_id) or direction not in ("from", "to"):
             return
         if (session_end := protocol.reman_session_end(telegram)) is not None:
             self._apply_reman_session_end(device_id, session_end)
@@ -145,17 +146,25 @@ class TelegramReader:
             self._report_telegram(telegram)
         raw_functions = telegram.get("functions")
         single = as_object(raw_functions)
+        known = self._inventory.devices.get(device_id)
+        several = known is not None and known.channel_count > 1
         functions: list[WireFunction] = [
             function
             for function in ([single] if single else object_items(raw_functions))
             if isinstance(function.get("key"), str)
-            and function.get("value") is not None
+            and (
+                function.get("value") is not None
+                # Without a readable channel nothing tells which output is meant.
+                or (function["key"] == KEY_CHANNEL and several)
+            )
         ]
         if is_outbound and self._sent.is_waiting(device_id):
             self._note_foreign_command(device_id, functions, received_at)
             return
         if is_outbound:
-            if any(function.get("key") == KEY_QUERY for function in functions):
+            if known is not None and any(
+                function.get("key") == KEY_QUERY for function in functions
+            ):
                 # Whoever asked: the answer is no arrival time.
                 queried = protocol.channel_from_functions(functions)
                 if queried is not None:

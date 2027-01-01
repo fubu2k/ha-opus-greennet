@@ -11,8 +11,16 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 
 from .. import protocol
-from ..api import OpusApiError, OpusAuthError, OpusGatewayClient
-from ..const import DOMAIN, log_eurid, log_text
+from ..api import EventLoopPauses, OpusApiError, OpusAuthError, OpusGatewayClient
+from ..const import (
+    DEFAULT_CHANNEL,
+    DOMAIN,
+    KEY_UNLOCK,
+    UNLOCK_ALLOWED,
+    UNLOCK_NOT_ALLOWED,
+    log_eurid,
+    log_text,
+)
 from ..enocean_device import DeviceProfile, EnOceanDevice
 from ..radio_path import Reception
 from ..wire import JsonObject, WireFunction, WireMapping, as_object, object_items
@@ -25,6 +33,13 @@ _LOGGER = logging.getLogger(__name__)
 UNKNOWN_DEVICE_RETRY_SECONDS = 3600.0
 # Unknown senders remembered for that pause; the oldest is dropped beyond it.
 UNKNOWN_DEVICE_LIMIT = 256
+# The gateway answers commands on the same few connections: that many lookups run
+# at once, and that many more wait. Others start with a later telegram.
+UNKNOWN_DEVICE_LOOKUPS = 2
+UNKNOWN_DEVICE_LOOKUPS_WAITING = 32
+# Far above any real gateway. Every device gets entities in Home Assistant, so no
+# further ones are added; those that are registered already always stay.
+MAX_DEVICES = 2000
 
 
 class DeviceInventory:
@@ -91,6 +106,8 @@ class DeviceInventory:
         self._deleted: dict[str, float] = {}
         # Senders the gateway does not know, with the time of the last lookup.
         self._unknown: dict[str, float] = {}
+        self._lookups = asyncio.Semaphore(UNKNOWN_DEVICE_LOOKUPS)
+        self._lookup_count = 0
         # Monotonic time of the last received telegram per device; a device
         # list requested before it never replaces its signal strength and
         # last-seen time (finding B-5).
@@ -103,6 +120,7 @@ class DeviceInventory:
         # timers or queries.
         self._last_movement_times: dict[str, dict[int, float]] = {}
         self._tasks: set[asyncio.Task[None]] = set()
+        self._told_too_many = False
         self._closed = False
 
     @property
@@ -156,8 +174,10 @@ class DeviceInventory:
 
     @callback
     def close(self) -> None:
-        """Remove the notices about deleted devices and stop, for unloading."""
+        """Remove the notices about the devices and stop, for unloading."""
         self._closed = True
+        if self._told_too_many:
+            self._notices.clear_too_many()
         for device_id in list(self._deleted):
             self._clear_deleted(device_id)
         for task in self._tasks:
@@ -188,13 +208,17 @@ class DeviceInventory:
         """
         requested_at = monotonic()
         document = await self._client.async_get("/devices")
-        if not self._closed:
+        pauses = EventLoopPauses()
+        for part in protocol.device_list_parts(document):
+            if self._closed:
+                break
             self.apply_list(
-                document,
+                part,
                 authoritative=False,
                 requested_at=requested_at,
                 discover=discover,
             )
+            await pauses.async_pause_if_due()
         return document
 
     async def async_refresh_rooms(self) -> bool | None:
@@ -238,7 +262,7 @@ class DeviceInventory:
         requested_at: float | None = None,
         discover: bool = True,
     ) -> None:
-        """Apply a complete device list.
+        """Apply a device list, or a part of a long one.
 
         ``authoritative`` lists (the start of every stream) carry the current
         state. A periodic refresh only updates metadata, because the stream
@@ -277,7 +301,8 @@ class DeviceInventory:
         telegram is newer than the list (finding B-5).
         """
         device_id = data.get("deviceId")
-        if not isinstance(device_id, str) or not device_id:
+        if not protocol.is_device_id(device_id):
+            _LOGGER.debug("Ignoring an OPUS device without a usable ID")
             return
         if device_id.upper() == self._eag_id.upper():
             # Some firmware lists the gateway itself in /devices (often with
@@ -300,13 +325,23 @@ class DeviceInventory:
         existing = self._devices.get(device_id)
         if (
             existing is None
+            and len(self._devices) >= MAX_DEVICES
+            and not self._is_registered(device_id)
+        ):
+            self._tell_too_many()
+            return
+        if (
+            existing is None
             and data.get("operable") is False
             and not self._is_registered(device_id)
         ):
             # Found by the gateway but not yet taken over in its web interface
             # (REST API 5.3, 5.4): no new device in Home Assistant. A missing
             # field keeps today's behaviour; a registered device stays.
-            _LOGGER.debug("Skipping OPUS device %s: not operable yet", device_id)
+            # It can be another gateway, whose address is its factory password.
+            _LOGGER.debug(
+                "Skipping OPUS device %s: not operable yet", log_eurid(device_id)
+            )
             self._notices.offer_adoption(device_id, data)
             return
         self._notices.withdraw_adoption(device_id)
@@ -314,14 +349,14 @@ class DeviceInventory:
         listed = EnOceanDevice(
             device_id=device_id,
             friendly_id=protocol.device_name(data) or device_id,
-            eeps=object_items(data.get("eeps")),
-            manufacturer=protocol.metadata_text(data.get("manufacturer")),
-            physical_device=protocol.metadata_text(data.get("physicalDevice")),
-            product_id=protocol.metadata_text(data.get("productId")),
-            software_revision=protocol.metadata_text(data.get("softwareRevision")),
-            hardware_revision=protocol.metadata_text(data.get("hardwareRevision")),
-            first_seen=protocol.metadata_text(data.get("firstSeen")),
-            last_seen=protocol.metadata_text(data.get("lastSeen")),
+            eeps=protocol.device_eeps(data),
+            manufacturer=protocol.device_text(data, "manufacturer"),
+            physical_device=protocol.device_text(data, "physicalDevice"),
+            product_id=protocol.device_text(data, "productId"),
+            software_revision=protocol.device_text(data, "softwareRevision"),
+            hardware_revision=protocol.device_text(data, "hardwareRevision"),
+            first_seen=protocol.device_text(data, "firstSeen"),
+            last_seen=protocol.device_text(data, "lastSeen"),
             location=protocol.device_room(data),
             dbm=EnOceanDevice._parse_integer(data.get("dbm")),
             read_only=data.get("readOnly") is True,
@@ -361,6 +396,8 @@ class DeviceInventory:
             # A device list refreshes metadata and state, never a previous
             # rocker occurrence.
             device.clear_button_occurrence()
+            if not authoritative and requested_at is not None:
+                self._take_unlock_answer(device, data, requested_at)
         self._record_last_movement_times(device_id, data)
         listed_state = False
         functions = self._without_stale(
@@ -402,6 +439,18 @@ class DeviceInventory:
         else:
             self._show(device)
 
+    def _tell_too_many(self) -> None:
+        """Explain once why a further device does not appear."""
+        if self._told_too_many:
+            return
+        self._told_too_many = True
+        _LOGGER.warning(
+            "OPUS gateway %s lists more than %d devices; the others are left out",
+            log_eurid(self._eag_id),
+            MAX_DEVICES,
+        )
+        self._notices.show_too_many(MAX_DEVICES)
+
     @callback
     def _record_last_movement_times(self, device_id: str, data: JsonObject) -> None:
         """Keep the last run durations a device list reports (diagnostics)."""
@@ -417,25 +466,28 @@ class DeviceInventory:
         to the gateway.
         """
         device_id = data.get("deviceId")
-        if isinstance(device_id, str):
+        if protocol.is_device_id(device_id):
             self._notices.withdraw_adoption(device_id)
         if (
-            not isinstance(device_id, str)
+            not protocol.is_device_id(device_id)
             or (device := self._devices.get(device_id)) is None
         ):
-            _LOGGER.debug("Ignoring deletion of unknown OPUS device %r", device_id)
+            _LOGGER.debug("Ignoring deletion of an unknown OPUS device")
             return
-        if device_id not in self._deleted:
-            _LOGGER.warning(
-                "Device %s (%s) was deleted at the gateway; its entities stay "
-                "unavailable until the gateway lists it again or it is deleted "
-                "in Home Assistant",
-                log_text(device.friendly_id),
-                log_text(device_id),
-            )
-        self._on_deleted(device_id)
+        known = device_id in self._deleted
         self._drop_requests(device_id)
         self._deleted[device_id] = monotonic()
+        if known:
+            # Every entity of the gateway would write its state again.
+            return
+        _LOGGER.warning(
+            "Device %s (%s) was deleted at the gateway; its entities stay "
+            "unavailable until the gateway lists it again or it is deleted "
+            "in Home Assistant",
+            log_text(device.friendly_id),
+            log_text(device_id),
+        )
+        self._on_deleted(device_id)
         self._notices.show_deleted(device_id, device.friendly_id)
         self._on_availability_changed()
 
@@ -487,12 +539,30 @@ class DeviceInventory:
         last = self._unknown.get(device_id)
         if last is not None and now - last < UNKNOWN_DEVICE_RETRY_SECONDS:
             return
+        if (
+            self._lookup_count
+            >= UNKNOWN_DEVICE_LOOKUPS + UNKNOWN_DEVICE_LOOKUPS_WAITING
+        ):
+            return
         if len(self._unknown) >= UNKNOWN_DEVICE_LIMIT:
             # Senders the gateway does not know (devices of neighbours) never
             # leave this table on their own: keep the most recent ones.
             del self._unknown[min(self._unknown, key=self._unknown.__getitem__)]
         self._unknown[device_id] = now
-        self._create_task(self._async_lookup(device_id), "device lookup")
+        self._lookup_count += 1
+        self._create_task(
+            self._async_lookup_in_turn(device_id), "device lookup"
+        ).add_done_callback(self._lookup_done)
+
+    @callback
+    def _lookup_done(self, _task: asyncio.Task[None]) -> None:
+        self._lookup_count -= 1
+
+    async def _async_lookup_in_turn(self, device_id: str) -> None:
+        async with self._lookups:
+            # A list may have named it while this one waited.
+            if device_id not in self._devices:
+                await self._async_lookup(device_id)
 
     async def _async_lookup(self, device_id: str) -> None:
         requested_at = monotonic()
@@ -518,12 +588,60 @@ class DeviceInventory:
         if (data := as_object(document.get("device"))) is not None:
             self.apply_device(data, authoritative=True, requested_at=requested_at)
 
+    @staticmethod
+    def _take_unlock_answer(
+        device: EnOceanDevice, data: JsonObject, requested_at: float
+    ) -> None:
+        """Apply the answer stored for a handle, unless it changed since then.
+
+        The handle asks for it at its next use, so no telegram reports a change.
+        """
+        if not device.has_autolock:
+            return
+        channel = device.get_or_create_channel(DEFAULT_CHANNEL)
+        if channel.unlock_allowed_at >= requested_at:
+            return
+        for function in protocol.device_state_functions(data):
+            if function.get("key") == KEY_UNLOCK and function.get("value") in (
+                UNLOCK_ALLOWED,
+                UNLOCK_NOT_ALLOWED,
+            ):
+                channel.set_unlock_allowed(function["value"] == UNLOCK_ALLOWED)
+
+    @callback
+    def read_unlock_answer(self, device_id: str) -> None:
+        """Read which answer the gateway stores for a handle (no radio)."""
+        if not self._closed:
+            self._create_task(
+                self._async_read_unlock_answer(device_id), "stored answer"
+            )
+
+    async def _async_read_unlock_answer(self, device_id: str) -> None:
+        requested_at = monotonic()
+        try:
+            document = await self._client.async_get(
+                OpusGatewayClient.device_path(device_id)
+            )
+        except OpusApiError as err:
+            _LOGGER.debug(
+                "The stored answer for OPUS device %s could not be read (%s)",
+                device_id,
+                type(err).__name__,
+            )
+            return
+        device = self._devices.get(device_id)
+        data = as_object(document.get("device"))
+        if self._closed or device is None or data is None:
+            return
+        self._take_unlock_answer(device, data, requested_at)
+        self._show(device)
+
     def _create_task(
         self, coroutine: Coroutine[object, object, None], name: str
     ) -> asyncio.Task[None]:
         """Own every background operation until unload."""
         task = self._hass.async_create_background_task(
-            coroutine, f"{DOMAIN} {self._eag_id} {name}"
+            coroutine, f"{DOMAIN} {log_eurid(self._eag_id)} {name}"
         )
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)

@@ -30,6 +30,7 @@ import logging
 import re
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from time import monotonic
@@ -48,6 +49,7 @@ from .api import (
     PRIORITY_BACKGROUND,
     PRIORITY_COMMAND,
     PRIORITY_QUERY,
+    BlindMove,
     OpusApiError,
     OpusAuthError,
     OpusConnectionError,
@@ -60,19 +62,24 @@ from .api import (
     response_status,
 )
 from .const import (
+    DEFAULT_CHANNEL,
     DOMAIN,
     GATEWAY_ERROR_KEYS,
     GATEWAY_SETPOINT_LIMITS,
     KEY_ANGLE,
     KEY_CHANNEL,
     KEY_DIMMER,
+    KEY_HEATER_MODE,
     KEY_LOCKING_MODE,
+    KEY_POSITION,
     KEY_QUERY,
     KEY_RAMPING_MODE,
     KEY_REPOSITIONING,
     KEY_STOP,
     KEY_SWITCH,
+    KEY_TEMPERATURE_SETPOINT,
     KEY_UNLOCK,
+    LOCKING_MODE_BLOCK,
     RAMPING_MODE_FADE,
     RAMPING_MODE_SWITCH,
     SOFT_SMART_ACK_STATUS,
@@ -84,6 +91,7 @@ from .const import (
 )
 from .discovery import async_gateway_address
 from .enocean_device import DeviceProfile, EnOceanDevice
+from .gateway import radio
 from .gateway.catalog import PRODUCT_NAMES_TIMEOUT as PRODUCT_NAMES_TIMEOUT
 from .gateway.catalog import DeviceCatalog
 from .gateway.connection import FIRST_DEVICE_LIST_TIMEOUT as FIRST_DEVICE_LIST_TIMEOUT
@@ -102,6 +110,7 @@ from .gateway.connection import STREAM_BACKOFF_MAX as STREAM_BACKOFF_MAX
 from .gateway.connection import STREAM_LIMIT_FAILURES as STREAM_LIMIT_FAILURES
 from .gateway.connection import STREAM_MIN_HEALTHY_SECONDS as STREAM_MIN_HEALTHY_SECONDS
 from .gateway.connection import GatewayConnection
+from .gateway.connection import GatewayMismatchError as GatewayMismatchError
 from .gateway.connection import stream_retry_delay as stream_retry_delay
 from .gateway.cover_runs import COVER_RUN_TARGET_TOLERANCE as COVER_RUN_TARGET_TOLERANCE
 from .gateway.cover_runs import COVER_RUN_TIMEOUT_SECONDS as COVER_RUN_TIMEOUT_SECONDS
@@ -157,6 +166,7 @@ from .gateway.settings import snap_to_step as snap_to_step
 from .gateway.telegrams import TelegramReader
 from .gateway.usage_feed import UsageFeed
 from .last_change import ChangeSource, ChangeTracker
+from .protocol import MAX_SERIAL_NUMBER, system_info
 from .reception_days import ReceptionDays, StoredDays
 from .stores import Store
 from .usage import StoredUsage, UsageCounter
@@ -182,6 +192,29 @@ class CommandDelivery(StrEnum):
     # for it; 202: stored as the device's target state for its next request.
     # The device has not received anything yet.
     DEFERRED = "deferred"
+    # Not sent: it was late, and a newer command for the same output waited.
+    REPLACED = "replaced"
+
+
+# The device has received nothing of it, so there is nothing to show yet.
+NOT_RECEIVED: Final = frozenset({CommandDelivery.DEFERRED, CommandDelivery.REPLACED})
+
+# What goes before the other commands that wait: a stop first, then what keeps a
+# blind from moving.
+URGENCY_STOP: Final = 2
+URGENCY_PROTECT: Final = 1
+# What a newer command of the same kind makes pointless.
+_MOVES_OR_SWITCHES: Final = frozenset(
+    {
+        KEY_POSITION,
+        KEY_ANGLE,
+        KEY_STOP,
+        KEY_SWITCH,
+        KEY_DIMMER,
+        KEY_TEMPERATURE_SETPOINT,
+        KEY_HEATER_MODE,
+    }
+)
 
 
 SIGNAL_DEVICE_STATE_UPDATE = f"{DOMAIN}_device_state_update"
@@ -203,26 +236,66 @@ COMMANDED_BY_HAND: ContextVar[bool] = ContextVar(
 DEVICE_LIST_REFRESH_INTERVAL = timedelta(minutes=30)
 
 
-def mask_gateway_identifiers(text: str, *identifiers: object) -> str:
-    """Replace the gateway's EURID and serial number in a text.
+GATEWAY_ID_MARK = "<gateway-id>"
+EURID_RE = re.compile(r"[0-9A-F]{8}", re.IGNORECASE)
+# One match for each place where an EURID can begin, also if they overlap.
+EURID_STARTS_RE = re.compile(r"(?=([0-9A-F]{8}))", re.IGNORECASE)
+
+
+def gateway_mask(*identifiers: object) -> Callable[[str], str]:
+    """Return what replaces these EURIDs and serial numbers in a text.
 
     Gateway texts reach the journal, the debug log, error messages in the UI
     and the setup warning; neither identifier belongs in a log, report or
     screenshot that is shared for support (the EURID is the default password
     of gateways before WebUI 2026). Identifiers that are not text are skipped.
+
+    A backup file can name any number of EURIDs. They are looked up, so a text
+    takes as long with many of them as with one.
     """
-    known = {each for each in identifiers if isinstance(each, str) and each}
-    if not known:
-        return text
-    # In one go: one after the other, a short one from a file would match in what
-    # stands for the others, and the text would grow without end.
-    longest_first = sorted(known, key=lambda each: (-len(each), each))
-    pattern = "|".join(map(re.escape, longest_first))
-    return re.sub(pattern, "<gateway-id>", text, flags=re.IGNORECASE)
+    known = {
+        each
+        for each in identifiers
+        if isinstance(each, str) and 0 < len(each) <= MAX_SERIAL_NUMBER
+    }
+    eurids = {each.upper() for each in known if EURID_RE.fullmatch(each)}
+    others = sorted(known, key=lambda each: (-len(each), each))
+
+    def pattern(names: list[str]) -> re.Pattern[str] | None:
+        text = "|".join(map(re.escape, names))
+        return re.compile(text, re.IGNORECASE) if names else None
+
+    longer = pattern([each for each in others if len(each) > 8])
+    shorter = pattern(
+        [each for each in others if len(each) <= 8 and each.upper() not in eurids]
+    )
+
+    def without_eurids(text: str) -> list[str]:
+        parts, end = [], 0
+        for found in EURID_STARTS_RE.finditer(text):
+            if found.start() >= end and found[1].upper() in eurids:
+                parts.append(text[end : found.start()])
+                end = found.end(1)
+        return [*parts, text[end:]]
+
+    def mask(text: str) -> str:
+        # The longest first. What stands for one is not searched for the next one:
+        # the text would grow without end.
+        parts = [text]
+        if longer:
+            parts = [part for each in parts for part in longer.split(each)]
+        if eurids:
+            parts = [part for each in parts for part in without_eurids(each)]
+        if shorter:
+            parts = [part for each in parts for part in shorter.split(each)]
+        return GATEWAY_ID_MARK.join(parts)
+
+    return mask
 
 
-class GatewayMismatchError(OpusApiError):
-    """The configured address answers with a different gateway identity."""
+def mask_gateway_identifiers(text: str, *identifiers: object) -> str:
+    """Replace the gateway's EURID and serial number in a text."""
+    return gateway_mask(*identifiers)(text)
 
 
 # Gateway codes for a device that answered wrongly, not at all or too weakly.
@@ -260,6 +333,86 @@ def output_value(functions: Sequence[WireFunction]) -> str | None:
         ),
         None,
     )
+
+
+class _Replaced(Exception):
+    """A newer command makes this one pointless."""
+
+
+def command_urgency(functions: Sequence[WireFunction]) -> int:
+    """Return how urgent a command is among those that wait."""
+    sent = {(function.get("key"), str(function.get("value"))) for function in functions}
+    if (KEY_STOP, "true") in sent:
+        return URGENCY_STOP
+    if (KEY_LOCKING_MODE, LOCKING_MODE_BLOCK) in sent:
+        return URGENCY_PROTECT
+    return 0
+
+
+def blind_move(functions: Sequence[WireFunction]) -> BlindMove:
+    """Return whether a command moves a blind, and whether it opens it fully."""
+    sent = {function.get("key"): str(function.get("value")) for function in functions}
+    if sent.get(KEY_POSITION) == "0":
+        return BlindMove.OPENS
+    return BlindMove.MOVES if {KEY_POSITION, KEY_ANGLE} & set(sent) else BlindMove.NONE
+
+
+def command_replaces(
+    newer: Sequence[WireFunction], older: Sequence[WireFunction]
+) -> bool:
+    """Return whether nothing of an older command is left after a newer one.
+
+    Both are for the same output. What blocks, unblocks or stops is never
+    replaced, and neither is a brightness by switching on. Opening a blind is not
+    either: it can be for the wind or a door, and the newer one can still fail.
+    """
+    if blind_move(older) is BlindMove.OPENS:
+        return False
+    new = {function.get("key"): function.get("value") for function in newer}
+    old = {function.get("key") for function in older} - {KEY_CHANNEL}
+    if new.get(KEY_STOP) == "true":
+        return old <= {KEY_POSITION, KEY_ANGLE, KEY_REPOSITIONING}
+    if KEY_DIMMER in new or new.get(KEY_SWITCH) == "off":
+        return old <= {KEY_SWITCH, KEY_DIMMER, KEY_RAMPING_MODE}
+    return old <= set(new) & {
+        KEY_POSITION,
+        KEY_ANGLE,
+        KEY_REPOSITIONING,
+        KEY_SWITCH,
+        KEY_TEMPERATURE_SETPOINT,
+        KEY_HEATER_MODE,
+    }
+
+
+@dataclass(eq=False)
+class _Sending:
+    """One request that waits for the radio or is on its way."""
+
+    # Counts up with every request.
+    number: int
+    device_id: str
+    functions: Sequence[WireFunction]
+    is_query: bool
+    still_needed: Callable[[], bool] | None
+    # How long the radio was held by anything but commands when it was queued.
+    others: float
+    # It is the newer one of two for an output, and the older one was late.
+    send_late: bool = False
+    # Called when the request goes out, not while it waits.
+    on_sending: Callable[[], None] | None = None
+    in_flight: bool = False
+
+
+@dataclass(eq=False)
+class _Shared:
+    """A stop or status query that everybody who asks for it waits for."""
+
+    sending: _Sending
+    priority: int
+    # Raises if the request would not be sent any more.
+    still_valid: Callable[[], None]
+    task: asyncio.Task[CommandDelivery]
+    callers: int = 0
 
 
 class OpusGreenNetCoordinator:
@@ -338,6 +491,11 @@ class OpusGreenNetCoordinator:
         self._timers: list[Callable[[], None]] = []
         # Number and value of the last command sent, by device and channel.
         self._last_commands: dict[tuple[str, int], tuple[int, str | None]] = {}
+        # The commands that wait for the radio or are on their way, oldest first.
+        self._pending: dict[str, list[_Sending]] = {}
+        # The stops and status queries that somebody waits for (``_same_waiting``).
+        self._shared: dict[str, list[_Shared]] = {}
+        self._request_numbers = itertools.count(1)
         # Never reused, also not after a refused command.
         self._command_numbers = itertools.count(1)
         # What was sent over the radio and how the gateway answered, for the
@@ -384,7 +542,7 @@ class OpusGreenNetCoordinator:
             on_goals_changed=self._cover_goals_changed,
             on_command_answer=self._command_answered,
         )
-        notices = DeviceNotices(hass, eag_id, config_entry_id)
+        notices = DeviceNotices(hass, config_entry_id)
         self._catalog = DeviceCatalog(
             hass,
             client,
@@ -533,8 +691,7 @@ class OpusGreenNetCoordinator:
         # metadata refresh runs once before setup returns, so entities start
         # with their movement times. It is not authoritative: live state stays
         # with the stream, and newer telegram metadata is kept (B-5). A failure
-        # is only logged; the 30 min refresh tries again. No radio telegram is
-        # sent.
+        # is only logged; the 30 min refresh tries again. No radio telegram.
         await self._inventory.async_refresh()
 
     async def async_unload(self) -> None:
@@ -572,7 +729,7 @@ class OpusGreenNetCoordinator:
 
     def _verified_system_info(self, document: JsonObject) -> JsonObject:
         """Read system information and check a reported gateway identity."""
-        info = as_object(document.get("systemInfo")) or {}
+        info = system_info(document)
         eurid = info.get("eurid")
         if isinstance(eurid, str) and eurid.upper() != self.eag_id:
             # The EURID of the other gateway is its default password as well:
@@ -600,7 +757,7 @@ class OpusGreenNetCoordinator:
     ) -> asyncio.Task[None]:
         """Own every background operation until unload."""
         task = self.hass.async_create_background_task(
-            coroutine, f"{DOMAIN} {self.eag_id} {name}"
+            coroutine, f"{DOMAIN} {log_eurid(self.eag_id)} {name}"
         )
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -634,8 +791,8 @@ class OpusGreenNetCoordinator:
         }
 
     @callback
-    def _handle_document(self, document: JsonObject) -> None:
-        """Apply one event stream document."""
+    def _handle_document(self, document: WireMapping) -> None:
+        """Apply one event stream document, or a part of a device list."""
         header = as_object(document.get("header")) or {}
         content = header.get("content")
         if content == "devices":
@@ -703,7 +860,7 @@ class OpusGreenNetCoordinator:
         except OpusApiError as err:
             _LOGGER.debug("Could not refresh the OPUS gateway information: %s", err)
             return
-        info = as_object(document.get("systemInfo")) or {}
+        info = system_info(document)
         if not info:
             return
         eurid = info.get("eurid")
@@ -989,6 +1146,7 @@ class OpusGreenNetCoordinator:
         background: bool = False,
         urgent: bool = False,
         still_needed: Callable[[], bool] | None = None,
+        on_sending: Callable[[], None] | None = None,
     ) -> CommandDelivery:
         """Send state functions to a device and wait for the acknowledgement.
 
@@ -996,36 +1154,169 @@ class OpusGreenNetCoordinator:
         sent when no user command or interactive query is waiting. ``urgent``
         gives a query the priority of a command.
         ``still_needed`` is checked right before sending; a superseded request
-        is dropped without being sent.
+        is dropped without being sent. ``on_sending`` is called when it goes out.
         A command given by hand that waited too long behind a long request is
-        dropped. One of an automation and a stop are sent late rather than never.
+        dropped. One of an automation and a stop are sent late rather than never,
+        unless a newer command for the same output waits by then: that one is sent
+        instead, whoever gave it.
+
+        A stop or a status query is not queued a second time while the same one
+        waits: it ends with that one.
 
         A deferred command (status 201) gets no estimate and no status
         queries: until the device fetches the telegram, a query would be
         deferred as well, and the stream delivers the device's report later.
         """
+        keys = {function.get("key") for function in functions}
+        if background:
+            priority = PRIORITY_BACKGROUND
+        elif KEY_QUERY in keys and not urgent:
+            priority = PRIORITY_QUERY
+        else:
+            priority = PRIORITY_COMMAND
+        # One with a condition of its own stands for itself only.
+        if (
+            still_needed is not None
+            or on_sending is not None
+            or not keys & {KEY_STOP, KEY_QUERY}
+        ):
+            sending = self._prepare(device_id, functions, still_needed)
+            sending.on_sending = on_sending
+            return await self._async_run(sending, priority)
+        shared = self._same_waiting(device_id, functions, priority)
+        if shared is None:
+            sending = self._prepare(device_id, functions, None)
+            # Queued at once, like a command without a task of its own.
+            task = asyncio.create_task(
+                self._async_run(sending, priority), eager_start=True
+            )
+            shared = _Shared(
+                sending, priority, self._radio.validity(device_id).before_sending, task
+            )
+            self._shared.setdefault(device_id, []).append(shared)
+        return await self._async_result(shared)
+
+    async def _async_result(self, shared: _Shared) -> CommandDelivery:
+        """Wait for a request together with everybody else who asked for it.
+
+        It keeps its place while anybody waits for it, whoever asked first.
+        """
+        shared.callers += 1
+        try:
+            await asyncio.wait({shared.task})
+        finally:
+            shared.callers -= 1
+            if not shared.callers:
+                self._forget(shared)
+                if shared.task.cancel():
+                    await asyncio.wait({shared.task})
+        return shared.task.result()
+
+    def _forget(self, shared: _Shared) -> None:
+        device_id = shared.sending.device_id
+        left = [one for one in self._shared[device_id] if one is not shared]
+        if left:
+            self._shared[device_id] = left
+        else:
+            del self._shared[device_id]
+
+    def _same_waiting(
+        self, device_id: str, functions: Sequence[WireFunction], priority: int
+    ) -> _Shared | None:
+        """Return the same stop or status query if that still waits for the radio.
+
+        After a command that was given in between it would come too early, and one
+        from before an outage is not sent any more.
+        """
+        pending = self._pending.get(device_id)
+        newest = pending[-1].number if pending else 0
+        for shared in self._shared.get(device_id, ()):
+            sending = shared.sending
+            if (
+                sending.number >= newest
+                and not sending.in_flight
+                and not shared.task.done()
+                and shared.priority == priority
+                and list(sending.functions) == list(functions)
+            ):
+                try:
+                    shared.still_valid()
+                except HomeAssistantError:
+                    continue
+                return shared
+        return None
+
+    def _prepare(
+        self,
+        device_id: str,
+        functions: Sequence[WireFunction],
+        still_needed: Callable[[], bool] | None,
+    ) -> _Sending:
+        return _Sending(
+            next(self._request_numbers),
+            device_id,
+            functions,
+            any(function.get("key") == KEY_QUERY for function in functions),
+            still_needed,
+            self._radio.seconds_of_others(),
+        )
+
+    def _is_replaced(self, sending: _Sending) -> bool:
+        """Return whether a newer command is to be sent instead of a late one.
+
+        The newer ones for the output must not expire then: an older command
+        would have the last word.
+        """
+        waited = self._radio.seconds_of_others() - sending.others
+        if sending.is_query or waited <= radio.COMMAND_MAX_QUEUE_SECONDS:
+            return False
+        pending = self._pending[sending.device_id]
+        channel = protocol.channel_from_functions(sending.functions)
+        newer = [
+            other
+            for other in pending[pending.index(sending) + 1 :]
+            if protocol.channel_from_functions(other.functions) == channel
+            # Dropped without a word if it is not wanted any more by then.
+            and other.still_needed is None
+        ]
+        for other in newer:
+            other.send_late = True
+        if sending.still_needed is not None:
+            return False
+        for other in newer:
+            if command_replaces(other.functions, sending.functions):
+                return True
+            # Blocked or released in between: the order matters.
+            if not _MOVES_OR_SWITCHES & {item.get("key") for item in other.functions}:
+                return False
+        return False
+
+    async def _async_run(self, sending: _Sending, priority: int) -> CommandDelivery:
+        """Queue one request, send it and note what came of it."""
+        device_id, functions = sending.device_id, sending.functions
+        is_query, still_needed = sending.is_query, sending.still_needed
         device = self.get_device(device_id)
         fields_by_channel = protocol.command_fields_by_channel(functions, device)
         revisions: dict[tuple[int, str], int] = {}
         started_movements: dict[int, CoverMovement] = {}
         sent_at: list[float] = []
-        in_flight = False
         previous_commands: dict[int, tuple[int, str | None]] = {}
         body = {"state": {"functions": list(functions)}}
         _LOGGER.debug("Sending command to OPUS device %s: %s", device_id, body)
-
-        is_query = any(function.get("key") == KEY_QUERY for function in functions)
 
         @callback
         def snapshot_feedback() -> None:
             # Runs while owning the request slot, immediately before sending.
             # Feedback for an earlier queued command cannot confirm this one.
-            nonlocal in_flight
             if still_needed is not None and not still_needed():
                 raise request_error("request_cancelled", device_id, SUPERSEDED)
-            in_flight = True
+            if self._is_replaced(sending):
+                raise _Replaced
+            sending.in_flight = True
             self._sent_commands.request_started(device_id)
             sent_at.append(monotonic())
+            if sending.on_sending is not None:
+                sending.on_sending()
             if not is_query:
                 # Recorded before the answer: a command without one may have
                 # reached the device.
@@ -1063,13 +1354,8 @@ class OpusGreenNetCoordinator:
                 }
             )
 
-        if background:
-            priority = PRIORITY_BACKGROUND
-        elif is_query and not urgent:
-            priority = PRIORITY_QUERY
-        else:
-            priority = PRIORITY_COMMAND
-
+        if not is_query:
+            self._pending.setdefault(device_id, []).append(sending)
         try:
             try:
                 response = await self._radio.async_request(
@@ -1081,12 +1367,21 @@ class OpusGreenNetCoordinator:
                     kind="status_query" if is_query else "command",
                     values=journal_values(functions),
                     before_send=snapshot_feedback,
+                    urgency=command_urgency(functions),
+                    move=blind_move(functions),
+                    sent_late=lambda: sending.send_late,
                     expires=COMMANDED_BY_HAND.get()
                     and not any(
                         function.get("key") in (KEY_QUERY, KEY_STOP)
                         for function in functions
                     ),
                 )
+            except _Replaced:
+                _LOGGER.debug(
+                    "A late command to OPUS device %s was replaced by a newer one",
+                    device_id,
+                )
+                return CommandDelivery.REPLACED
             except HomeAssistantError as err:
                 if sent_at and certainly_refused(err):
                     # The device never got it. The radio slot was held since
@@ -1112,6 +1407,8 @@ class OpusGreenNetCoordinator:
                         "status query" if is_query else "command",
                     )
                 raise
+            for channel_id in protocol.stopped_channels(functions):
+                self._feedback.stop_accepted(device_id, channel_id)
             delivery = (
                 CommandDelivery.DEFERRED
                 if response_status(response)
@@ -1149,15 +1446,22 @@ class OpusGreenNetCoordinator:
             for channel_id, movement in started_movements.items():
                 if self._feedback.withdraw_movement(device_id, channel_id, movement):
                     self._feedback.cancel_checks(device_id, channel_id)
+            for channel_id in protocol.stopped_channels(functions):
+                self._feedback.stop_failed(device_id, channel_id)
             raise
         else:
             return delivery
         finally:
+            if not is_query:
+                pending = self._pending[device_id]
+                pending.remove(sending)
+                if not pending:
+                    del self._pending[device_id]
             if sent_at:
                 self._sent_commands.was_sent(
                     device_id, functions, monotonic(), is_query=is_query
                 )
-            if in_flight:
+            if sending.in_flight:
                 self._sent_commands.request_ended(device_id)
 
     def _with_channel_if_needed(
@@ -1262,6 +1566,8 @@ class OpusGreenNetCoordinator:
         channel: int = 0,
         repositioning: str | None = None,
         angle: int | None = None,
+        *,
+        still_needed: Callable[[], bool] | None = None,
     ) -> CommandDelivery:
         """Set OPUS position (0 = open, 100 = closed).
 
@@ -1277,17 +1583,26 @@ class OpusGreenNetCoordinator:
         if repositioning is not None:
             functions.append({"key": KEY_REPOSITIONING, "value": repositioning})
         return await self.async_send_command(
-            device_id, self._with_channel_if_needed(device_id, functions, channel)
+            device_id,
+            self._with_channel_if_needed(device_id, functions, channel),
+            still_needed=still_needed,
         )
 
     async def async_set_handle_unlock(
-        self, device_id: str, *, allowed: bool
+        self,
+        device_id: str,
+        *,
+        allowed: bool,
     ) -> CommandDelivery:
         """Unlock (``allowed``) or lock (``notAllowed``) a HOPPE AutoLock handle.
 
         The handle sleeps between uses; the gateway then queues the answer
         (201, SoftSmartAck) until the handle wakes up, e.g. when its button
         is pressed.
+
+        Other reports of the handle say nothing about the stored answer. Without
+        a clear result it is unknown until the gateway was asked: an unlocked
+        handle must not look locked.
         """
         functions: list[WireFunction] = [
             {
@@ -1295,13 +1610,38 @@ class OpusGreenNetCoordinator:
                 "value": UNLOCK_ALLOWED if allowed else UNLOCK_NOT_ALLOWED,
             }
         ]
-        return await self.async_send_command(device_id, functions)
+        device = self.get_device(device_id)
+        if device is None:
+            return await self.async_send_command(device_id, functions)
+        channel = device.get_or_create_channel(DEFAULT_CHANNEL)
+        sent_with: float | None = None
+
+        def sending() -> None:
+            nonlocal sent_with
+            sent_with = channel.unlock_allowed_at
+
+        try:
+            delivery = await self.async_send_command(
+                device_id, functions, on_sending=sending
+            )
+        except (HomeAssistantError, asyncio.CancelledError) as err:
+            if sent_with is not None and not (
+                isinstance(err, HomeAssistantError) and certainly_refused(err)
+            ):
+                channel.set_unlock_allowed(None)
+                self._inventory.read_unlock_answer(device_id)
+            raise
+        # The gateway stores the answer at once (200/201/202), even while the
+        # handle sleeps; it takes effect at the handle's next request.
+        if sent_with is None or sent_with == channel.unlock_allowed_at:
+            channel.set_unlock_allowed(allowed)
+        else:
+            # It reported one meanwhile, and only it knows which was later.
+            self._inventory.read_unlock_answer(device_id)
+        return delivery
 
     async def async_set_cover_locking_mode(
-        self,
-        device_id: str,
-        locking_mode: str,
-        channel: int = 0,
+        self, device_id: str, locking_mode: str, channel: int = 0
     ) -> CommandDelivery:
         """Set the blockage of a blind (``block`` or ``unblock``).
 
@@ -1315,10 +1655,7 @@ class OpusGreenNetCoordinator:
         )
 
     async def async_set_cover_tilt(
-        self,
-        device_id: str,
-        tilt: int,
-        channel: int = 0,
+        self, device_id: str, tilt: int, channel: int = 0
     ) -> CommandDelivery:
         """Set cover tilt angle."""
         functions: list[WireFunction] = [{"key": "angle", "value": str(tilt)}]
@@ -1327,14 +1664,23 @@ class OpusGreenNetCoordinator:
         )
 
     async def async_stop_cover(
-        self, device_id: str, channel: int = 0
+        self,
+        device_id: str,
+        channel: int = 0,
+        *,
+        still_needed: Callable[[], bool] | None = None,
     ) -> CommandDelivery:
-        """Stop cover movement."""
-        self._feedback.stop_movement(device_id, channel)
-        self._feedback.cancel_checks(device_id, channel)
+        """Stop cover movement.
+
+        Only for a stop nobody pressed: ``still_needed`` tells right before the
+        sending whether the blind is still on the run that is to be stopped.
+        """
+        self._feedback.prepare_stop(device_id, channel)
         functions: list[WireFunction] = [{"key": KEY_STOP, "value": "true"}]
         return await self.async_send_command(
-            device_id, self._with_channel_if_needed(device_id, functions, channel)
+            device_id,
+            self._with_channel_if_needed(device_id, functions, channel),
+            still_needed=still_needed,
         )
 
     async def async_query_device_status(
@@ -1357,9 +1703,7 @@ class OpusGreenNetCoordinator:
         )
 
     async def async_set_climate_setpoint(
-        self,
-        device_id: str,
-        temperature: float,
+        self, device_id: str, temperature: float
     ) -> CommandDelivery:
         """Set the temperature setpoint for a climate device."""
         return await self.async_send_command(
@@ -1367,18 +1711,14 @@ class OpusGreenNetCoordinator:
         )
 
     async def async_set_climate_mode(
-        self,
-        device_id: str,
-        mode: str,
+        self, device_id: str, mode: str
     ) -> CommandDelivery:
         """Set the heater mode for a climate device."""
         return await self.async_send_command(
             device_id, [{"key": "heaterMode", "value": mode}]
         )
 
-    # ──────────────────────────────────────────────────────────────────────
     # ReCom service requests
-    # ──────────────────────────────────────────────────────────────────────
 
     async def async_get_device_configuration(
         self, device_id: str, *, priority: int = PRIORITY_QUERY
@@ -1410,9 +1750,11 @@ class OpusGreenNetCoordinator:
         return await self._pairing.async_add(iot_label, friendly_id, device_id)
 
     async def async_set_device_configuration(
-        self, device_id: str, config: WireMapping
+        self, device_id: str, config: WireMapping, *, check: bool = False
     ) -> None:
-        """Write configuration to a device and wait for the acknowledgement."""
+        """Write a configuration; ``check`` asks the device before what it takes."""
+        if check:
+            await self._settings.async_check_device_configuration(device_id, config)
         await self._settings.async_set_device_configuration(device_id, config)
 
     @property
