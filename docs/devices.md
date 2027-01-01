@@ -840,7 +840,9 @@ device then has:
 - **Start learn mode** (button, configuration): the gateway accepts teach-in
   telegrams of new devices. Learn mode ends by itself after 180 seconds; a
   second press starts the 180 seconds again.
-- **Stop learn mode** (button, configuration): ends learn mode at once.
+- **Stop learn mode** (button, configuration): ends learn mode at once. Only an
+  administrator or an automation can start learn mode; any user who may control
+  the button can end it.
 - **Learn mode ends** (sensor, diagnostic): when learn mode ends; Home
   Assistant shows the time left. It is set only when the gateway's answer
   reports `learnMode`, cleared when it reports `normalMode` or when the 180
