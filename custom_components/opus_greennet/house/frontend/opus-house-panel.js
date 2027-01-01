@@ -465,6 +465,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._big = stored(BIG_KEY) === "on";
       // Without a plan the rooms are a list; which of them somebody opened or closed.
       this._planless = false;
+      // The device whose switch in the list was refused; its line says so.
+      this._lineRefused = null;
       this._roomsOpen = new Map();
       // Only what somebody chose on this screen; everything else is as at first.
       this._chosen = this._readGroups();
@@ -971,6 +973,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       if (!known || !ACTIONS[domain]?.includes(action) || this._protected(entity)) return;
       this._sure = null;
       this._refused = false;
+      this._lineRefused = null;
       // The tap was taken. Whether the device did it, its symbol tells.
       this._buzz("light");
       this._expect(chosen, entity, action, data);
@@ -980,10 +983,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         // The page says so, and Home Assistant logs a failed action itself.
         this._buzz("failure");
         this._forget(entity);
-        // From the list nothing was chosen: the card of the device opens and says it.
-        if (this._planless && this._selected === null) { this._selected = chosen; this._refused = true; this._render(); return; }
         // Somebody may look at another device by now, and that one refused nothing.
         this._refused = this._selected === chosen;
+        if (this._planless && !this._refused) this._lineRefused = chosen;
       }
       this._refresh(true);
     }
@@ -1952,7 +1954,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       this._render();
       // On a phone the list is below the plan: first the eye finds the device, its card follows below.
       const line = this._planless && [...this._roomsNode.querySelectorAll(".item")].find((node) => node.dataset.focus === `device ${id}`);
-      (line || this._frame)?.scrollIntoView({ block: line ? "center" : "nearest", behavior: isCalm() ? "auto" : "smooth" });
+      (line || (this._planless ? this._cardsNode : this._frame))?.scrollIntoView({ block: line ? "center" : this._planless ? "start" : "nearest", behavior: isCalm() ? "auto" : "smooth" });
     }
 
     /** The device that was looked for calls from the plan for some seconds, and the others step back. */
@@ -2441,8 +2443,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     _cards() {
       const id = this._selected;
       const error = this._error && el("div", { className: "card alert", role: "alert" }, icon("mdi:alert-circle"), el("p", {}, this._texts.errors[this._error] || this._texts.errors.other));
-      // On the list of the rooms the chosen device opens in its place.
-      const about = id !== null && !this._planless && this._device(id) ? [this._controlCard(id), ...(this._offering ? [] : [...this._linkCards(id), ...this._automationCards(id)])] : [];
+      // On the list of the rooms the chosen device opens in its place, if it has one.
+      const about = id !== null && !(this._planless && this._hasLine(id)) && this._device(id) ? [this._controlCard(id), ...(this._offering ? [] : [...this._linkCards(id), ...this._automationCards(id)])] : [];
       return [error, ...about, this._offering ? this._offerCard() : this._choosing ? this._sceneCard() : this._adapting ? this._adaptCard() : this._looking === "check" ? this._checkCard() : this._looking === "past" ? this._pastCard() : this._looking === "search" ? this._searchCard() : this._nowCard()].filter(Boolean);
     }
 
@@ -2630,13 +2632,17 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return el("div", { className: "card empty" }, el("p", { className: "muted" }, words.draw_later), !this._small && this._anchor(EDITOR, { className: "btn" }, words.draw));
     }
 
+    /** Wall switches only report, and what is disabled says nothing: neither is on the list. */
+    _hasLine(id) {
+      return this._groupOf(id) !== "other" && !this._isDisabled(id);
+    }
+
     /** Each room with its devices; on a phone a room opens with a tap, so that all of them fit on the screen. */
     _roomCards() {
       const words = this._say;
       const rooms = new Map();
       for (const id of Object.keys(this._floor.places)) {
-        // Wall switches only report, and what is disabled says nothing.
-        if (this._groupOf(id) === "other" || this._isDisabled(id)) continue;
+        if (!this._hasLine(id)) continue;
         const room = this._device(id).area;
         rooms.set(room, [...(rooms.get(room) || []), id]);
       }
@@ -2676,11 +2682,12 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     /** A device with what is needed most beside it; a tap on its name opens everything else below. */
     _homeDevice(id, now) {
       const open = id === this._selected;
-      const about = this._replies.get(id)?.good === false && !open ? this._say.silent : now?.text;
-      const name = el("button", { type: "button", className: "item", "aria-expanded": String(open), onclick: () => { this._selected = open ? null : id; this._sure = null; this._refused = false; this._refresh(true); } },
-        icon(now?.icon || this._iconOf(id)), el("span", {}, this._nameOf(id), about && el("small", {}, about)));
+      const refused = this._lineRefused === id && !open;
+      const about = refused ? this._say.refused : this._replies.get(id)?.good === false && !open ? this._say.silent : now?.text;
+      const name = el("button", { type: "button", className: "item", "aria-expanded": String(open), onclick: () => { this._selected = open ? null : id; this._sure = null; this._refused = false; this._lineRefused = null; this._refresh(true); } },
+        icon(now?.icon || this._iconOf(id)), el("span", {}, this._nameOf(id), about && el("small", refused ? { role: "alert" } : {}, about)));
       name.dataset.focus = `device ${id}`;
-      const tone = now?.alarm ? " bad" : now?.tone?.split(" ").includes("lit") ? " is-lit" : now?.on ? " is-on" : "";
+      const tone = now?.alarm || refused ? " bad" : now?.tone?.split(" ").includes("lit") ? " is-lit" : now?.on ? " is-on" : "";
       return [el("div", { className: `homeline${tone}` }, name, this._quick(id)),
         ...(open ? [this._controlCard(id), ...this._linkCards(id), ...this._automationCards(id)] : [])];
     }

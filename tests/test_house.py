@@ -1917,3 +1917,18 @@ def test_buttons_of_a_row_never_squeeze_the_name() -> None:
     row = next(line for line in script.splitlines() if "  .homeline { " in line)
     assert "flex-wrap: wrap;" in row
     assert ".homeline .item { flex: 1 1 110px;" in row
+
+
+def test_a_refused_switch_in_the_list_is_told_at_its_line() -> None:
+    """Another device may be open, so the card of that one cannot tell it."""
+    act = _method("async _act(state, action, data = {}, chosen = this._selected)")
+    assert "if (this._planless && !this._refused) this._lineRefused = chosen;" in act
+    line = _method("_homeDevice(id, now)")
+    assert "const refused = this._lineRefused === id && !open;" in line
+    assert 'refused ? { role: "alert" } : {}' in line
+
+
+def test_a_device_without_a_line_opens_beside_the_list() -> None:
+    """The search also finds wall switches, which are not on the list of the rooms."""
+    assert "!(this._planless && this._hasLine(id))" in _method("_cards()")
+    assert "if (!this._hasLine(id)) continue;" in _method("_roomCards()")
