@@ -205,7 +205,9 @@ and configuration writes are never retried automatically.
 
 Gateway requests that use the radio share one queue: exactly one is in flight
 at a time. Control commands go before status queries, and delayed background
-checks wait behind both, so large batches take longer. A gateway outage
+checks wait behind both, so large batches take longer. Among the commands a Stop
+goes first, then blocking an output and opening a blind fully; commands for the
+same device keep their order. A gateway outage
 cancels the queued commands instead of replaying them after recovery. A command
 given by hand that had to wait more than 8 seconds behind something else than
 other commands, for example while the settings of an actuator are read, is not

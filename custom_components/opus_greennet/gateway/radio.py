@@ -138,7 +138,9 @@ class RadioChannel:
         else:
             self._slow_requests_allowed.set()
 
-    async def _async_take_slot(self, priority: int, *, long: bool) -> None:
+    async def _async_take_slot(
+        self, priority: int, *, long: bool, urgency: int, device_id: str
+    ) -> None:
         """Wait for the single in-flight slot."""
         while True:
             # Taking over or deleting a device has the priority of a command, but
@@ -146,7 +148,9 @@ class RadioChannel:
             slow = long or priority > PRIORITY_COMMAND
             if slow:
                 await self._slow_requests_allowed.wait()
-            await self._queue.acquire(priority, long=long)
+            await self._queue.acquire(
+                priority, long=long, urgency=urgency, device_id=device_id
+            )
             if not slow or self._slow_requests_allowed.is_set():
                 return
             # Held back while it was queued: let the commands behind it pass.
@@ -162,13 +166,15 @@ class RadioChannel:
         values: Mapping[str, object] | None = None,
         before_send: Callable[[], None] | None = None,
         expires: bool = False,
+        urgency: int = 0,
     ) -> JsonObject:
         """Run one radio request while owning the single in-flight slot.
 
         ``kind`` and ``values`` (what is sent, key and value) are recorded in the
         diagnostics journal and the debug log; ``kind`` also tells a command from
         everything else. ``expires`` drops a command that waited too long behind
-        something else than other commands.
+        something else than other commands. ``urgency`` lets it overtake others of
+        the same priority, except earlier ones for the same device.
         """
         validity = self._validity(device_id)
         validity.before_sending()
@@ -178,7 +184,12 @@ class RadioChannel:
         queued_at = monotonic()
         self._waiting_commands += expires
         try:
-            await self._async_take_slot(priority, long=kind not in SHORT_REQUEST_KINDS)
+            await self._async_take_slot(
+                priority,
+                long=kind not in SHORT_REQUEST_KINDS,
+                urgency=urgency,
+                device_id=device_id,
+            )
         finally:
             self._waiting_commands -= expires
         try:

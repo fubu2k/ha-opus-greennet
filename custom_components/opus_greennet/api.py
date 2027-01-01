@@ -553,14 +553,30 @@ class RadioHold(IntEnum):
     ALL_BUT_COMMANDS = 2
 
 
+@dataclass(eq=False, slots=True)
+class _Waiter:
+    """One request that waits for the lock."""
+
+    priority: int
+    urgency: int
+    number: int
+    long: bool
+    device_id: str | None
+    future: asyncio.Future[None]
+
+    @property
+    def order(self) -> tuple[int, int, int]:
+        """Return the sort key: the lowest goes first."""
+        return self.priority, -self.urgency, self.number
+
+
 class PriorityLock:
-    """An asyncio lock whose waiters are woken by priority, then FIFO."""
+    """An asyncio lock whose waiters are woken by priority, urgency, then FIFO."""
 
     def __init__(self) -> None:
         """Create an unlocked lock without waiters."""
         self._locked = False
-        # Priority, running number, long request, future.
-        self._waiters: list[tuple[int, int, bool, asyncio.Future[None]]] = []
+        self._waiters: list[_Waiter] = []
         self._counter = itertools.count()
         self._hold = RadioHold.NONE
 
@@ -579,18 +595,29 @@ class PriorityLock:
         return long and self._hold is RadioHold.LONG_REQUESTS
 
     async def acquire(
-        self, priority: int = PRIORITY_COMMAND, *, long: bool = False
+        self,
+        priority: int = PRIORITY_COMMAND,
+        *,
+        long: bool = False,
+        urgency: int = 0,
+        device_id: str | None = None,
     ) -> None:
         """Acquire the lock, queueing by priority while it is held.
 
         ``long`` marks a request that can occupy the radio for many seconds.
+        ``urgency`` lets it overtake others of the same priority, but never an
+        earlier one for the same device: that one moves up with it.
         """
         # Waiters of an unlocked lock are all held back.
         if not self._locked and not self._held_back(priority, long):
             self._locked = True
             return
         future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        entry = (priority, next(self._counter), long, future)
+        if device_id is not None:
+            for waiter in self._waiters:
+                if waiter.priority == priority and waiter.device_id == device_id:
+                    waiter.urgency = max(waiter.urgency, urgency)
+        entry = _Waiter(priority, urgency, next(self._counter), long, device_id, future)
         self._waiters.append(entry)
         try:
             await future
@@ -612,16 +639,15 @@ class PriorityLock:
 
     def release(self) -> None:
         """Hand the lock to the highest-priority waiter that may go, if any."""
-        for entry in sorted(self._waiters, key=lambda waiter: waiter[:2]):
-            priority, _, long, future = entry
-            if future.done():
+        for entry in sorted(self._waiters, key=lambda waiter: waiter.order):
+            if entry.future.done():
                 self._waiters.remove(entry)
-            elif not self._held_back(priority, long):
+            elif not self._held_back(entry.priority, entry.long):
                 self._waiters.remove(entry)
                 # Ownership transfers directly. The lock is usually still held,
                 # but not when a hold ends.
                 self._locked = True
-                future.set_result(None)
+                entry.future.set_result(None)
                 return
         self._locked = False
 

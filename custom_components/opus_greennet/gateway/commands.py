@@ -36,12 +36,14 @@ from ..const import (
     KEY_CHANNEL,
     KEY_DIMMER,
     KEY_LOCKING_MODE,
+    KEY_POSITION,
     KEY_QUERY,
     KEY_RAMPING_MODE,
     KEY_REPOSITIONING,
     KEY_STOP,
     KEY_SWITCH,
     KEY_UNLOCK,
+    LOCKING_MODE_BLOCK,
     RAMPING_MODE_FADE,
     RAMPING_MODE_SWITCH,
     SOFT_SMART_ACK_STATUS,
@@ -70,6 +72,12 @@ COMMANDED_BY_HAND: ContextVar[bool] = ContextVar(
 )
 # Gateway codes for a device that answered wrongly, not at all or too weakly.
 RADIO_FAILURE_CODES: Final = frozenset({4000, 4001, 4002})
+
+
+# What goes before the other commands that wait: a stop first, then what keeps a
+# blind from moving or moves it out of the way of the wind and of a door.
+URGENCY_STOP: Final = 2
+URGENCY_PROTECT: Final = 1
 
 
 class CommandDelivery(StrEnum):
@@ -101,6 +109,16 @@ def certainly_refused(err: HomeAssistantError) -> bool:
         # The telegram went out; only the device's answer is missing or wrong.
         and cause.gateway_code not in RADIO_FAILURE_CODES
     )
+
+
+def command_urgency(functions: Sequence[WireFunction]) -> int:
+    """Return how urgent a command is among those that wait."""
+    sent = {(function.get("key"), str(function.get("value"))) for function in functions}
+    if (KEY_STOP, "true") in sent:
+        return URGENCY_STOP
+    if (KEY_POSITION, "0") in sent or (KEY_LOCKING_MODE, LOCKING_MODE_BLOCK) in sent:
+        return URGENCY_PROTECT
+    return 0
 
 
 def output_value(functions: Sequence[WireFunction]) -> str | None:
@@ -299,6 +317,7 @@ class DeviceCommands:
             kind="status_query" if sending.is_query else "command",
             values=journal_values(functions),
             before_send=lambda: self._remember_feedback(sending),
+            urgency=command_urgency(functions),
             expires=COMMANDED_BY_HAND.get()
             and not any(
                 function.get("key") in (KEY_QUERY, KEY_STOP) for function in functions

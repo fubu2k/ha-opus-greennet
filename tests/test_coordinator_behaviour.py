@@ -319,7 +319,7 @@ async def test_waiting_requests_go_by_kind_then_by_age(
         coordinator.async_query_device_status(OTHER),
         coordinator.async_turn_on(DIMMER, brightness=40, is_dimmable=True),
         coordinator.async_query_device_status(DIMMER, urgent=True),
-        coordinator.async_set_cover_position(COVER, 0),
+        coordinator.async_set_cover_position(COVER, 50),
     ):
         waiting.append(asyncio.ensure_future(request))
         # Each one is in the queue before the next one asks.
