@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from math import isfinite
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, TypeGuard
@@ -419,7 +419,9 @@ def last_vertical_movement_times(data: WireMapping) -> dict[int, float]:
             channel = parameter.get("value")
         elif key == KEY_LAST_VERTICAL_MOVEMENT_TIME:
             value = EnOceanDevice._parse_number(parameter.get("value"), minimum=0)
-            channel_id = EnOceanDevice._parse_integer(channel)
+            channel_id = EnOceanDevice._parse_integer(
+                channel, minimum=0, maximum=MAX_CHANNEL_ID
+            )
             if value is not None and channel_id is not None:
                 durations[channel_id] = float(value)
     return durations
@@ -497,7 +499,7 @@ def configuration_option(document: WireMapping, key: str) -> str | None:
 def _text_value(value: object) -> str | None:
     """Return a scalar parameter value as text, None for anything else."""
     if isinstance(value, str):
-        return value
+        return value[:MAX_DEVICE_TEXT]
     if isinstance(value, int | float) and not isinstance(value, bool):
         return str(value)
     return None
@@ -941,19 +943,22 @@ def parse_last_seen(value: str) -> datetime | None:
         parsed = datetime.fromisoformat(value)
     except ValueError:
         return None
-    return parsed if parsed.tzinfo is not None else None
+    # The first and the last year cannot be converted to another time zone.
+    usable = parsed.tzinfo is not None and 1 < parsed.year < 9999
+    return parsed if usable else None
 
 
 def _read_time(block: WireMapping) -> datetime | None:
-    """Return the ``lastUpdateTime`` of a block, None if it is not usable."""
+    """Return the ``lastUpdateTime`` of a block, None if it is not usable.
+
+    A time that has not come yet would keep every later table from being shown.
+    A day is left for a clock that is not quite right.
+    """
     value = block.get("lastUpdateTime")
-    if not isinstance(value, str) or not value:
+    parsed = parse_last_seen(value) if isinstance(value, str) else None
+    if parsed is None or parsed - datetime.now(UTC) > timedelta(days=1):
         return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else None
+    return parsed
 
 
 def confirmed_fields_by_channel(
