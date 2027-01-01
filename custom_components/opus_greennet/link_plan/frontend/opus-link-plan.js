@@ -261,7 +261,7 @@ const STYLE = `
   .views { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--divider-color); border-radius: 22px;
     background: var(--card-background-color); }
   .views button { min-height: 36px; padding: 0 18px; border: 0; border-radius: 18px; background: transparent; }
-  .views button[aria-pressed=true] { background: var(--strong); color: var(--text-primary-color, #fff);
+  .views button[aria-pressed=true] { background: color-mix(in srgb, var(--strong) 82%, #000); color: var(--text-primary-color, #fff);
     font-weight: 600; }
   :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   /* The chosen view is marked by a field that moves over to it. */
