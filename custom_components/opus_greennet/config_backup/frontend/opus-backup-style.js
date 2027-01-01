@@ -199,8 +199,11 @@ export const STYLE = `
   @media (max-width: 600px) {
     .undo { grid-template-columns: minmax(0, 1fr); }
     main { padding: 16px 12px 40px; gap: 14px; } .cards { gap: 14px; } .card { padding: 18px; border-radius: 18px; }
+    .about { flex-wrap: wrap; } .about > .tight { flex: 1 1 200px; } .about > .tools { margin: -12px 0 -8px auto; }
+    .steps li { hyphens: auto; }
     .item .open { flex-wrap: wrap; } .item .tight { flex: 1 1 150px; } .item .tag { margin-left: 56px; }
   }
+  @media (max-width: 400px) { .bar .title { font-size: 18px; } }
   /* A finger needs 44 px; a mouse keeps the denser controls. */
   @media (pointer: coarse) { .chip { min-height: 44px; border-radius: 22px; } summary { min-height: 44px; padding-block: 0; } }
 `;
