@@ -47,7 +47,7 @@ const TEXTS = {
     accept_hint: "What is fine for you, you can tick off. It comes back when something changes there.",
     why: {
       reception_weak: "Weak reception ({dbm} dBm)", silent: "No contact for {days} days",
-      link_deleted: "Linked to a deleted device (…{id_end})", link_unknown: "Unknown wall switch (…{id_end})",
+      link_deleted: "Linked to a deleted device (…\u2060{id_end})", link_unknown: "Unknown wall switch (…\u2060{id_end})",
       battery_low: "The battery is low", other: "Settings or messages of the device",
     },
     wait: {
@@ -108,7 +108,7 @@ const TEXTS = {
     accept_hint: "Was für dich so in Ordnung ist, kannst du abhaken. Es meldet sich wieder, wenn sich dort etwas ändert.",
     why: {
       reception_weak: "Schwacher Empfang ({dbm} dBm)", silent: "Seit {days} Tagen kein Kontakt",
-      link_deleted: "Mit einem gelöschten Gerät verknüpft (…{id_end})", link_unknown: "Unbekannter Taster (…{id_end})",
+      link_deleted: "Mit einem gelöschten Gerät verknüpft (…\u2060{id_end})", link_unknown: "Unbekannter Taster (…\u2060{id_end})",
       battery_low: "Die Batterie ist schwach", other: "Einstellungen oder Meldungen des Geräts",
     },
     wait: {

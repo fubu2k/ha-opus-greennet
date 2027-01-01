@@ -48,6 +48,7 @@ const TEXTS = {
     search: "Search for a device or room",
     no_match: "No device matches.",
     all: "All",
+    problems: "Problems",
     status: { problem: "Problem", attention: "Worth a look", unknown: "Too little data", ok: "All right" },
     all_good: "Nothing stands out.",
     accept: {
@@ -173,6 +174,7 @@ const TEXTS = {
     search: "Gerät oder Raum suchen",
     no_match: "Kein Gerät passt dazu.",
     all: "Alle",
+    problems: "Probleme",
     status: { problem: "Problem", attention: "Auffällig", unknown: "Zu wenig Daten", ok: "In Ordnung" },
     all_good: "Nichts fällt auf.",
     accept: {
@@ -695,7 +697,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._filters.replaceChildren(button(null, devices.length, texts.all), ...STATUSES
       .map((status) => [status, devices.filter((device) => device.status === status).length])
       .filter(([, count]) => count)
-      .map(([status, count]) => button(status, count, texts.status[status])));
+      .map(([status, count]) => button(status, count, status === "problem" && count !== 1 ? texts.problems : texts.status[status])));
     const accepted = devices.filter(hasAccepted).length;
     if (accepted) this._filters.append(button(ACCEPTED, accepted, texts.accept.filter));
     if (focused) this._filters.querySelector(`[data-status=${focused}]`)?.focus();
