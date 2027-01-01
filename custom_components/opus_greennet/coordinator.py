@@ -50,7 +50,6 @@ from homeassistant.helpers.event import (
     async_call_later,
     async_track_time_interval,
 )
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import protocol
@@ -117,6 +116,7 @@ from .const import (
 )
 from .discovery import async_gateway_address
 from .enocean_device import DeviceProfile, EnOceanDevice, RemanSession
+from .stores import Store
 from .wire import (
     JsonObject,
     WireFunction,
