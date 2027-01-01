@@ -280,7 +280,10 @@ class DeviceCommands:
 
     def diagnostics(self) -> dict[str, object]:
         """Return counts of what this part holds: no identifier, no request."""
-        return {"outputs_commanded": len(self._last_commands)}
+        return {
+            "outputs_commanded": len(self._last_commands),
+            "pending_commands": sum(map(len, self._pending.values())),
+        }
 
     async def async_send_command(
         self,

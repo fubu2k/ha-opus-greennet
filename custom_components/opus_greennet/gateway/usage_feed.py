@@ -37,7 +37,7 @@ class UsageFeed:
         """Return counts of what this part holds: no identifier, no request."""
         return {
             "counting": self._waiting is None,
-            "reports_kept": len(self._waiting or ()),
+            "reports_kept": sum(map(len, (self._waiting or {}).values())),
         }
 
     @callback
