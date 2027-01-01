@@ -1850,6 +1850,31 @@ def test_a_name_on_the_plan_leaves_out_its_room(
     assert json.loads(done.stdout) == expected
 
 
+def test_the_gaps_in_a_name_are_looked_at_once() -> None:
+    """With a pattern that starts at every gap, a name of gaps took many seconds."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    method = page_text().split("  _shortName(name, room) {", 1)[1]
+    method = method.split("\n  }\n", 1)[0]
+    script = f"""
+        const short = (name, room) => {{ {method} }};
+        const since = performance.now();
+        const kept = short(`a${{" ".repeat(50000)}}b - Flur`, "Flur").length;
+        console.log(JSON.stringify([kept, performance.now() - since]));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    kept, milliseconds = json.loads(done.stdout)
+    assert kept == 50002
+    assert milliseconds < 500
+
+
 def test_names_of_devices_are_placed_and_never_cut() -> None:
     """With the names switched on, most of them ended in three dots."""
     script = page_text()

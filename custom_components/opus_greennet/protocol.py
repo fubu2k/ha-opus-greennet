@@ -140,12 +140,40 @@ def is_device_id(value: object) -> TypeGuard[str]:
     return isinstance(value, str) and _DEVICE_ID.fullmatch(value) is not None
 
 
+# Longer names and rooms are cut: every page compares and draws them. A name given
+# here has at most 60 characters; the gateway documents no limit.
+MAX_NAME: Final = 100
+# The other texts of a device, such as its manufacturer or a revision.
+MAX_DEVICE_TEXT: Final = 200
+# A device announces one or two profiles, named like "D2-01-11".
+MAX_EEPS: Final = 16
+MAX_EEP: Final = 32
+
+
+def _name(value: object) -> str:
+    return clean_text(metadata_text(value))[:MAX_NAME].rstrip()
+
+
 def device_name(data: WireMapping) -> str:
     """Return the name of a device object; empty when there is nothing to see.
 
     Some characters nobody can see turn the direction of the text after them.
     """
-    return clean_text(metadata_text(data.get("friendlyId")))
+    return _name(data.get("friendlyId"))
+
+
+def device_text(data: WireMapping, key: str) -> str:
+    """Return another text of a device object, not longer than one can be."""
+    return metadata_text(data.get(key))[:MAX_DEVICE_TEXT]
+
+
+def device_eeps(data: WireMapping) -> list[JsonObject]:
+    """Return the profiles of a device object, without those that cannot be one."""
+    return [
+        eep
+        for eep in object_items(data.get("eeps"))
+        if len(string_key(eep, "eep") or "") <= MAX_EEP
+    ][:MAX_EEPS]
 
 
 def metadata_text(value: object) -> str:
@@ -167,7 +195,7 @@ def device_room(data: WireMapping) -> str | None:
 
     An empty text means that the gateway says there is no room.
     """
-    return clean_text(metadata_text(data["location"])) if "location" in data else None
+    return _name(data["location"]) if "location" in data else None
 
 
 def product_names(document: WireMapping) -> dict[str, str]:

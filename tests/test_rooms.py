@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 import voluptuous as vol
@@ -13,10 +14,12 @@ from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 
+from custom_components.opus_greennet import rooms
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.rooms import (
     RoomChange,
     RoomDevice,
+    RoomPlan,
     RoomTarget,
     async_apply_changes,
     async_plan_rooms,
@@ -611,6 +614,47 @@ async def test_an_alias_of_two_areas_is_asked_about(hass: HomeAssistant) -> None
 
     assert plan.question is not None
     assert [c.name for c in plan.question.candidates] == ["Oben", "Unten"]
+
+
+def test_endless_words_are_not_compared_letter_by_letter() -> None:
+    first, second = "a" * 400 + "b", "a" * 400 + "c"
+    with patch.object(rooms, "SequenceMatcher") as matcher:
+        assert not similar_names(first, second)
+        assert similar_names(first, first)
+    matcher.assert_not_called()
+
+
+async def test_a_home_with_endless_rooms_is_not_compared_by_name(
+    hass: HomeAssistant,
+) -> None:
+    """Every room would be compared with every other one before it."""
+    areas = ar.async_get(hass)
+    kitchen, hall = areas.async_create("Kueche"), areas.async_create("Flur")
+
+    def plan(number: int) -> RoomPlan:
+        many = [
+            RoomDevice(str(at), "Lampe", f"Raum {at}", None) for at in range(number)
+        ]
+        return async_plan_rooms(
+            hass,
+            [
+                RoomDevice("x", "Lampe", "Küche", None),
+                RoomDevice("y", "Lampe", "Flur", None),
+                RoomDevice("z", "Lampe", "Gang", hall.id),
+                *many,
+            ],
+            {"gang": None},
+        )
+
+    asked = plan(10)
+    assert asked.question is not None and asked.question.room == "Küche"
+    with patch.object(rooms, "similar_names") as compared:
+        shown = plan(rooms.MAX_COMPARED_ROOMS)
+    compared.assert_not_called()
+    assert shown.question is None
+    targets = {change.device.registry_id: change.target for change in shown.changes}
+    assert targets["x"].area_id is None
+    assert targets["y"].area_id == hall.id != kitchen.id
 
 
 # ── nothing to suggest, and changes in the meantime ────────────────────────
