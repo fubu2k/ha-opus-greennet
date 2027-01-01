@@ -1608,13 +1608,17 @@ class OpusSystemCheckPanel extends HTMLElement {
         state, el("ha-icon", { className: "fold", icon: "mdi:chevron-down", "aria-hidden": "true" })),
       body);
     // Before the card opens, so that it unfolds with its content.
+    let asks = false;
     card.firstElementChild.addEventListener("click", () => {
       fill();
-      // Whoever came to find a device is asked right away.
-      if (this._filter === FIND && !card.open && !this._finds.has(key)) this._askToFind(key);
+      // Whoever came to find a device is asked right away, but not by a list that is drawn again.
+      asks = this._filter === FIND && !card.open && !this._finds.has(key);
     });
     card.addEventListener("toggle", () => {
       if (card.open) fill();
+      // Only the open card can show the question and take the focus.
+      if (card.open && asks) this._askToFind(key);
+      asks = false;
       if (card.open) this._open.add(key);
       else this._open.delete(key);
     });
