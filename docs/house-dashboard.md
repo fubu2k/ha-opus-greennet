@@ -96,7 +96,7 @@ and devices of other brands below it. **Done** leads back to the list.
 
 - At first the plan leaves out what only reports: safety, electricity, garden and weather, wall switches. Their line still tells their state.
 - An alarm always shows its device, also when its group is hidden.
-- **Names** and **Automations** are switched on there in the same way. The names are written in full and without the name of the room they stand in. Where there is no space for a name, it is left out instead of cut; a tap on the device tells it. A chosen device always shows both, also to devices whose group is hidden. An automation for the whole house is only told in its card.
+- **Names** and **Automations** are switched on there in the same way. The names are written in full and without the name of the room they stand in. Where there is no space for a name, it is left out instead of cut; a tap on the device tells it. On a narrow phone the same goes for the name of a room, which shows when the room is opened. A chosen device always shows both, also to devices whose group is hidden. An automation for the whole house is only told in its card.
 - **Show everything** brings all groups back.
 - The choice belongs to the screen: a phone can show something else than the tablet at the wall.
 
