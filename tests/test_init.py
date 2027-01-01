@@ -97,6 +97,8 @@ def _session_and_issue_patch() -> Iterator[MagicMock]:
     """Patch the HTTP session and the repair notice (a mocked hass has no registry)."""
     with (
         patch("custom_components.opus_greennet.async_get_clientsession"),
+        patch("custom_components.opus_greennet.async_get_basic_session"),
+        patch("custom_components.opus_greennet.async_dispatcher_connect"),
         patch("custom_components.opus_greennet.async_take_over_file"),
         patch(
             "custom_components.opus_greennet.async_set_non_local_address_issue"

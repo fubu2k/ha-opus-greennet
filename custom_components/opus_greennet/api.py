@@ -30,7 +30,7 @@ import logging
 import re
 import socket
 import ssl
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from enum import IntEnum
@@ -40,10 +40,63 @@ from typing import Final
 from urllib.parse import quote
 
 import aiohttp
+from aiohttp.abc import AbstractResolver, ResolveResult
 
 from .wire import JsonObject, as_object, parse_json
 
 _LOGGER = logging.getLogger(__name__)
+
+
+type GatewaySession = aiohttp.ClientSession
+
+
+class _CheckedResolver(AbstractResolver):
+    """Resolve host names with ``resolve``, which returns only allowed addresses."""
+
+    def __init__(self, resolve: Callable[[str], Awaitable[list[str]]]) -> None:
+        """Remember how a name is resolved and checked."""
+        self._resolve = resolve
+
+    async def resolve(
+        self, host: str, port: int = 0, family: socket.AddressFamily = socket.AF_INET
+    ) -> list[ResolveResult]:
+        """Return the allowed addresses, or raise before anything is connected."""
+        addresses = await self._resolve(host)
+        if not addresses:
+            raise OSError(None, "The name leads to no address in the local network")
+        return [
+            ResolveResult(
+                hostname=host,
+                host=address,
+                port=port,
+                family=socket.AF_INET6 if ":" in address else socket.AF_INET,
+                proto=socket.IPPROTO_TCP,
+                flags=socket.AI_NUMERICHOST,
+            )
+            for address in addresses
+        ]
+
+    async def close(self) -> None:
+        """Nothing to close; the resolver behind it belongs to Home Assistant."""
+
+
+def create_checked_session(
+    resolve: Callable[[str], Awaitable[list[str]]], user_agent: str
+) -> GatewaySession:
+    """Return a session that connects a host name only to what ``resolve`` returns.
+
+    Basic credentials go out with every request. Checking the name before the
+    request would leave the connection free to resolve it again, to another
+    address, so the connection itself uses the checked answer. An IP address is
+    connected as it is.
+    """
+    return aiohttp.ClientSession(
+        connector=aiohttp.TCPConnector(
+            resolver=_CheckedResolver(resolve), use_dns_cache=False, limit=0
+        ),
+        headers={"User-Agent": user_agent},
+    )
+
 
 # The two access profiles of the client. The integration stores them in its
 # entry data (``const.py`` re-exports them); the client module itself must not

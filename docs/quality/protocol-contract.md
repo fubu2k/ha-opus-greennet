@@ -395,10 +395,11 @@ had registered. **[HW][Test]**
   addresses; a name that does not resolve is `cannot_connect`. A zeroconf
   announcement or mDNS search result outside it is ignored
   (`not_local_address`), so stored or default credentials are never tried on it.
-  Entries stored with a public address still set up, log a warning and show
-  the repair notice. Every setup of such an entry (earlier generation only)
-  checks again, a host name by **all** the addresses it resolves to then, so a
-  name that later resolves elsewhere is noticed; the entry is not blocked. A
+  Entries stored with a public IP address still set up, log a warning and show
+  the repair notice. A host name of an entry of the earlier generation is judged
+  again at every setup and with every new connection, by **all** the addresses
+  it resolves to then. The connection uses only the local ones
+  (`async_get_basic_session`); without one it fails before anything is sent. A
   name that does not resolve (or not within `RESOLVE_HOST_SECONDS`) raises no
   notice **[Code][Test]**.
 - The config flow never sends credentials in clear text to a TLS service. The

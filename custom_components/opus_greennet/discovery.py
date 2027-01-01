@@ -21,9 +21,19 @@ from typing import Any, Final
 
 from homeassistant.components import network
 from homeassistant.components import zeroconf as ha_zeroconf
-from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.const import (
+    CONF_HOST,
+    CONF_PASSWORD,
+    CONF_PORT,
+    CONF_USERNAME,
+    EVENT_HOMEASSISTANT_CLOSE,
+)
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import (
+    SERVER_SOFTWARE,
+    async_get_clientsession,
+)
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util.hass_dict import HassKey
 from zeroconf import IPVersion, ServiceStateChange, Zeroconf
 from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo
@@ -32,11 +42,13 @@ from .api import (
     GENERATION_LEGACY,
     GENERATION_WEBUI_2026,
     GatewayLoginState,
+    GatewaySession,
     OpusConnectionError,
     OpusGatewayClient,
     OpusResponseError,
     async_probe_webui_2026_status,
     async_read_certificate_fingerprint,
+    create_checked_session,
 )
 from .const import (
     CONF_CERTIFICATE_FINGERPRINT,
@@ -49,6 +61,10 @@ from .const import (
 from .wire import as_object
 
 _LOGGER = logging.getLogger(__name__)
+
+# Sent with the host name and whether one of its addresses is not local, each
+# time a connection to a gateway without TLS resolves it.
+SIGNAL_HOST_RESOLVED: Final = "opus_greennet_host_resolved"
 
 ZEROCONF_TYPE: Final = "_enocean._tcp.local."
 # Time to collect announcements; answers from the shared cache arrive at once.
@@ -160,6 +176,40 @@ async def async_resolve_host(hass: HomeAssistant, host: str) -> list[IPAddress]:
         return []
 
 
+_BASIC_SESSION = HassKey[GatewaySession]("opus_greennet_basic_session")
+
+
+@callback
+def async_get_basic_session(hass: HomeAssistant) -> GatewaySession:
+    """Return the session for gateways without TLS, shared by all entries.
+
+    It connects a host name only to addresses in the local network, also when
+    the name leads elsewhere long after the setup.
+    """
+    session = hass.data.get(_BASIC_SESSION)
+    if session is not None:
+        return session
+
+    async def _local_addresses(host: str) -> list[str]:
+        addresses = await async_resolve_host(hass, host)
+        networks = await async_local_networks(hass)
+        local = [str(found) for found in addresses if is_local_address(found, networks)]
+        if addresses:
+            async_dispatcher_send(
+                hass, SIGNAL_HOST_RESOLVED, host, len(local) < len(addresses)
+            )
+        return local
+
+    session = create_checked_session(_local_addresses, SERVER_SOFTWARE)
+    hass.data[_BASIC_SESSION] = session
+
+    async def _async_close(_event: Event) -> None:
+        await session.close()
+
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_CLOSE, _async_close)
+    return session
+
+
 async def async_reverse_lookup(address: IPAddress) -> str | None:
     """Return the host name of ``address``, or None when there is none.
 
@@ -221,7 +271,9 @@ async def async_read_gateway_id(hass: HomeAssistant, data: Mapping[str, Any]) ->
     """
     generation = data.get(CONF_GENERATION, GENERATION_LEGACY)
     client = OpusGatewayClient(
-        async_get_clientsession(hass),
+        async_get_basic_session(hass)
+        if generation == GENERATION_LEGACY
+        else async_get_clientsession(hass),
         data[CONF_HOST].strip(),
         data[CONF_PORT],
         data[CONF_USERNAME],

@@ -271,8 +271,10 @@ Home Assistant sends its credentials only to private addresses (`10/8`, `172.16/
 (`fc00::/7`), loopback, carrier-grade NAT (`100.64/10`, used by VPN meshes) and
 the networks Home Assistant itself is attached to (so a global IPv6 address on
 your home network works too). A host name must resolve only to such addresses. For remote access use a VPN,
-not a port forward. Entries that already use a public address keep working and
-log a warning at setup.
+not a port forward. Entries that already use a public IP address keep working and
+log a warning at setup. A host name is checked with every new connection: only
+its local addresses are used, and if it has none, the gateway is unavailable and
+a notice appears under **Settings → System → Repairs**.
 
 **Upgrading from an MQTT version (0.x)** requires confirming the address
 and credentials. Discovery can suggest a local address. The integration keeps

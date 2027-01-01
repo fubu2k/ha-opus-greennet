@@ -1463,7 +1463,7 @@
   "issues": {
     "non_local_gateway_address": {
       "title": "The gateway address is not in the local network",
-      "description": "The address of this gateway is outside the local network. The gateway only speaks unencrypted HTTP, so its login can be read on the way. The integration keeps working, but re-authentication and reconfiguration only accept a local address.\n\nOpen the Opus GreenNet Bridge integration, choose Reconfigure from its menu and enter the gateway's address in your local network, or reach the gateway through a VPN. The notice disappears when the integration is loaded again with a local address."
+      "description": "The address of this gateway is outside the local network. The gateway only speaks unencrypted HTTP, so its login can be read on the way. With an IP address the integration keeps working. A host name is only connected to its local addresses; if it has none, the gateway stays unavailable. Re-authentication and reconfiguration only accept a local address.\n\nOpen the Opus GreenNet Bridge integration, choose Reconfigure from its menu and enter the gateway's address in your local network, or reach the gateway through a VPN. The notice disappears when the integration is loaded again with a local address, or when the host name leads only to local addresses again."
     },
     "legacy_port_sunset": {
       "title": "The gateway will soon stop answering on its HTTP port",
