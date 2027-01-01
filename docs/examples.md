@@ -57,7 +57,8 @@ through the Marketplace.
   the pause across restarts. Check which rocker the wall switch or actuator
   button reports. A is the default. If the event type is `buttonBI_pressed`,
   select B. Select both only if both operate the blind. Dashboard and app
-  moves do not trigger the pause.
+  moves do not trigger the pause. If you open the blind that way while shading
+  is active, it stays open when the blind or a sensor returns from an outage.
 - **Water leak, warn.** Runs your warning actions when a leak sensor reports
   water and can repeat them every few minutes until the sensor reports dry. A
   gateway outage (*unavailable*) does not count as dry. A leak that is already

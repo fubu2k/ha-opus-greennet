@@ -503,6 +503,20 @@ actions:
         then:
           - stop: "Another run is active. Nothing to do here."
 
+  # ── 2b. Back after an outage: an active shading stays responsible ──────
+  # When the blind or a sensor becomes available again, the trigger fires a second
+  # time. Whoever opened the blind meanwhile must not see it close again.
+  - alias: "After an outage: another run is active"
+    if:
+      - condition: template
+        value_template: >-
+          {% set before = trigger.from_state | default(none) %}
+          {{ trigger.id == 'shade' and before is not none
+             and before.state in ['unavailable', 'unknown']
+             and state_attr(this.entity_id, 'current') | int(0) > 1 }}
+    then:
+      - stop: "Another run is active. Nothing to do here."
+
   # ── 3. Read the situation once ─────────────────────────────────────────
   - alias: "Read the situation once"
     variables:

@@ -864,6 +864,42 @@ async def test_a_lost_answer_does_not_end_the_watch_over_the_door(
     assert calls == ["set_cover_position", "stop_cover"]
 
 
+@pytest.mark.parametrize(
+    "name", ["simple_sun_shading.yaml", "simple_sun_shading.de.yaml"]
+)
+@pytest.mark.parametrize("returns", ["cover.blind", "sensor.lux"])
+async def test_an_outage_does_not_close_a_blind_that_was_opened_meanwhile(
+    hass: HomeAssistant, name: str, returns: str
+) -> None:
+    sent = await _shading_setup(hass, name, 80)
+    _bright(hass, "30000")
+    await _settle()
+    assert sent == [30]
+    hass.states.async_set("cover.blind", "open", {"current_position": 100})
+    await _settle()
+
+    before = hass.states.get(returns)
+    assert before is not None
+    hass.states.async_set(returns, "unavailable")
+    await _settle()
+    hass.states.async_set(returns, before.state, before.attributes)
+    await _settle()
+    assert sent == [30]
+
+
+async def test_shading_starts_when_the_blind_comes_back_and_no_run_is_active(
+    hass: HomeAssistant,
+) -> None:
+    sent = await _shading_setup(hass, "simple_sun_shading.yaml", 80)
+    hass.states.async_set("cover.blind", "unavailable")
+    _bright(hass, "30000")
+    await _settle()
+    assert not sent
+    hass.states.async_set("cover.blind", "open", {"current_position": 80})
+    await _settle()
+    assert sent == [30]
+
+
 async def test_sun_shading_neither_closes_fully_nor_raises_a_closed_blind(
     hass: HomeAssistant,
 ) -> None:
