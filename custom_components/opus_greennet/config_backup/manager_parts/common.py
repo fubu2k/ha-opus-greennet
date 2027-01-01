@@ -36,7 +36,17 @@ SIGNAL_BACKUP_STATE = f"{DOMAIN}_backup_state"
 MAX_LINES = 10_000
 
 
-MAX_BLUEPRINT_PARTS = 10_000
+# The longest blueprint that is read, in characters.
+MAX_BLUEPRINT_TEXT = 5_000_000
+
+
+# The values of a blueprint with every alias written out. Long texts count as
+# several. The largest blueprints in use have a few tens of thousands.
+MAX_BLUEPRINT_PARTS = 200_000
+
+
+# How deep the lists and mappings of a blueprint may be nested.
+MAX_BLUEPRINT_DEPTH = 200
 
 
 OUTCOME_MARKS = {"successful": GOOD, "note": WARN, "incomplete": BAD}
@@ -218,12 +228,73 @@ class _GatewayReader:
             )
 
 
+# They load as sets and tuples, which JSON and the code here do not know.
+REFUSED_TAGS = frozenset(
+    f"tag:yaml.org,2002:{name}" for name in ("omap", "pairs", "set")
+)
+
+
 class _BlueprintLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: ignore[misc]
     """Reads a blueprint without following it.
 
     Home Assistant's own loader opens the files that ``!include`` or
-    ``!secret`` name, and a blueprint can come from a backup file.
+    ``!secret`` name, and a blueprint can come from a backup file. What a blueprint
+    never needs and what would grow without end is not read at all.
     """
+
+    def __init__(self, text: str) -> None:
+        """Start without any tag found."""
+        super().__init__(text)
+        # Found in the text itself: equal keys replace each other in the result.
+        self.local_tags: set[str] = set()
+
+    def get_single_node(self) -> Any:
+        """Return the parsed text once it is known to stay small.
+
+        This comes before merge keys ("<<") are written out.
+        """
+        root = super().get_single_node()
+        if root is not None:
+            self._check(root)
+        return root
+
+    def _check(self, root: Any) -> None:
+        """Refuse what contains itself or is too large; note the local tags."""
+        # Size and depth of each node; None while its parts are looked at.
+        measured: dict[int, tuple[int, int] | None] = {}
+        left = [(root, False)]
+        while left:
+            node, parts_known = left.pop()
+            parts = _node_parts(node)
+            if parts_known:
+                sizes = [known for part in parts if (known := measured[id(part)])]
+                size = 1 + sum(size for size, _ in sizes)
+                depth = 1 + max((depth for _, depth in sizes), default=0)
+                if size > MAX_BLUEPRINT_PARTS or depth > MAX_BLUEPRINT_DEPTH:
+                    raise yaml.YAMLError("too large")
+                measured[id(node)] = size, depth
+                continue
+            if id(node) in measured:
+                if measured[id(node)] is None:
+                    raise yaml.YAMLError("contains itself")
+                continue
+            if node.tag in REFUSED_TAGS:
+                raise yaml.YAMLError(f"not supported: {node.tag}")
+            if node.tag.startswith("!") and node.tag != "!input":
+                self.local_tags.add(node.tag)
+            if isinstance(node, yaml.ScalarNode):
+                measured[id(node)] = 1 + len(node.value) // 50, 1
+                continue
+            measured[id(node)] = None
+            left.append((node, True))
+            left.extend((part, False) for part in parts)
+
+
+def _node_parts(node: Any) -> list[Any]:
+    """Return what a list or a mapping holds, keys included."""
+    if isinstance(node, yaml.MappingNode):
+        return [part for pair in node.value for part in pair]
+    return node.value if isinstance(node, yaml.SequenceNode) else []
 
 
 def _input(_: Any, node: Any) -> Input:
@@ -242,26 +313,31 @@ _BlueprintLoader.add_constructor("!input", _input)
 _BlueprintLoader.add_multi_constructor("!", _unread)
 
 
+def _parse_blueprint(text: str) -> tuple[Any, set[str]]:
+    """Return what a blueprint says and its tags that were left unread.
+
+    One that cannot be read, or is refused, gives None.
+    """
+    if len(text) > MAX_BLUEPRINT_TEXT:
+        return None, set()
+    try:
+        loader = _BlueprintLoader(text)
+        try:
+            return loader.get_single_data(), loader.local_tags
+        finally:
+            loader.dispose()
+    except yaml.YAMLError, ValueError, RecursionError:
+        return None, set()
+
+
 def _load_yaml(text: str) -> Any:
     """Parse the YAML of a blueprint, or return None."""
-    try:
-        return yaml.load(text, Loader=_BlueprintLoader)  # noqa: S506
-    except yaml.YAMLError, ValueError, RecursionError:
-        return None
+    return _parse_blueprint(text)[0]
 
 
-def _is_small(data: Any) -> bool:
-    """Whether data stays small when repeated objects are written out."""
-    left = [data]
-    for _ in range(MAX_BLUEPRINT_PARTS):
-        if not left:
-            return True
-        item = left.pop()
-        if isinstance(item, dict):
-            left.extend(item.values())
-        elif isinstance(item, list):
-            left.extend(item)
-    return False
+def _yaml_tags(text: str) -> set[str]:
+    """Return the tags of a blueprint that Home Assistant would follow."""
+    return _parse_blueprint(text)[1]
 
 
 def _load_blueprint(text: str) -> Any:
@@ -270,7 +346,7 @@ def _load_blueprint(text: str) -> Any:
     Home Assistant before 2026.12 writes them into the file when it saves one.
     """
     data = _load_yaml(text)
-    if not isinstance(data, dict) or not _is_small(data.get("blueprint")):
+    if not isinstance(data, dict):
         return data
     try:
         return BLUEPRINT_SCHEMA(data)
@@ -430,11 +506,12 @@ def _contents(backup: dict[str, Any]) -> dict[str, list[str]]:
         "script": tr("Scripts"),
         "scene": tr("Scenes"),
     }
+    areas = ha_engine.area_names(backup)
     result = {
         "Gateways": names("gateways", "title"),
         tr("Devices"): sorted(
             (
-                ha_engine.device_title(device, ha_engine.area_names(backup))
+                ha_engine.device_title(device, areas)
                 for device in backup.get("devices") or []
             ),
             key=str.casefold,
