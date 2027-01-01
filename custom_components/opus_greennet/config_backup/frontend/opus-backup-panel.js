@@ -2019,7 +2019,7 @@ class OpusBackupPanel extends HTMLElement {
   _storageCard() {
     const { storage_copies: copies, key, backups } = this._info;
     const plain = backups.some((backup) => backup.kind === "ha" && !backup.encryption && !backup.error);
-    const { storage, missing, error, running } = copies;
+    const { storage, missing, error, running, storage_state: state } = copies;
     const [tone, name, text] = !copies.supported
       ? ["", "mdi:nas", t("Not available here. It needs Home Assistant OS, which connects the network storage.")]
       : !storage ? ["", "mdi:nas", t("Off. Copies every encrypted backup to a network storage that is set up in Home Assistant.")]
@@ -2030,6 +2030,7 @@ class OpusBackupPanel extends HTMLElement {
     return el("section", { className: "card stack" },
       el("div", { className: "head" }, badge(name, tone), el("div", { className: "tight" },
         el("h2", {}, t("Copy on a network storage")), el("p", { className: "muted", role: "status" }, text))),
+      error && storage && !running && state && el("p", { className: "muted" }, state),
       error && storage && el("p", { className: "muted" }, t("Nothing was changed in your backups here. The page tries again on its own.")),
       copies.supported && storage && plain && el("p", { className: "muted" }, t(key
         ? "Older backups that are not encrypted are not copied."
