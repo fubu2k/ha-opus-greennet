@@ -459,3 +459,13 @@ async def test_a_table_longer_than_any_device_holds_counts_as_not_read(
     )
     found = await gateway_restore._read_links(coordinator, "05000001")
     assert (found is not None) is read
+
+
+def test_a_link_with_an_unusual_value_is_compared_too() -> None:
+    """The gateway can report a list where a text is expected."""
+    (link,) = _links(1)
+    odd = {**link, "parameters": [{"key": "rocker", "value": ["A0AI"]}]}
+    merge, remove = gateway_restore.merge_links, gateway_restore.remove_links
+    assert merge([odd, None], [odd]) == ([odd, None], {}, {})
+    assert len(merge([odd], [link])[1]) == 1
+    assert remove([odd, link], [odd])[0] == [link]
