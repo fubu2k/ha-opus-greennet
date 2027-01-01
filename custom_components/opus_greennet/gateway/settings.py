@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from decimal import Decimal
 from typing import Final
 
@@ -117,13 +118,15 @@ class DeviceSettings:
         # each), so a settings read that overlapped a write is recognised and
         # dropped instead of replacing the newer value.
         self._writes: dict[str, int] = {}
+        # Write requests that wait for the radio or for the answer right now.
+        self._on_their_way = 0
         # Devices whose settings are being read on request right now.
         self._reading: set[str] = set()
 
     def diagnostics(self) -> dict[str, object]:
         """Return counts of what this part holds: no identifier, no request."""
         return {
-            "writes_on_their_way": sum(self._writes.values()),
+            "writes_on_their_way": self._on_their_way,
             "devices_being_read": len(self._reading),
         }
 
@@ -162,20 +165,30 @@ class DeviceSettings:
         configuration = as_object(config.get("configuration")) or {}
         self._note_write(device_id)
         try:
-            await self._radio.async_request(
-                device_id,
-                lambda: self._client.async_put(path, config, timeout=RECOM_TIMEOUT),
-                priority=PRIORITY_QUERY,
-                kind="configuration_write",
-                before_send=lambda: self._require_write_access(device_id),
-                values=journal_values(configuration.get("parameters")),
-            )
+            with self._counted_write():
+                await self._radio.async_request(
+                    device_id,
+                    lambda: self._client.async_put(path, config, timeout=RECOM_TIMEOUT),
+                    priority=PRIORITY_QUERY,
+                    kind="configuration_write",
+                    before_send=lambda: self._require_write_access(device_id),
+                    values=journal_values(configuration.get("parameters")),
+                )
         finally:
             self._note_write(device_id)
 
     def _note_write(self, device_id: str) -> None:
         """Count a configuration write step of a device (see ``_writes``)."""
         self._writes[device_id] = self._writes.get(device_id, 0) + 1
+
+    @contextmanager
+    def _counted_write(self) -> Iterator[None]:
+        """Count a write request until it is answered or has failed."""
+        self._on_their_way += 1
+        try:
+            yield
+        finally:
+            self._on_their_way -= 1
 
     async def async_reread_device_settings(
         self, device_id: str, *, priority: int = PRIORITY_QUERY
@@ -543,14 +556,17 @@ class DeviceSettings:
         self._note_write(device_id)
         try:
             try:
-                await self._radio.async_request(
-                    device_id,
-                    lambda: self._client.async_put(path, body, timeout=RECOM_TIMEOUT),
-                    priority=PRIORITY_QUERY,
-                    kind="repeater_state_write",
-                    before_send=lambda: self._require_write_access(device_id),
-                    values={KEY_REPEATER_STATE: option},
-                )
+                with self._counted_write():
+                    await self._radio.async_request(
+                        device_id,
+                        lambda: self._client.async_put(
+                            path, body, timeout=RECOM_TIMEOUT
+                        ),
+                        priority=PRIORITY_QUERY,
+                        kind="repeater_state_write",
+                        before_send=lambda: self._require_write_access(device_id),
+                        values={KEY_REPEATER_STATE: option},
+                    )
             except HomeAssistantError as err:
                 if err.translation_key not in REQUEST_REJECTED_KEYS:
                     raise
