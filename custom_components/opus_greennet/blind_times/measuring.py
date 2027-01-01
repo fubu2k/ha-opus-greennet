@@ -34,7 +34,6 @@ from homeassistant.helpers.dispatcher import (
     async_dispatcher_send,
 )
 from homeassistant.helpers.event import async_call_later
-from homeassistant.helpers.storage import Store
 
 from ..const import (
     BECKER_BLIND_EEP,
@@ -55,6 +54,7 @@ from ..coordinator import (
     CommandDelivery,
 )
 from ..page_log import error_text
+from ..stores import Store
 from ..travel_time import MAX_LOCAL_TRAVEL_SECONDS, async_store_travel_times
 from ..write_access import setting_writes_allowed
 
@@ -546,7 +546,7 @@ class BlindTimes:
         for name, value in times.items():
             written.setdefault(name, []).append(value)
         await self._store.async_save(self.pending)
-        # A failed save is only logged by Home Assistant, so look.
+        # A failed save is only logged (see stores.py), so look.
         disk: Store[dict[str, Pending]] = Store(self.hass, 1, STORE_KEY)
         saved = (await disk.async_load() or {}).get(key) == record
 
@@ -967,7 +967,7 @@ class BlindTimes:
             self.hass, DOMAIN, _issue_id(pending["entry_id"], pending["device_id"])
         )
         await self._store.async_save(self.pending)
-        # A failed save is only logged by Home Assistant, so look. Else a restart
+        # A failed save is only logged (see stores.py), so look. Else a restart
         # would put the earlier values back.
         disk: Store[dict[str, Pending]] = Store(self.hass, 1, STORE_KEY)
         try:
