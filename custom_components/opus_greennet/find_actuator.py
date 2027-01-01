@@ -32,7 +32,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .alarm_outputs import is_alarm
+from .alarm_outputs import async_alarm_outputs_anywhere
 from .api import OpusConnectionError, OpusResponseError, RadioHold
 from .const import (
     CONF_FIND_EXCLUDED,
@@ -247,10 +247,11 @@ class ActuatorFinder:
     def excluded(self) -> frozenset[str]:
         """Return the keys of the outputs the user excluded."""
         # Something that wakes the whole street is never switched to find it.
+        marked = async_alarm_outputs_anywhere(self._hass)
         alarms = {
             output.key
             for output in self.outputs().values()
-            if is_alarm(self._entry, output.device_id, output.channel)
+            if output.key.upper() in marked
         }
         return self.chosen_exclusions | alarms
 

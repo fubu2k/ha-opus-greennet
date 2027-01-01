@@ -31,7 +31,7 @@ from ..const import (
     KEY_RAMPING_TIME_SWITCH,
     KEY_RECOM_READY_TIME,
 )
-from ..coordinator import mask_gateway_identifiers
+from ..coordinator import gateway_mask
 from ..protocol import MASKED_GATEWAY_ID
 from .errors import JobError, sendable
 from .gateway_engine import DEVICE_ID_RE, GatewayError
@@ -533,6 +533,4 @@ async def async_compare_project(
         serial = None
     entries = manager.hass.config_entries.async_entries(DOMAIN)
     hidden = [own, serial, *(entry.data.get(CONF_EAG_ID) for entry in entries)]
-    return sendable(
-        _masked(result, lambda text: mask_gateway_identifiers(text, *hidden))
-    )
+    return sendable(_masked(result, gateway_mask(*hidden)))

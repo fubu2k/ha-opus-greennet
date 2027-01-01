@@ -306,7 +306,9 @@ export const withHouse = (Base) => class extends Base {
     const after = whole.startsWith(part) ? name.slice(part.length) : "";
     if (gap.test(after) && after.replace(gap, "")) return after.replace(gap, "");
     const before = whole.endsWith(part) ? name.slice(0, -part.length) : "";
-    return before.replace(/[\s\-_.:,/]+$/, "") !== before && before.replace(/[\s\-_.:,/]+$/, "") || name;
+    let end = before.length;
+    while (end && /[\s\-_.:,/]/.test(before[end - 1])) end -= 1;
+    return end < before.length && before.slice(0, end) || name;
   }
 
   /** Every name is there in full and covers nothing; where there is no room for it, a tap on the device tells it. */
@@ -615,6 +617,17 @@ export const withHouse = (Base) => class extends Base {
     return { tone: "disabled", level: 1, text: this._texts.live.disabled, icon: null, disabled: true };
   }
 
+  /** Whether Home Assistant has a state for it. After a restart many a device has not reported yet. */
+  _isKnown(entity) {
+    const state = this._hass.states[entity]?.state;
+    return state !== undefined && !["unavailable", "unknown"].includes(state);
+  }
+
+  /** Nobody knows how the device is: that is shown, never taken for "off", "closed" or "no alarm". */
+  _unsureLive(sign = null) {
+    return { tone: "unsure", level: 1, text: this._texts.live.unknown, icon: sign, unsure: true };
+  }
+
   /** What a device is doing right now, or null: the classes of its mark, how bright it is, a word and another icon. */
   _liveOf(id) {
     if (id === GATEWAY) return this._gatewayLive();
@@ -638,11 +651,11 @@ export const withHouse = (Base) => class extends Base {
     if (alarms?.length) {
       const raised = alarms.some(({ entity }) => this._hass.states[entity]?.state === "on");
       if (raised) return { tone: "alarm siren", level: 1, text: texts.siren, icon: "mdi:alarm-light", alarm: true };
-      const heard = alarms.some(({ entity }) => ["on", "off"].includes(this._hass.states[entity]?.state));
+      if (!alarms.every(({ entity }) => this._isKnown(entity))) return this._unsureLive("mdi:alarm-light-outline");
       // Another output that is on must not look like a siren that is on.
       const others = this._gateway.alarms[id].filter(({ alarm, entity }) => !alarm && this._hass.states[entity]?.state === "on").length;
-      return heard || others ? { tone: "", level: 1, icon: "mdi:alarm-light-outline",
-        text: others ? this._fill(texts.partly, { on: others, all: this._gateway.alarms[id].length }) : texts.quiet } : null;
+      return { tone: "", level: 1, icon: "mdi:alarm-light-outline",
+        text: others ? this._fill(texts.partly, { on: others, all: this._gateway.alarms[id].length }) : texts.quiet };
     }
     const found = all?.get(live.id);
     if (!found) return null;
@@ -650,6 +663,7 @@ export const withHouse = (Base) => class extends Base {
     const kind = this._kind(id);
     if (kind === "input" && found.alarms.length) {
       const high = found.alarms.some((entity) => this._hass.states[entity]?.state === "on");
+      if (!high && !found.alarms.every((entity) => this._isKnown(entity))) return this._unsureLive();
       return { tone: high ? "on" : "", level: 1, text: high ? texts.on : texts.off, icon: null, on: high };
     }
     const classes = { smoke: ["smoke", "heat"], leak: ["moisture"], motion: ["motion", "occupancy"],
@@ -657,24 +671,32 @@ export const withHouse = (Base) => class extends Base {
     if (classes) {
       const sensors = found.alarms.map((entity) => this._hass.states[entity]).filter((state) => known(state) && classes.includes(state.attributes.device_class));
       const alarm = sensors.some(({ state }) => state === "on");
+      // One of two contacts that is closed says nothing about the other one.
+      const silent = !sensors.length || found.alarms.some((entity) => !this._isKnown(entity) && classes.includes(this._hass.states[entity]?.attributes.device_class));
       if (["handle", "contact"].includes(kind)) {
-        if (!sensors.length) return null;
+        if (!alarm && silent) return this._unsureLive();
         // A window handle has a sensor of its own for each position.
         const tilted = alarm && sensors.every(({ state, entity_id: name }) => state !== "on" || this._hass.entities[name]?.translation_key === "handle_tilt");
         return { tone: alarm ? `ajar${tilted ? " tilted" : ""}` : "shutin", level: 1, text: tilted ? texts.tilted : alarm ? texts.open : texts.closed, icon: null, on: alarm, wing: alarm };
       }
       // A motion detector that also measures the light tells it beside the movement.
-      if (kind === "motion") return sensors.length ? { tone: alarm ? "senses" : "", level: 1, text: [alarm ? texts.motion : texts.still, this._lux(live.id)].filter(Boolean).join(" · "), icon: null, waves: alarm } : null;
-      return alarm ? { tone: `alarm ${kind}`, level: 1, text: texts[kind], icon: null, alarm: true } : null;
+      if (kind === "motion") return sensors.length ? { tone: alarm ? "senses" : "", level: 1, text: [alarm ? texts.motion : texts.still, this._lux(live.id)].filter(Boolean).join(" · "), icon: null, waves: alarm } : this._unsureLive();
+      // While all is well the detector says nothing here. Without a report it cannot be told.
+      return alarm ? { tone: `alarm ${kind}`, level: 1, text: texts[kind], icon: null, alarm: true } : silent ? this._unsureLive() : null;
     }
     const states = found.outputs.map((entity) => this._hass.states[entity]).filter(known);
     const of = (domain) => states.filter((state) => state.entity_id.startsWith(`${domain}.`));
     const covers = of("cover");
-    if (covers.length) {
+    const named = (domain) => found.outputs.filter((entity) => entity.startsWith(`${domain}.`));
+    const silent = (domain) => !named(domain).every((entity) => this._isKnown(entity));
+    if (named("cover").length) {
+      if (!covers.length) return this._unsureLive();
       const cover = covers.find(({ state }) => ["opening", "closing"].includes(state)) || covers[0];
       if (["opening", "closing"].includes(cover.state)) return { tone: `moving ${cover.state === "opening" ? "upward" : "downward"}`, level: 1, text: texts[cover.state], icon: null, slats: true,
         shut: Number.isFinite(cover.attributes.current_position) ? 1 - cover.attributes.current_position / 100 : 0.5 };
       const shut = covers.every(({ state, attributes }) => state === "closed" || attributes.current_position === 0);
+      // One of two blinds that is down says nothing about the other one.
+      if (shut && silent("cover")) return this._unsureLive();
       // Two blinds at one actuator have one number only while they are equally far open.
       const at = covers.every(({ attributes }) => attributes.current_position === cover.attributes.current_position) ? cover.attributes.current_position : undefined;
       // The number tells how far it is open, so the symbol stays the one of a blind.
@@ -685,11 +707,12 @@ export const withHouse = (Base) => class extends Base {
     // A switch that is shown as a light counts once, as the light.
     const lights = of("light");
     const outputs = lights.length ? lights : of("switch");
-    if (!outputs.length) return null;
+    const unsure = silent(named("light").length ? "light" : "switch");
+    if (!outputs.length) return unsure ? this._unsureLive() : null;
     const on = outputs.filter(({ state }) => state === "on");
     // A lamp at a switching actuator is shown as one, also while it is off.
     const bulb = lights.length && this._kind(id) === "switch" ? KIND_ICONS.light : null;
-    if (!on.length) return { tone: "", level: 1, text: texts.off, icon: bulb };
+    if (!on.length) return unsure ? this._unsureLive(bulb) : { tone: "", level: 1, text: texts.off, icon: bulb };
     const bright = Math.max(...on.map(({ attributes }) => attributes.brightness ?? 255)) / 255;
     const lamp = lights.length > 0;
     // Only a dimmer tells how bright it is; a lamp that is just switched keeps its bulb.
@@ -743,9 +766,10 @@ export const withHouse = (Base) => class extends Base {
       const before = mark._tone;
       mark._live = key;
       mark._tone = now?.tone || "";
-      mark.classList.remove("lit", "on", "disabled", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS), ...this._tones);
+      mark.classList.remove("lit", "on", "disabled", "unsure", "moving", "turned", "alarm", "smoke", "leak", "senses", "ajar", "tilted", "shutin", "upward", "downward", "draws", "busy", "siren", ...Object.keys(GATEWAY_ICONS), ...this._tones);
       mark.querySelectorAll(".wave, .beam, .fumes, .drawn").forEach((node) => node.remove());
       const drawn = now?.slats ? this._slats() : now?.wing ? this._wing(this._isDoor(id)) : now?.tone === "shutin" ? el("span", { className: "drawn tick" }, icon("mdi:check-bold"))
+        : now?.unsure ? el("span", { className: "drawn tick doubt" }, icon("mdi:help"))
         // Water is not told by a temperature.
         : now?.alarm && mark.querySelector(".degrees") ? el("span", { className: "drawn warns" }, icon("mdi:water-alert")) : null;
       if (drawn) mark.querySelector(".dot").append(drawn);
@@ -775,6 +799,7 @@ export const withHouse = (Base) => class extends Base {
       pane.classList.toggle("open", Boolean(now?.wing));
       pane.classList.toggle("tilted", Boolean(now?.wing) && now.tone.includes("tilted"));
       pane.classList.toggle("moves", Boolean(now?.slats));
+      pane.classList.toggle("unsure", Boolean(now?.unsure));
     }
     for (const crowd of this._frame.querySelectorAll(".crowd")) {
       const lamps = (crowd._ids || []).filter((id) => { const now = this._liveOf(id); return now?.on && now.lamp; }).length;

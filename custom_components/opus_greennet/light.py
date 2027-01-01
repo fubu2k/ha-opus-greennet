@@ -22,8 +22,8 @@ from homeassistant.util.color import brightness_to_value, value_to_brightness
 from . import OpusGreenNetConfigEntry
 from .const import CONF_EAG_ID, DEFAULT_CHANNEL
 from .coordinator import (
+    NOT_RECEIVED,
     SIGNAL_DEVICE_DISCOVERED,
-    CommandDelivery,
     OpusGreenNetCoordinator,
 )
 from .enocean_device import EnOceanDevice
@@ -168,7 +168,7 @@ class OpusGreenNetLight(OpusGreenNetEntity, LightEntity):
             delivery = await self._coordinator.async_turn_on(
                 self._device.device_id, self._channel_id, transition=transition
             )
-        if delivery is CommandDelivery.DEFERRED:
+        if delivery in NOT_RECEIVED:
             # Queued for a sleeping device (201): keep the reported state.
             return
 
@@ -188,7 +188,7 @@ class OpusGreenNetLight(OpusGreenNetEntity, LightEntity):
             is_dimmable=self._device.is_dimmable,
             transition=bool(kwargs.get(LightServiceArgument.TRANSITION)),
         )
-        if delivery is CommandDelivery.DEFERRED:
+        if delivery in NOT_RECEIVED:
             return
         if self._device.is_dimmable:
             applied = self._device.apply_dim_estimate(snapshot, 0)
