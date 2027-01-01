@@ -673,8 +673,8 @@ async def test_what_waits_for_the_profiles(
         functions = [{"key": "switch", "value": value, "channel": "0"}]
         return telegram(DEVICE, functions)
 
-    def waiting() -> object:
-        return coordinator._usage_feed.diagnostics()["reports_kept"]
+    def waiting() -> int:
+        return sum(map(len, (coordinator._usage_feed._waiting or {}).values()))
 
     gateway.devices = [device_object(DEVICE, "D2-01-14")]
     entry = await setup_bridge(hass, gateway)

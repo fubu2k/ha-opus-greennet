@@ -554,7 +554,7 @@ def test_reports_that_wait_are_limited_and_found_at_once(bench: Bench) -> None:
         feed.count(Name(SWITCH), ON)
     feed.count(Name("ALSO"), ON)
     assert compared < 3000
-    assert feed.diagnostics()["reports_kept"] == 201
+    assert sum(map(len, (feed._waiting or {}).values())) == 201
     assert usage.reported.call_count == 300
 
     usage.reset_mock()
