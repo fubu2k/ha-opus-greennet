@@ -180,6 +180,8 @@ leads to its own plan.
 
 A browser keeps the old page while its tab stays open. If the page has changed in the meantime, a
 line at the bottom says so and offers **Reload**. What you draw is saved at once, so nothing gets lost.
+If two pages change the same plan at once, for example on a tablet and a computer, the second change is not
+saved over the first: the page says so, reads the plan again, and you make the change once more.
 
 ## Rooms with many devices
 
@@ -209,6 +211,7 @@ a blind or a temperature, sits small on the lower edge of the circle.
 | Room shown as a circle | Shows an alarm, movement, and the waves of the devices in it |
 | Actuator with an alarm system | Red with waves and a turning light while its output is on |
 | Power meter, current clamp | The present power or current as a number, which pulses while power is drawn |
+| A lamp, blind, contact or detector whose state is not known | Dashed edge and a question mark, for example after a restart until it reports |
 | Any device that is disabled in Home Assistant | Grey, with a dashed edge and a stroke through its symbol. An actuator also counts as disabled when all its outputs are |
 | Gateway | One wave for news from a device. A ring turns while it is backed up (down arrow), written to (orange, up arrow), checked, or ready to learn devices. Grey if it cannot be reached |
 

@@ -370,6 +370,54 @@ async def test_an_answer_is_only_told_to_who_may_see_the_device(
 BLIND = "0581AB03"
 
 
+async def test_a_guest_reads_only_the_heating_they_may_see(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    admin: User,  # noqa: F811
+    page: Any,  # noqa: F811
+) -> None:
+    """A temperature on the plan is no way around the rules of Home Assistant."""
+    gateway.devices = [
+        device_object(
+            address,
+            "A5-20-06",
+            friendly_id=name,
+            states=[
+                {"key": "temperature", "value": 21.5},
+                {"key": "currentTemperature", "value": 21.5},
+            ],
+        )
+        for address, name in ((DEVICE, "Kitchen"), (OTHER, "Bedroom"))
+    ]
+    await setup_bridge(hass, gateway)
+    kitchen, bedroom = _id(hass, DEVICE), _id(hass, OTHER)
+    registry = er.async_get(hass)
+    allowed = {
+        entity.entity_id: True
+        for entity in er.async_entries_for_device(registry, kitchen)
+        if entity.domain in ("climate", "sensor")
+    }
+    assert allowed
+    user = await hass.auth.async_create_user("Guest", group_ids=["system-users"])
+    async with page() as call:
+        assert (await call(type=f"{COMMAND}/show", on=True))["success"]
+        heating = (await call(type=f"{COMMAND}/get"))["result"]["heating"]
+        assert set(heating) == {kitchen, bedroom}
+    async with page(user) as call:
+        assert (await call(type=f"{COMMAND}/get"))["result"]["heating"] == heating
+    user.groups = [Group(name="Guests", policy={"entities": {"entity_ids": allowed}})]
+    user.invalidate_cache()
+    async with page(user) as call:
+        answer = (await call(type=f"{COMMAND}/get"))["result"]
+    assert answer["heating"] == {kitchen: heating[kitchen]}
+    # Without an entity there is nothing that says who may read it.
+    for entity in er.async_entries_for_device(registry, kitchen):
+        registry.async_remove(entity.entity_id)
+    async with page(user) as call:
+        answer = (await call(type=f"{COMMAND}/get"))["result"]
+    assert answer["heating"] == {}
+
+
 @pytest.fixture
 async def blind(hass: HomeAssistant, gateway: FakeGateway, admin: User) -> str:  # noqa: F811
     """Return a blind that is 80 % open and needs a minute, on the shown page."""
@@ -1818,7 +1866,7 @@ async def test_devices_of_other_brands_turn_with_the_picture(
     lamp = _foreign(hass, entry)
     house = hass.data[DATA_HOUSE]
     # Nothing of another brand is there yet.
-    assert await ask(f"{PLAN}/set_image", turned=1, **target) == {"image": None}
+    assert (await ask(f"{PLAN}/set_image", turned=1, **target))["image"] is None
     assert house.places == {}
     await ask(f"{COMMAND}/place", floor_id=floor, places={lamp: [0.2, 0.3]})
     await ask(f"{PLAN}/set_image", turned=1, **target)
@@ -1826,10 +1874,10 @@ async def test_devices_of_other_brands_turn_with_the_picture(
     await ask(f"{PLAN}/set_image", turned=3, **target)
     assert house.places == {floor: {lamp: [0.2, 0.3]}}
     with patch.object(HouseStore, "_async_save", side_effect=HouseError("save_failed")):
-        assert await ask(f"{PLAN}/set_image", turned=1, **target) == {"image": None}
+        assert (await ask(f"{PLAN}/set_image", turned=1, **target))["image"] is None
     assert house.places == {floor: {lamp: [0.2, 0.3]}}
     hass.data.pop(DATA_HOUSE)
-    assert await ask(f"{PLAN}/set_image", turned=1, **target) == {"image": None}
+    assert (await ask(f"{PLAN}/set_image", turned=1, **target))["image"] is None
 
 
 async def test_loading_plans_while_the_dashboard_is_changed_loses_nothing(
