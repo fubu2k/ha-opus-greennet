@@ -1835,4 +1835,6 @@ def test_names_of_devices_are_placed_and_never_cut() -> None:
     assert 'label.classList.toggle("covered", !way);' in placed
     # Before the name is left out, the circle of its room moves aside.
     assert placed.index("circle[2].style.translate") < placed.index('"covered", !way')
+    # Only its own circle: that of the next room would seem to belong here.
+    assert "circle[2]?.dataset.focus === `crowd ${label.textContent}`" in placed
     assert ".sheet .label.covered { visibility: hidden; }" in script

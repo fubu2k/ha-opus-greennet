@@ -11,10 +11,10 @@ from typing import TypedDict
 
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import Store
 
 from ..const import SETTING_CACHE_GUARD_SECONDS, SETTING_GUARD_SAVE_DELAY
 from ..enocean_device import EnOceanDevice
+from ..stores import Store
 from ..wire import WireFunction
 
 _LOGGER = logging.getLogger(__name__)
