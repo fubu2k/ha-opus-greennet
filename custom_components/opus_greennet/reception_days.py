@@ -26,8 +26,11 @@ _LOGGER = logging.getLogger(__name__)
 
 STORE_KEY: Final = f"{DOMAIN}.reception_days"
 STORE_VERSION: Final = 1
-# Telegrams arrive all the time; the file is written at most this often.
-SAVE_DELAY: Final = 15 * 60
+# Telegrams arrive all the time; the whole file is written at most this often, as
+# many homes run on an SD card. A crash can lose as much.
+SAVE_DELAY: Final = 6 * 60 * 60
+# A deleted device must not come back with the file after a crash.
+FORGET_DELAY: Final = 60
 KEPT_DAYS: Final = 30
 
 type StoredDays = dict[str, dict[str, dict[str, dict[str, int]]]]
@@ -137,12 +140,12 @@ class ReceptionDays:
     def forget(self, device_id: str, today: date) -> None:
         """Drop the days of a device that was deleted."""
         if self._days.pop(device_id, None) is not None:
-            self._save_later(today)
+            self._save_later(today, FORGET_DELAY)
 
     @callback
-    def _save_later(self, today: date) -> None:
+    def _save_later(self, today: date, delay: int = SAVE_DELAY) -> None:
         # Asking again would put the save off, with every telegram once more.
-        if self._store is None or self._unsaved:
+        if self._store is None or (self._unsaved and delay == SAVE_DELAY):
             return
         self._unsaved = True
 
@@ -150,7 +153,7 @@ class ReceptionDays:
             self._unsaved = False
             return self._for_storage(today)
 
-        self._store.async_delay_save(data, SAVE_DELAY)
+        self._store.async_delay_save(data, delay)
 
     async def async_close(self, today: date) -> None:
         """Save what is not saved yet; nothing is saved afterwards."""
@@ -167,12 +170,20 @@ class ReceptionDays:
             )
 
     def _for_storage(self, today: date) -> StoredDays:
-        """Return the days for the file and drop those that are too old."""
-        oldest = today - timedelta(days=KEPT_DAYS - 1)
+        """Return the days for the file and drop those that are too old.
+
+        By the number of days and not by today's date: a clock that is wrong for a
+        while, as after a power cut, would make all of them too old at once. Days
+        after today are counted apart, so they take no place of the others.
+        """
+        found = sorted({day for days in self._days.values() for day in days})
+        past = [day for day in found if day <= today]
+        ahead = [day for day in found if day > today]
+        kept = {*past[-KEPT_DAYS:], *ahead[-KEPT_DAYS:]}
         self._days = {
             device_id: recent
             for device_id, days in self._days.items()
-            if (recent := {day: r for day, r in days.items() if day >= oldest})
+            if (recent := {day: r for day, r in days.items() if day in kept})
         }
         return {
             device_id: {

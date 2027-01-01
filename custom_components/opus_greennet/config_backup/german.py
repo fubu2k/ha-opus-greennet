@@ -49,7 +49,7 @@ GERMAN: dict[str, str] = {
     "The gateway lists no devices.": "Das Gateway nennt keine Geräte.",
     "Automatic backup: there is none yet to compare with.": "Automatische Sicherung: Es gibt noch keine zum Vergleichen.",
     "Automatic backup, because something was changed:": "Automatische Sicherung, weil sich etwas geändert hat:",
-    "Automatic backup, because the last one was incomplete.": "Automatische Sicherung, weil die letzte unvollständig war.",
+    "Automatic backup, because the last one was incomplete or the clock was wrong when it was made.": "Automatische Sicherung, weil die letzte unvollständig war oder die Uhr dabei falsch ging.",
     "  Firmware of the gateway: {old}, now {new}": "  Firmware des Gateways: {old}, jetzt {new}",
     "  New: {names}": "  Neu: {names}",
     "  Removed: {names}": "  Entfernt: {names}",
@@ -178,6 +178,10 @@ GERMAN: dict[str, str] = {
     "The receivers of this device cannot be changed by radio.": "Die Empfänger dieses Geräts lassen sich nicht per Funk ändern.",
     "The gateway did not return the requested device.": "Das Gateway hat nicht das angeforderte Gerät gemeldet.",
     "Changed in the meantime, so they were not sent.": "Haben sich inzwischen geändert und wurden darum nicht gesendet.",
+    "The links were not sent, because the settings are not written.": (
+        "Die Verknüpfungen wurden nicht gesendet, weil die Einstellungen nicht "
+        "geschrieben sind."
+    ),
     "The settings were not sent, because the links are not written.": (
         "Die Einstellungen wurden nicht gesendet, weil die Verknüpfungen nicht "
         "geschrieben sind."
@@ -715,6 +719,7 @@ GERMAN: dict[str, str] = {
         "Restore aber nicht geschrieben."
     ),
     "shows the web page {url}": "zeigt die Webseite {url}",
+    "loads a picture or style from {url}": "lädt ein Bild oder einen Stil von {url}",
     "has the web address {url} in a text": "enthält in einem Text die Adresse {url}",
     "opens the web page {url}": "öffnet die Webseite {url}",
     "uses the add-on {name}, which may run code": (

@@ -86,6 +86,8 @@ class ManagerCore:
         self._rekeying = False
         # A backup comes back from the network storage.
         self._adopting = False
+        # How many uploads are being stored.
+        self._importing = 0
         self.job: dict[str, Any] | None = None
         self._task: asyncio.Task[None] | None = None
         self._deleting = False

@@ -8,6 +8,7 @@ survive deleting the gateway, and they are part of a full Home Assistant backup.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import secrets
@@ -28,6 +29,8 @@ from . import gateway_engine, ha_engine, keys, undo_home
 from .keys import MIN_PASSWORD_LENGTH, BackupKey, SealingKey, password_key
 from .settings_templates import valid_template
 from .texts import LANGUAGE, tr
+
+_LOGGER = logging.getLogger(__name__)
 
 type BackupKind = Literal["ha", "gateway"]
 type Seal = Callable[[bytes], bytes]
@@ -427,6 +430,14 @@ def made_at(backup_id: str) -> datetime:
     return datetime.strptime("-".join(backup_id.split("-")[1:3]), STAMP)
 
 
+def is_ahead(made: datetime, now: datetime) -> bool:
+    """Return whether a backup was made while the clock here was wrong.
+
+    A day is left for another time zone.
+    """
+    return made - now > timedelta(days=1)
+
+
 def other_time(backup_id: str, created: datetime | None) -> str | None:
     """Return when a backup was really made if its name tells something else.
 
@@ -544,7 +555,8 @@ class BackupStore:
 
         Only the locked private key in each file is replaced, the backup itself
         stays as it is. Returns how many files now have the new password and
-        how many keep another one, which this password did not open. Backups
+        how many keep another one, which this password did not open or which could
+        not be read. Backups
         with a password of their own, from before the key pair, are not counted.
         """
         if not self.folder.is_dir():
@@ -564,8 +576,17 @@ class BackupStore:
                 if path.stat().st_size > MAX_FILE_BYTES:
                     continue
                 data = path.read_bytes()
-            except OSError:
+            except FileNotFoundError:
                 # Deleted just now: the others still get the password.
+                continue
+            except OSError as err:
+                # It is still there and keeps the old password.
+                _LOGGER.warning(
+                    "%s cannot be read and keeps its password: %s",
+                    path.name,
+                    type(err).__name__,
+                )
+                kept += 1
                 continue
             front = HA_MAGIC if data.startswith(HA_MAGIC) else b""
             data = data[len(front) :]

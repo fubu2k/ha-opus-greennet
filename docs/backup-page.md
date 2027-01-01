@@ -76,7 +76,7 @@ administrator.
   before, and if it shows anything else, nothing is written. A restore continues when the browser is closed.
   For a restore of Home Assistant the check also lists what would come back and runs, such as
   actions of automations and, for dashboards, add-ons ("custom:") as well as web pages that
-  buttons and web page cards show or open, and web addresses written into text cards.
+  buttons and web page cards show or open, web addresses written into text cards, and addresses pictures and styles are loaded from.
 - **Save the gateway**: names, rooms, profiles, parameters, link tables and
   device keys, read only. An opened backup lists the saved values of each device.
   A linked device that neither the backup nor Home Assistant knows can be another
@@ -163,6 +163,11 @@ found, but nobody has taken over, do not count either. If it is not known
 which value is newer, or if the clock of the gateway is off by more than an hour, the page
 rather makes one backup too many.
 
+If Home Assistant was off at that time, the page looks about ten minutes after the next
+start. A backup that was made while the clock was wrong and is dated in the future does not
+count as the latest one and never takes the place of others when old ones are tidied up;
+another one follows the next night.
+
 An automatic backup holds what the gateway had stored, and no heating calendars. So also
 back up by hand, best with **Thorough backup**: before an update of the gateway or of
 Home Assistant, and before you delete a device or learn one in.
@@ -183,6 +188,11 @@ before you save them. Old ones are deleted only after a new backup was stored
 completely. Incomplete backups are counted apart, so they never replace a complete one. The same goes
 for a backup made while the gateway did not list some values it had before. Another one
 follows once it lists them again.
+If a backup holds far fewer devices than an earlier one (at least three and a quarter of
+all are missing, e.g. because the gateway is set up anew), no automatic backup of this
+gateway is deleted any more, neither here nor on the network storage. A notice under
+**Settings > System > Repairs** names the fullest backup. Tidying up goes on once the gateway
+has as many devices again, or after you deleted that backup.
 Each deletion is in the log of the backup and in the log of Home Assistant. Backups
 you made or uploaded, those from before writing and those with something not confirmed yet
 are never deleted. Automatic backups are tagged, and their file name ends in `-auto`. After
@@ -301,6 +311,8 @@ has its note of the checksum.
 Known limits:
 
 - A copy that is only on the storage keeps its old password when you change the password.
+  So does a backup here that cannot be read at that moment; the page counts it among those
+  that keep another password.
 - Whoever can write to the storage can delete the copies, or give an old backup the name
   of a newer one. If the date in the name is off by more than a day, the page says so when
   you open the backup, also for one that counts as uploaded. They cannot read a backup or make one that passes as yours.
@@ -628,8 +640,8 @@ name, the check says so and the rest is written without it. Delete the old actua
 the gateway, then choose the same two actuators again: only the name is written then.
 
 What cannot be read is **open** and not written. Choose the same two actuators again
-later and only the rest is written. If nothing can be written to the new actuator, the
-others and Home Assistant are left alone.
+later and only the rest is written. If nothing but the name arrives on the new actuator, also
+because it refuses its settings and links, the others and Home Assistant are left alone.
 
 On real hardware (firmware 1.21.30) this was tried with two working switches: the LED
 colour and all 36 entities went to the replacement, and an undo brought both back as
@@ -919,7 +931,14 @@ replacement gets new ones, with the names, area and labels it had before.
 
 Links are removed by sending the list without them, which firmware 1.21.30 accepts.
 The page reads the list back afterwards. If the gateway keeps the link, that is
-reported as not accepted.
+reported as not accepted. Settings are written before a link is removed. If they fail, the
+link stays: else an actuator that should get its own rocker back could be left without any
+button at the wall.
+
+The gateway replaces the list it gets. So before anything is written, the page compares the
+answer of the actuator with the list the gateway has stored (no radio). If the answer holds
+fewer links, it is read once more, and if that does not settle it, the links of this device
+are not written and stay open.
 
 The page never writes an empty list of links. The manufacturer's ConfigTool avoids it as
 well, because some actuators then send their answer to a wrong address. Whether this also

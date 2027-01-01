@@ -905,6 +905,23 @@ async def _is_empty(
     return isinstance(stored, dict) and stored.get(side, []) == []
 
 
+async def _is_shortened(
+    coordinator: OpusGreenNetCoordinator, device_id: str, read: dict[str, list[Any]]
+) -> bool:
+    """Return whether the gateway has stored more links than it answered (no radio).
+
+    It replaces the lists it gets, so what an answer leaves out would be lost. Links
+    the user removed are gone from both.
+    """
+    present = await async_present_device(coordinator, device_id)
+    stored = as_object((present or {}).get("linkTables"))
+    return any(
+        isinstance(links, list) and len(links) > len(read.get(side, []))
+        for side in SIDES
+        if (links := stored.get(side)) is not None
+    )
+
+
 async def _plan_links(
     coordinator: OpusGreenNetCoordinator, saved: SavedDevice, plan: DevicePlan
 ) -> None:
@@ -1001,8 +1018,22 @@ async def _plan_links(
                 bare = side == "inbound" and not UNNAMED_RE.match(text)
                 found[f"{side} {key}"] = text if bare else f"{title} {text}"
         changed = changed or bool(changes)
-    if changed:
-        plan.tables = tables
+    if not changed:
+        return
+    unread: str | None = None
+    try:
+        if await _is_shortened(coordinator, plan.device_id, read):
+            # Once more: the two are not read in the same moment.
+            again = await _read_links(coordinator, plan.device_id)
+            if again != read or await _is_shortened(coordinator, plan.device_id, read):
+                unread = tr("the answer leaves out links the gateway knows.")
+    except (HomeAssistantError, OpusApiError) as err:
+        unread = await async_error_text(coordinator.hass, coordinator, err)
+    if unread is not None:
+        plan.open["links"] = tr("Links cannot be read: {err}", err=unread)
+        _drop_links(plan)
+        return
+    plan.tables = tables
 
 
 def _edit_texts(
@@ -1065,9 +1096,19 @@ async def async_apply(
         )
 
     links_first = plan.links_first and plan.tables is not None
+    settings_failed = False
     if plan.parameters and not links_first:
+        before = len(errors)
         await write_settings()
+        settings_failed = len(errors) > before
     linked = False
+    if settings_failed and any(k.startswith("inbound remove ") for k in plan.changes):
+        # The settings may give the device its own rocker back. Without that and
+        # without the link it could not be switched at the wall any more.
+        errors.append(
+            tr("The links were not sent, because the settings are not written.")
+        )
+        plan.tables = None
     if plan.tables is not None and await _links_readable(coordinator, plan, errors):
         before = len(errors)
         links = _write_links(coordinator, plan, plan.tables)

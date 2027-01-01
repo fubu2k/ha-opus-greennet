@@ -1040,6 +1040,29 @@ async def test_old_automatic_copies_go_and_nothing_else(
     assert sorted(nas.files) == sorted([*left, foreign])
 
 
+async def test_copies_of_a_gateway_that_lost_many_devices_stay(
+    ready: BackupManager,  # noqa: F811
+    nas: _Nas,
+) -> None:
+    """The fullest backup may only be left on the storage."""
+    await _limits(ready, 1, 0)
+    ids = [await _automatic(ready, day, month=1) for day in range(1, 4)]
+    ready.copies.async_soon()
+    await _copied(ready)
+    known = (await ready.automatic._async_load())["gateways"]["entry"]
+    known["fullest"] = {"backup_id": ids[2], "devices": 9, "short": True}
+    for backup_id in ids[:2]:
+        ready.store.delete(backup_id)
+    ready.copies.async_soon()
+    await _copied(ready)
+    assert len(nas.files) == 3
+
+    known["fullest"]["short"] = False
+    ready.copies.async_soon()
+    await _copied(ready)
+    assert len(nas.files) == 1
+
+
 async def test_a_copy_that_was_exchanged_is_not_removed(
     ready: BackupManager, nas: _Nas
 ) -> None:

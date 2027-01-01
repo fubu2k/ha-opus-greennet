@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 from pathlib import Path
@@ -618,6 +619,113 @@ async def test_the_own_rocker_stays_until_the_link_is_there(
 
 async def _unreadable(*_: Any) -> bool:
     return False
+
+
+@pytest.mark.parametrize("trouble", ["short", "once", "status"])
+async def test_a_shortened_list_is_not_written_back(
+    gateway: FakeGateway, setup: Setup, trouble: str
+) -> None:
+    """The gateway replaces a list it gets, so what is left out would be lost."""
+    before = copy.deepcopy(gateway.devices)
+    path = f"GET {_tables(DOUBLE)}"
+    tables = _device(gateway, DOUBLE)["linkTables"]
+    gateway.responses[path] = {
+        "header": {"httpStatus": 200, "content": "linkTables"},
+        "linkTables": {**tables, "inbound": tables["inbound"][:1]},
+    }
+
+    async def on_request(method: str, target: str, body: Any) -> None:
+        if target != f"/devices/{DOUBLE}":
+            return
+        if trouble == "once":
+            gateway.responses.pop(path, None)
+        elif trouble == "status":
+            gateway.status[f"GET {target}"] = 502
+
+    gateway.on_request = on_request
+    jobs, _ = setup
+    check_id, check = await _check(setup, add=[Output(DOUBLE, 0), Output(LAMP, None)])
+    (device,) = [d for d in check["devices"] if d["id"] == DOUBLE]
+    assert device["open"] and not device["changes"]
+    await _write(jobs, check_id)
+    assert _writes(gateway) == [("PUT", _tables(LAMP))]
+    assert _device(gateway, DOUBLE) == before[2]
+
+    # Later the whole list arrives.
+    gateway.on_request = None
+    gateway.responses.pop(path, None)
+    gateway.status.clear()
+    check_id, _ = await _check(setup, add=[Output(DOUBLE, 0)])
+    await _write(jobs, check_id)
+    assert len(_inbound(gateway, DOUBLE)) == 3
+
+
+async def test_what_the_gateway_lists_right_after_is_enough(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """A link removed elsewhere may be gone from its own list a moment later."""
+    jobs, _ = setup
+    tables = _device(gateway, DOUBLE)["linkTables"]
+    removed = tables["inbound"].pop()
+    fresh = copy.deepcopy(_device(gateway, DOUBLE))
+    stale = copy.deepcopy(fresh)
+    stale["linkTables"]["inbound"].append(removed)
+    path = f"GET /devices/{DOUBLE}"
+    seen = 0
+
+    async def on_request(method: str, target: str, body: Any) -> None:
+        nonlocal seen
+        if f"{method} {target}" != path:
+            return
+        seen += 1
+        gateway.responses.pop(path, None)
+        if seen == 1:
+            gateway.responses[path] = {
+                "header": {"httpStatus": 200, "content": "device"},
+                "device": stale,
+            }
+
+    gateway.on_request = on_request
+    check_id, check = await _check(setup, add=[Output(DOUBLE, 0)])
+    assert seen == 2 and check["devices"][0]["changes"]
+    await _write(jobs, check_id)
+    assert removed not in _inbound(gateway, DOUBLE)
+    assert len(_inbound(gateway, DOUBLE)) == 2
+
+
+async def test_an_undo_keeps_the_link_if_the_own_rocker_stays_off(
+    hass: HomeAssistant, gateway: FakeGateway, setup: Setup
+) -> None:
+    """Without both, nothing at the wall would switch the lamp any more."""
+    jobs, entry = setup
+    _with_settings(gateway, LAMP)
+    await entry.runtime_data.coordinator.async_read_device_list()
+    lamp = Output(LAMP, None)
+    check_id, _ = await _check(setup, add=[lamp], uncouple=[lamp])
+    done = await _write(jobs, check_id)
+    assert _stored(gateway, LAMP)["functionRockerB"] == "inactive"
+
+    path = f"PUT /devices/{LAMP}/configuration"
+    gateway.status[path] = 502
+    for works in (False, True):
+        undo = jobs.async_gateway_check(
+            entry.entry_id, done["undo_id"], PASSWORD, [LAMP]
+        )
+        await _result(jobs)
+        gateway.requests.clear()
+        (device,) = (await _write(jobs, undo))["devices"] or [{"errors": []}]
+        linked = NEW in str(_inbound(gateway, LAMP))
+        rocker = _stored(gateway, LAMP)["functionRockerB"]
+        if works:
+            assert not linked and rocker != "inactive"
+            assert not device["errors"]
+        else:
+            assert linked and rocker == "inactive"
+            assert [
+                path for path in _writes(gateway) if "linkTables" in str(path)
+            ] == []
+            assert any("Verknüpfungen wurden nicht" in e for e in device["errors"])
+        gateway.status.pop(path, None)
 
 
 async def test_a_blind_keeps_its_rocker(gateway: FakeGateway, setup: Setup) -> None:
