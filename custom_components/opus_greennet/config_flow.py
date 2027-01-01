@@ -62,6 +62,7 @@ from .discovery import (
     GatewayEndpoint,
     async_detect_webui_2026,
     async_local_networks,
+    async_locate_gateway,
     async_read_gateway_id,
     async_resolve_host,
     default_connection,
@@ -243,6 +244,8 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         return flows
 
     _discovered_host: str | None = None
+    # The address announced for a gateway of the former MQTT setup.
+    _announced_host: str | None = None
     # The serial number an announcement carried, and the configured entry of
     # the earlier generation whose new address the user is asked to confirm.
     _discovered_serial: str | None = None
@@ -726,7 +729,27 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         self, entry_data: Mapping[str, Any]
     ) -> ConfigFlowResult:
         """Ask for the address and credentials of a configured gateway."""
+        if CONF_PASSWORD not in entry_data:
+            # An entry of the former MQTT transport. An address it has without a
+            # password was announced as well, and stored by an earlier version.
+            self._announced_host = entry_data.get(
+                CONF_HOST
+            ) or await async_locate_gateway(self.hass, entry_data[CONF_EAG_ID])
+            if self._announced_host is not None:
+                return await self.async_step_reauth_announced()
         return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_announced(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the password, and say that nobody checked the address.
+
+        Any device in the network can announce itself as a gateway.
+        """
+        entry = self._get_reauth_entry()
+        return await self._async_step_connection(
+            "reauth_announced", entry.data, user_input
+        )
 
     async def async_step_reauth_confirm(
         self, user_input: dict[str, Any] | None = None
@@ -761,7 +784,7 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
             elif found is not None:
                 entry = (
                     self._get_reauth_entry()
-                    if step_id == "reauth_confirm"
+                    if step_id != "reconfigure"
                     else self._get_reconfigure_entry()
                 )
                 # The entry keeps its other data; the generation and the
@@ -781,14 +804,20 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         # password on this form, including after a failed migration.
         if entry_data.get(CONF_GENERATION) != GENERATION_WEBUI_2026:
             defaults.pop(CONF_PASSWORD, None)
-            if CONF_HOST not in entry_data and user_input is None:
+            if step_id == "reauth_announced":
+                defaults.setdefault(CONF_HOST, self._announced_host)
+            elif CONF_HOST not in entry_data and user_input is None:
                 # A former MQTT entry has no REST connection to migrate.
                 defaults[CONF_PASSWORD] = eag_id
         return self.async_show_form(
             step_id=step_id,
             data_schema=_connection_schema(defaults),
             errors=errors,
-            description_placeholders={"eag_id": eag_id, "role": self._role},
+            description_placeholders={
+                "eag_id": eag_id,
+                "role": self._role,
+                "announced": self._announced_host or "",
+            },
         )
 
     async def _async_review(
@@ -892,7 +921,7 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
             return await self.async_step_user(self._pending_input)
         entry = (
             self._get_reauth_entry()
-            if self._connection_step == "reauth_confirm"
+            if self._connection_step != "reconfigure"
             else self._get_reconfigure_entry()
         )
         return await self._async_step_connection(

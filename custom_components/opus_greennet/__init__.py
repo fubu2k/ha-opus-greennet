@@ -83,7 +83,6 @@ from .device_notes import async_set_note, device_notes
 from .discovery import (
     async_detect_webui_2026,
     async_local_networks,
-    async_locate_gateway,
     async_resolve_host,
     gateway_login_state,
     is_local_address,
@@ -341,30 +340,6 @@ async def _async_require_control(
         )
 
 
-async def _async_locate_legacy_gateway(
-    hass: HomeAssistant, entry: OpusGreenNetConfigEntry
-) -> None:
-    """Store the address of a former MQTT entry's gateway if it can be found.
-
-    Only the address is stored, no credentials: the reauthentication form
-    shows it and asks for the password, so nothing is sent to an announced
-    address the user has not confirmed.
-    """
-    eag_id = entry.data[CONF_EAG_ID]
-    host = await async_locate_gateway(hass, eag_id)
-    if host is None:
-        _LOGGER.info(
-            "OPUS gateway %s was not found in the local network", log_eurid(eag_id)
-        )
-        return
-    _LOGGER.info(
-        "OPUS gateway %s probably found in the local network; the address "
-        "has to be confirmed",
-        log_eurid(eag_id),
-    )
-    hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HOST: host})
-
-
 async def async_migrate_entry(
     hass: HomeAssistant, entry: OpusGreenNetConfigEntry
 ) -> bool:
@@ -390,12 +365,10 @@ async def async_setup_entry(
 ) -> bool:
     """Set up Opus GreenNet Bridge from a config entry."""
     eag_id = entry.data[CONF_EAG_ID]
-    if CONF_HOST not in entry.data:
-        # Entries created for the former MQTT transport only know the EAG
-        # identifier. Look for the gateway in the local network first; the
-        # reauthentication flow asks for the address only if it is not found.
-        await _async_locate_legacy_gateway(hass, entry)
     if CONF_HOST not in entry.data or CONF_PASSWORD not in entry.data:
+        # Entries created for the former MQTT transport only know the EAG
+        # identifier. The reauthentication looks for the gateway in the local
+        # network and asks for the rest.
         raise ConfigEntryAuthFailed(
             translation_domain=DOMAIN, translation_key="gateway_address_required"
         )

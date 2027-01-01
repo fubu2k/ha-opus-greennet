@@ -39,14 +39,16 @@ CONFIG_FLOW = "custom_components.opus_greennet.config_flow"
 NEW = {"announced_gateway": "new"}
 
 
-async def _legacy_entry(hass: HomeAssistant, eag_id: str) -> config_entries.ConfigEntry:
+async def _legacy_entry(
+    hass: HomeAssistant, eag_id: str, **data: str
+) -> config_entries.ConfigEntry:
     """Add an entry as the former MQTT transport created it, and set it up."""
     entry = config_entries.ConfigEntry(
         version=1,
         minor_version=1,
         domain=DOMAIN,
         title=f"Opus GreenNet ({eag_id})",
-        data={"eag_id": eag_id},
+        data={"eag_id": eag_id, **data},
         source=config_entries.SOURCE_USER,
         options={},
         unique_id=eag_id,
@@ -241,6 +243,38 @@ async def test_locate_attributes_no_address_among_several_gateways(
 # ── migration of former MQTT entries at setup ───────────────────────────────
 
 
+def _assert_warned(form: Any, address: str) -> None:
+    """Check that the form says where the address comes from, without a password."""
+    assert form["step_id"] == "reauth_announced"
+    assert form["description_placeholders"]["announced"] == address
+    host, password = (
+        next(key for key in form["data_schema"].schema if str(key) == name)
+        for name in ("host", "password")
+    )
+    assert host.default() == address
+    assert password.description == {"suggested_value": None}
+
+
+async def test_an_address_an_earlier_version_stored_is_not_trusted_either(
+    hass: HomeAssistant, gateway: FakeGateway, found_hosts: list[str]
+) -> None:
+    """It was announced too; an entry with a checked one has a password."""
+    entry = await _legacy_entry(hass, gateway.eurid, host=gateway.host)
+    flow_id = hass.config_entries.flow.async_progress_by_handler(DOMAIN)[0]["flow_id"]
+    form = await hass.config_entries.flow.async_configure(flow_id)
+    _assert_warned(form, gateway.host)
+    # A form with a mistake keeps what was entered, and the warning.
+    form = await submit_connection(
+        hass, flow_id, {**gateway.config, "password": "wrong"}
+    )
+    assert form["step_id"] == "reauth_announced"
+    assert form["errors"] == {"base": "invalid_auth"}
+    result = await submit_connection(hass, flow_id, gateway.config)
+    assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    assert entry.data == {"eag_id": gateway.eurid, **gateway.config}
+
+
 async def test_legacy_entry_asks_for_the_password_at_the_found_address(
     hass: HomeAssistant, gateway: FakeGateway, found_hosts: list[str]
 ) -> None:
@@ -248,14 +282,13 @@ async def test_legacy_entry_asks_for_the_password_at_the_found_address(
     found_hosts[:] = [gateway.host]
     requests = len(gateway.requests)
     entry = await _legacy_entry(hass, gateway.eurid)
-    # Only the address is stored, and nothing was sent to it.
+    # Nobody has checked the address: it is not stored, and nothing was sent.
     assert entry.state is ConfigEntryState.SETUP_ERROR
-    assert entry.data == {"eag_id": gateway.eurid, "host": gateway.host}
+    assert entry.data == {"eag_id": gateway.eurid}
     assert len(gateway.requests) == requests
     flow_id = hass.config_entries.flow.async_progress_by_handler(DOMAIN)[0]["flow_id"]
     form = await hass.config_entries.flow.async_configure(flow_id)
-    host = next(key for key in form["data_schema"].schema if str(key) == "host")
-    assert host.default() == gateway.host
+    _assert_warned(form, gateway.host)
     result = await submit_connection(hass, flow_id, gateway.config)
     assert result["reason"] == "reauth_successful"
     await hass.async_block_till_done()
@@ -272,11 +305,10 @@ async def test_legacy_entry_asks_only_for_the_password_when_it_was_changed(
     found_hosts[:] = [gateway.host]
     entry = await _legacy_entry(hass, gateway.eurid)
     assert entry.state is ConfigEntryState.SETUP_ERROR
-    assert entry.data["host"] == gateway.host
+    assert "host" not in entry.data
     flow_id = hass.config_entries.flow.async_progress_by_handler(DOMAIN)[0]["flow_id"]
     form = await hass.config_entries.flow.async_configure(flow_id)
-    host = next(key for key in form["data_schema"].schema if str(key) == "host")
-    assert host.default() == gateway.host
+    _assert_warned(form, gateway.host)
     result = await submit_connection(hass, flow_id, gateway.config)
     assert result["reason"] == "reauth_successful"
     await hass.async_block_till_done()

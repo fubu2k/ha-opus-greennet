@@ -32,9 +32,9 @@ integration checks each address before requesting `/system/info`.
     checked, nothing changes and you can try again.
 - **Entry of the former MQTT setup** (EURID only): handled like an entry of
   the earlier generation, with the vendor default credentials (`admin`,
-  password = EURID) after the confirmation. When such an entry is set up,
-  the only announced gateway is stored as its address without contacting it,
-  and the re-authentication form asks to confirm address and password.
+  password = EURID) after the confirmation. The re-authentication of such an
+  entry suggests the address of the only announced gateway without contacting
+  it, says that nobody has checked it, and asks for the password.
 - **New gateway:** offered under **Discovered** with its address; the user
   enters the password.
 

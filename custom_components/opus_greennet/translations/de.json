@@ -34,6 +34,22 @@
           "password": "API-Passwort. Bei Gateways vor WebUI 2026 ist das standardmäßig die EURID des Gateways in Großbuchstaben, wie sie auf dem Gateway aufgedruckt ist. Bei einem Gateway mit WebUI 2026 gib das Passwort dieses Benutzers an; Home Assistant legt keine Benutzer am Gateway an."
         }
       },
+      "reauth_announced": {
+        "title": "Ist das das Gateway {eag_id}?",
+        "description": "Das Gateway {eag_id} muss direkt verbunden werden. In deinem Netzwerk hat sich genau ein OPUS-Gateway gemeldet, unter {announced}. Das kann jedes Gerät, und die Adresse hat noch niemand geprüft. Vergleiche sie mit der Adresse deines Gateways, zum Beispiel in deinem Router, bevor du das Passwort eingibst: Ein Gateway vor WebUI 2026 bekommt es unverschlüsselt. Deine Geräte und Entitäten bleiben erhalten. Vor WebUI 2026 ist das Passwort ab Werk die EURID des Gateways in Großbuchstaben.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "username": "Benutzername",
+          "password": "Passwort"
+        },
+        "data_description": {
+          "host": "IP-Adresse oder Hostname des OPUS-Gateways in deinem Netzwerk.",
+          "port": "Port der REST-API des Gateways: 8080 bei Gateways vor WebUI 2026. Ein Gateway mit WebUI 2026 wird automatisch erkannt und nutzt Port 443 (HTTPS).",
+          "username": "API-Benutzer des Gateways (standardmäßig admin). Bei einem Gateway mit WebUI 2026 gib einen Benutzer seiner Weboberfläche an (Rolle admin oder installateur).",
+          "password": "API-Passwort. Bei Gateways vor WebUI 2026 ist das standardmäßig die EURID des Gateways in Großbuchstaben, wie sie auf dem Gateway aufgedruckt ist. Bei einem Gateway mit WebUI 2026 gib das Passwort dieses Benutzers an; Home Assistant legt keine Benutzer am Gateway an."
+        }
+      },
       "reconfigure": {
         "title": "Verbindung zu Gateway {eag_id} ändern",
         "description": "Ändere die Adresse oder die API-Zugangsdaten von Gateway {eag_id}. Nach einem Wechsel zu WebUI 2026 gib Port 443 und die Zugangsdaten der Weboberfläche ein. Das bisherige API-Passwort ist oft die EURID.",

@@ -378,8 +378,9 @@ had registered. **[HW][Test]**
   **[Code][Test]**
 - Entries of the former MQTT transport contain only `eag_id`. Their setup raises
   `ConfigEntryAuthFailed` (`gateway_address_required`); the reauthentication
-  flow asks for the address and keeps entry, devices and entities.
-  **[Code][Test]**
+  flow asks for the address and keeps entry, devices and entities. An address
+  that was only announced is suggested with a warning and never stored before
+  the gateway answered there as the configured one. **[Code][Test]**
 - Reauthentication and reconfiguration reject an address that answers with a
   different EURID (`wrong_gateway`); setup does the same for a stored address.
   **[Code][Test]**

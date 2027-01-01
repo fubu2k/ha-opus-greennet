@@ -34,6 +34,22 @@
           "password": "API password. For gateways before WebUI 2026 this is by default the gateway's EURID in capital letters, as printed on the gateway. For a gateway with WebUI 2026 enter the password of that user; Home Assistant never creates users on the gateway."
         }
       },
+      "reauth_announced": {
+        "title": "Is this gateway {eag_id}?",
+        "description": "Gateway {eag_id} has to be connected directly. Exactly one OPUS gateway announced itself in your network, at {announced}. Any device can do that, and nobody has checked the address yet. Compare it with the address of your gateway, for example in your router, before you enter the password: a gateway before WebUI 2026 gets it unencrypted. Your devices and entities will be kept. Before WebUI 2026 the password is by default the gateway's EURID in capital letters.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "IP address or host name of the OPUS gateway in your network.",
+          "port": "Port of the gateway's REST API: 8080 for gateways before WebUI 2026. A gateway with WebUI 2026 is recognised automatically and uses port 443 (HTTPS).",
+          "username": "API user of the gateway (admin by default). For a gateway with WebUI 2026 enter a user of its web interface (role admin or installer).",
+          "password": "API password. For gateways before WebUI 2026 this is by default the gateway's EURID in capital letters, as printed on the gateway. For a gateway with WebUI 2026 enter the password of that user; Home Assistant never creates users on the gateway."
+        }
+      },
       "reconfigure": {
         "title": "Change the connection to gateway {eag_id}",
         "description": "Update the address or API credentials of gateway {eag_id}. After upgrading to WebUI 2026, enter port 443 and the username and password you use to sign in to the web interface. The old API password is often the gateway EURID.",
