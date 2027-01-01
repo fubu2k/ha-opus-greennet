@@ -26,6 +26,7 @@ from custom_components.opus_greennet.gateway import connection as module
 from custom_components.opus_greennet.gateway.connection import (
     SIGNAL_AVAILABILITY_UPDATE,
     GatewayConnection,
+    GatewayMismatchError,
 )
 from tests.ha_helpers import wait_until
 
@@ -132,6 +133,55 @@ async def bench(
     bench.stop()
 
 
+async def test_a_new_stream_that_stays_silent_makes_the_devices_unavailable(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gateway still answers, but nothing tells what the devices do."""
+    await bench.connection.async_open()
+    monkeypatch.setattr(module, "FIRST_DEVICE_LIST_TIMEOUT", 0.05)
+    bench.gateway.silent = True
+    bench.gateway.streams[0].put_nowait(None)
+    await wait_until(lambda: not bench.connection.available)
+    assert not bench.connection.listening
+
+    # Another attempt follows by itself and brings them back.
+    bench.gateway.silent = False
+    await wait_until(lambda: bench.connection.listening)
+    assert bench.connection.available
+
+
+async def test_a_quiet_stream_stays_open_after_its_first_document(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(module, "FIRST_DEVICE_LIST_TIMEOUT", 0.05)
+    await bench.connection.async_open()
+    await asyncio.sleep(0.15)
+    assert bench.connection.listening
+    assert len(bench.gateway.streams) == 1
+
+
+async def test_another_gateway_at_the_address_gets_no_stream(
+    bench: Bench, caplog: pytest.LogCaptureFixture
+) -> None:
+    await bench.connection.async_open()
+    accept = bench.info
+
+    def refuse(_document: dict[str, Any]) -> dict[str, Any]:
+        raise GatewayMismatchError("The gateway reports another EURID")
+
+    bench.info = refuse
+    bench.gateway.streams[0].put_nowait(None)
+    await wait_until(lambda: bench.connection.stream_attempts > 3)
+
+    assert len(bench.gateway.streams) == 1
+    assert not bench.connection.available
+    assert caplog.text.count("another EURID") == 1
+
+    bench.info = accept
+    await wait_until(lambda: bench.connection.listening)
+    assert bench.connection.available
+
+
 async def test_opening_waits_for_the_first_device_list(bench: Bench) -> None:
     await bench.connection.async_open()
 
@@ -199,9 +249,11 @@ async def test_one_lost_answer_is_no_outage_but_two_in_a_row_are(bench: Bench) -
     assert not bench.connection.available
     assert bench.connection.outages == 1
     # Work that assumes a gateway is dropped before the entities are told.
-    assert bench.heard == ["unavailable", "told False", "lost"]
-    # The open stream may be half open: it is replaced.
-    assert len(bench.gateway.streams) == 2
+    assert bench.heard[:3] == ["unavailable", "told False", "lost"]
+    # The open stream may be half open: it is replaced, as soon as the gateway
+    # tells who it is.
+    bench.gateway.answer = None
+    await wait_until(lambda: len(bench.gateway.streams) == 2)
     await wait_until(lambda: bench.gateway.closed == 1)
 
 

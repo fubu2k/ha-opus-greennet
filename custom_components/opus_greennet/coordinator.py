@@ -62,6 +62,7 @@ from .enocean_device import DeviceProfile, EnOceanDevice
 from .gateway.catalog import PRODUCT_NAMES_TIMEOUT as PRODUCT_NAMES_TIMEOUT
 from .gateway.catalog import DeviceCatalog
 from .gateway.commands import COMMANDED_BY_HAND as COMMANDED_BY_HAND
+from .gateway.commands import NOT_RECEIVED as NOT_RECEIVED
 from .gateway.commands import RADIO_FAILURE_CODES as RADIO_FAILURE_CODES
 from .gateway.commands import CommandDelivery as CommandDelivery
 from .gateway.commands import DeviceCommands
@@ -83,6 +84,7 @@ from .gateway.connection import STREAM_BACKOFF_MAX as STREAM_BACKOFF_MAX
 from .gateway.connection import STREAM_LIMIT_FAILURES as STREAM_LIMIT_FAILURES
 from .gateway.connection import STREAM_MIN_HEALTHY_SECONDS as STREAM_MIN_HEALTHY_SECONDS
 from .gateway.connection import GatewayConnection
+from .gateway.connection import GatewayMismatchError as GatewayMismatchError
 from .gateway.connection import stream_retry_delay as stream_retry_delay
 from .gateway.cover_runs import COVER_RUN_TARGET_TOLERANCE as COVER_RUN_TARGET_TOLERANCE
 from .gateway.cover_runs import COVER_RUN_TIMEOUT_SECONDS as COVER_RUN_TIMEOUT_SECONDS
@@ -137,6 +139,7 @@ from .gateway.settings import snap_to_step as snap_to_step
 from .gateway.telegrams import TelegramReader
 from .gateway.usage_feed import UsageFeed
 from .last_change import ChangeTracker
+from .protocol import MAX_SERIAL_NUMBER, system_info
 from .reception_days import ReceptionDays, StoredDays
 from .stores import Store
 from .usage import StoredUsage, UsageCounter
@@ -168,26 +171,66 @@ SIGNAL_COVER_GOALS = f"{DOMAIN}_cover_goals"
 DEVICE_LIST_REFRESH_INTERVAL = timedelta(minutes=30)
 
 
-def mask_gateway_identifiers(text: str, *identifiers: object) -> str:
-    """Replace the gateway's EURID and serial number in a text.
+GATEWAY_ID_MARK = "<gateway-id>"
+EURID_RE = re.compile(r"[0-9A-F]{8}", re.IGNORECASE)
+# One match for each place where an EURID can begin, also if they overlap.
+EURID_STARTS_RE = re.compile(r"(?=([0-9A-F]{8}))", re.IGNORECASE)
+
+
+def gateway_mask(*identifiers: object) -> Callable[[str], str]:
+    """Return what replaces these EURIDs and serial numbers in a text.
 
     Gateway texts reach the journal, the debug log, error messages in the UI
     and the setup warning; neither identifier belongs in a log, report or
     screenshot that is shared for support (the EURID is the default password
     of gateways before WebUI 2026). Identifiers that are not text are skipped.
+
+    A backup file can name any number of EURIDs. They are looked up, so a text
+    takes as long with many of them as with one.
     """
-    known = {each for each in identifiers if isinstance(each, str) and each}
-    if not known:
-        return text
-    # In one go: one after the other, a short one from a file would match in what
-    # stands for the others, and the text would grow without end.
-    longest_first = sorted(known, key=lambda each: (-len(each), each))
-    pattern = "|".join(map(re.escape, longest_first))
-    return re.sub(pattern, "<gateway-id>", text, flags=re.IGNORECASE)
+    known = {
+        each
+        for each in identifiers
+        if isinstance(each, str) and 0 < len(each) <= MAX_SERIAL_NUMBER
+    }
+    eurids = {each.upper() for each in known if EURID_RE.fullmatch(each)}
+    others = sorted(known, key=lambda each: (-len(each), each))
+
+    def pattern(names: list[str]) -> re.Pattern[str] | None:
+        text = "|".join(map(re.escape, names))
+        return re.compile(text, re.IGNORECASE) if names else None
+
+    longer = pattern([each for each in others if len(each) > 8])
+    shorter = pattern(
+        [each for each in others if len(each) <= 8 and each.upper() not in eurids]
+    )
+
+    def without_eurids(text: str) -> list[str]:
+        parts, end = [], 0
+        for found in EURID_STARTS_RE.finditer(text):
+            if found.start() >= end and found[1].upper() in eurids:
+                parts.append(text[end : found.start()])
+                end = found.end(1)
+        return [*parts, text[end:]]
+
+    def mask(text: str) -> str:
+        # The longest first. What stands for one is not searched for the next one:
+        # the text would grow without end.
+        parts = [text]
+        if longer:
+            parts = [part for each in parts for part in longer.split(each)]
+        if eurids:
+            parts = [part for each in parts for part in without_eurids(each)]
+        if shorter:
+            parts = [part for each in parts for part in shorter.split(each)]
+        return GATEWAY_ID_MARK.join(parts)
+
+    return mask
 
 
-class GatewayMismatchError(OpusApiError):
-    """The configured address answers with a different gateway identity."""
+def mask_gateway_identifiers(text: str, *identifiers: object) -> str:
+    """Replace the gateway's EURID and serial number in a text."""
+    return gateway_mask(*identifiers)(text)
 
 
 class OpusGreenNetCoordinator:
@@ -308,7 +351,7 @@ class OpusGreenNetCoordinator:
             on_goals_changed=self._cover_goals_changed,
             on_command_answer=self._command_answered,
         )
-        notices = DeviceNotices(hass, eag_id, config_entry_id)
+        notices = DeviceNotices(hass, config_entry_id)
         self._catalog = DeviceCatalog(
             hass,
             client,
@@ -358,6 +401,7 @@ class OpusGreenNetCoordinator:
             usage=self.usage,
             get_device=self.get_device,
             show=self._dispatch_state,
+            read_unlock_answer=self._inventory.read_unlock_answer,
         )
         self._pairing = DevicePairing(
             client,
@@ -468,8 +512,7 @@ class OpusGreenNetCoordinator:
         # metadata refresh runs once before setup returns, so entities start
         # with their movement times. It is not authoritative: live state stays
         # with the stream, and newer telegram metadata is kept (B-5). A failure
-        # is only logged; the 30 min refresh tries again. No radio telegram is
-        # sent.
+        # is only logged; the 30 min refresh tries again. No radio telegram.
         await self._inventory.async_refresh()
 
     async def async_unload(self) -> None:
@@ -507,7 +550,7 @@ class OpusGreenNetCoordinator:
 
     def _verified_system_info(self, document: JsonObject) -> JsonObject:
         """Read system information and check a reported gateway identity."""
-        info = as_object(document.get("systemInfo")) or {}
+        info = system_info(document)
         eurid = info.get("eurid")
         if isinstance(eurid, str) and eurid.upper() != self.eag_id:
             # The EURID of the other gateway is its default password as well:
@@ -538,7 +581,7 @@ class OpusGreenNetCoordinator:
     ) -> asyncio.Task[None]:
         """Own every background operation until unload."""
         task = self.hass.async_create_background_task(
-            coroutine, f"{DOMAIN} {self.eag_id} {name}"
+            coroutine, f"{DOMAIN} {log_eurid(self.eag_id)} {name}"
         )
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -595,8 +638,8 @@ class OpusGreenNetCoordinator:
         }
 
     @callback
-    def _handle_document(self, document: JsonObject) -> None:
-        """Apply one event stream document."""
+    def _handle_document(self, document: WireMapping) -> None:
+        """Apply one event stream document, or a part of a device list."""
         header = as_object(document.get("header")) or {}
         content = header.get("content")
         if content == "devices":
@@ -664,7 +707,7 @@ class OpusGreenNetCoordinator:
         except OpusApiError as err:
             _LOGGER.debug("Could not refresh the OPUS gateway information: %s", err)
             return
-        info = as_object(document.get("systemInfo")) or {}
+        info = system_info(document)
         if not info:
             return
         eurid = info.get("eurid")
@@ -1012,10 +1055,17 @@ class OpusGreenNetCoordinator:
         channel: int = 0,
         repositioning: str | None = None,
         angle: int | None = None,
+        *,
+        still_needed: Callable[[], bool] | None = None,
     ) -> CommandDelivery:
         """Set OPUS position (0 = open, 100 = closed)."""
         return await self._commands.async_set_cover_position(
-            device_id, position, channel, repositioning, angle
+            device_id,
+            position,
+            channel,
+            repositioning,
+            angle,
+            still_needed=still_needed,
         )
 
     async def async_set_handle_unlock(
@@ -1025,10 +1075,7 @@ class OpusGreenNetCoordinator:
         return await self._commands.async_set_handle_unlock(device_id, allowed=allowed)
 
     async def async_set_cover_locking_mode(
-        self,
-        device_id: str,
-        locking_mode: str,
-        channel: int = 0,
+        self, device_id: str, locking_mode: str, channel: int = 0
     ) -> CommandDelivery:
         """Set the blockage of a blind (``block`` or ``unblock``)."""
         return await self._commands.async_set_cover_locking_mode(
@@ -1036,19 +1083,22 @@ class OpusGreenNetCoordinator:
         )
 
     async def async_set_cover_tilt(
-        self,
-        device_id: str,
-        tilt: int,
-        channel: int = 0,
+        self, device_id: str, tilt: int, channel: int = 0
     ) -> CommandDelivery:
         """Set cover tilt angle."""
         return await self._commands.async_set_cover_tilt(device_id, tilt, channel)
 
     async def async_stop_cover(
-        self, device_id: str, channel: int = 0
+        self,
+        device_id: str,
+        channel: int = 0,
+        *,
+        still_needed: Callable[[], bool] | None = None,
     ) -> CommandDelivery:
         """Stop cover movement."""
-        return await self._commands.async_stop_cover(device_id, channel)
+        return await self._commands.async_stop_cover(
+            device_id, channel, still_needed=still_needed
+        )
 
     async def async_query_device_status(
         self,
@@ -1069,24 +1119,18 @@ class OpusGreenNetCoordinator:
         )
 
     async def async_set_climate_setpoint(
-        self,
-        device_id: str,
-        temperature: float,
+        self, device_id: str, temperature: float
     ) -> CommandDelivery:
         """Set the temperature setpoint for a climate device."""
         return await self._commands.async_set_climate_setpoint(device_id, temperature)
 
     async def async_set_climate_mode(
-        self,
-        device_id: str,
-        mode: str,
+        self, device_id: str, mode: str
     ) -> CommandDelivery:
         """Set the heater mode for a climate device."""
         return await self._commands.async_set_climate_mode(device_id, mode)
 
-    # ──────────────────────────────────────────────────────────────────────
     # ReCom service requests
-    # ──────────────────────────────────────────────────────────────────────
 
     async def async_get_device_configuration(
         self, device_id: str, *, priority: int = PRIORITY_QUERY
@@ -1118,9 +1162,11 @@ class OpusGreenNetCoordinator:
         return await self._pairing.async_add(iot_label, friendly_id, device_id)
 
     async def async_set_device_configuration(
-        self, device_id: str, config: WireMapping
+        self, device_id: str, config: WireMapping, *, check: bool = False
     ) -> None:
-        """Write configuration to a device and wait for the acknowledgement."""
+        """Write a configuration; ``check`` asks the device before what it takes."""
+        if check:
+            await self._settings.async_check_device_configuration(device_id, config)
         await self._settings.async_set_device_configuration(device_id, config)
 
     @property

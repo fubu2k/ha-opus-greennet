@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -672,26 +673,29 @@ async def test_what_waits_for_the_profiles(
         functions = [{"key": "switch", "value": value, "channel": "0"}]
         return telegram(DEVICE, functions)
 
+    def waiting() -> object:
+        return coordinator._usage_feed.diagnostics()["reports_kept"]
+
     gateway.devices = [device_object(DEVICE, "D2-01-14")]
     entry = await setup_bridge(hass, gateway)
     coordinator = entry.runtime_data.coordinator
-    coordinator._usage_feed._waiting = []
+    coordinator._usage_feed._waiting = {}
     # Without a profile nobody knows its type.
     await gateway.push(switch("on"))
-    await wait_until(lambda: len(coordinator._usage_feed._waiting) == 1)
+    await wait_until(lambda: waiting() == 1)
     assert coordinator.usage.of(DEVICE) == {}
     # What follows waits as well, so an old state never comes last.
     device = coordinator.devices[DEVICE]
     device.profile = DeviceProfile(to_keys=frozenset({"switch"}))
     await gateway.push(switch("off"))
-    await wait_until(lambda: len(coordinator._usage_feed._waiting) == 2)
+    await wait_until(lambda: waiting() == 2)
     # A lost connection and a deletion drop it.
-    waiting = list(coordinator._usage_feed._waiting)
+    kept = dict(coordinator._usage_feed._waiting)
     coordinator._stream_lost()
-    assert coordinator._usage_feed._waiting == []
-    coordinator._usage_feed._waiting = [*waiting, ("other", [], True, False)]
+    assert coordinator._usage_feed._waiting == {}
+    coordinator._usage_feed._waiting = {**kept, "other": deque()}
     coordinator._inventory.mark_deleted({"deviceId": DEVICE})
-    assert [item[0] for item in coordinator._usage_feed._waiting] == ["other"]
+    assert list(coordinator._usage_feed._waiting) == ["other"]
 
 
 async def test_the_page_learns_what_a_device_is_and_whether_it_heats(

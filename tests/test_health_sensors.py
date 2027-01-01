@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -604,6 +606,29 @@ async def test_a_backup_from_a_file_does_not_count(
     assert not backup_id.endswith("-upload")
     assert (await _look(hass, "backup_state")).state == "missing"
     assert (await _look(hass, "last_backup")).state == "unknown"
+
+
+async def test_uploads_at_the_same_time_are_all_noted(
+    hass: HomeAssistant, backups: BackupManager
+) -> None:
+    """Else one of them counts as made here."""
+    await backups.automatic.async_set(True, **KEEP)
+    (backup,) = (await backups.async_info())["backups"]
+    data = backups.store.read(backup["id"])
+    exists = backups.store.exists
+
+    def slow(backup_id: str) -> bool:
+        time.sleep(0.05)
+        return exists(backup_id)
+
+    first = await backups.async_import(data)
+    with patch.object(backups.store, "exists", slow):
+        others = await asyncio.gather(*(backups.async_import(data) for _ in range(3)))
+    assert await backups.automatic.async_uploads() == {first, *others}
+    # One that is gone is dropped with the next one.
+    backups.store.delete(first)
+    last = await backups.async_import(data)
+    assert await backups.automatic.async_uploads() == {*others, last}
 
 
 async def test_a_problem_keeps_its_time_while_another_one_comes_and_goes(

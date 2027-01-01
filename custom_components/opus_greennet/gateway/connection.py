@@ -16,6 +16,7 @@ from homeassistant.helpers.event import async_track_time_interval
 
 from ..api import (
     GENERATION_WEBUI_2026,
+    EventLoopPauses,
     OpusApiError,
     OpusAuthError,
     OpusConnectionError,
@@ -27,7 +28,8 @@ from ..api import (
     gateway_uptime_value,
 )
 from ..const import DOMAIN, log_eurid
-from ..wire import JsonObject, as_object
+from ..protocol import device_list_parts
+from ..wire import JsonObject, WireMapping, as_object
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -65,7 +67,9 @@ STREAM_LIMIT_FAILURES = 6
 # The list is the first document the gateway writes; it is as large as the
 # answer of GET /devices, which has a 10 s request timeout. 30 s leaves room
 # for large installations on a slow gateway; without the list by then, setup
-# fails and Home Assistant retries it with its own backoff.
+# fails and Home Assistant retries it with its own backoff. Every later stream
+# has the same time for its first document: until then nothing tells whether the
+# shown states are still true.
 FIRST_DEVICE_LIST_TIMEOUT = 30.0
 
 
@@ -94,6 +98,10 @@ def _is_device_list(document: JsonObject) -> bool:
     return header.get("content") == "devices"
 
 
+class GatewayMismatchError(OpusApiError):
+    """The configured address answers with a different gateway identity."""
+
+
 class GatewayConnection:
     """Keep the connection to one gateway and tell when it is lost.
 
@@ -106,7 +114,7 @@ class GatewayConnection:
         client: OpusGatewayClient,
         eag_id: str,
         *,
-        on_document: Callable[[JsonObject], None],
+        on_document: Callable[[WireMapping], None],
         on_connected: Callable[[float], None],
         on_lost: Callable[[], None],
         on_unavailable: Callable[[], None],
@@ -116,7 +124,8 @@ class GatewayConnection:
     ) -> None:
         """Initialize a connection that is not open yet.
 
-        ``on_document`` receives every document of the stream. ``on_connected``
+        ``on_document`` receives every document of the stream, a long device list
+        in parts. ``on_connected``
         is called with the monotonic time when a stream delivers its first
         document, ``on_lost`` when no telegrams arrive any more, and
         ``on_unavailable`` when the gateway stops answering, before the entities
@@ -294,7 +303,7 @@ class GatewayConnection:
     ) -> asyncio.Task[None]:
         """Own every background operation until unload."""
         task = self._hass.async_create_background_task(
-            coroutine, f"{DOMAIN} {self._eag_id} {name}"
+            coroutine, f"{DOMAIN} {log_eurid(self._eag_id)} {name}"
         )
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -373,19 +382,31 @@ class GatewayConnection:
         the stream (403 on WebUI 2026); that asks for no new login.
         """
         failures = 0
+        told_mismatch = False
         while self._is_current_stream(generation) and not self._auth_failed:
             connected_at: float | None = None
+            # Setup has just read the identity for the first stream.
+            check_identity = self._stream_attempts > 0
             self._stream_attempts += 1
             try:
+                if check_identity:
+                    await self._async_check_identity()
+                    told_mismatch = False
+                    if not self._is_current_stream(generation):
+                        return
                 # ``aclosing`` releases the HTTP response as soon as a replaced
                 # reader leaves the loop, not only when the generator is
                 # garbage collected.
-                async with aclosing(self._client.async_stream()) as stream:
+                async with (
+                    asyncio.timeout(FIRST_DEVICE_LIST_TIMEOUT) as first_document,
+                    aclosing(self._client.async_stream()) as stream,
+                ):
                     async for document in stream:
                         if not self._is_current_stream(generation):
                             return
                         if connected_at is None:
                             connected_at = monotonic()
+                            first_document.reschedule(None)
                             self._stream_connected = True
                             self._login_unproven = False
                             self._stream_limited = False
@@ -395,7 +416,10 @@ class GatewayConnection:
                                 "OPUS event stream connected for %s",
                                 log_eurid(self._eag_id),
                             )
-                        self._on_document(document)
+                        if not _is_device_list(document):
+                            self._on_document(document)
+                        elif not await self._async_apply_list(document, generation):
+                            return
                         if not self._available:
                             self._set_available(True)
                         if _is_device_list(document):
@@ -438,11 +462,32 @@ class GatewayConnection:
                     )
                 failures = max(failures, STREAM_LIMIT_FAILURES)
                 self._resolve_first_device_list(err)
+            except GatewayMismatchError as err:
+                if not told_mismatch:
+                    told_mismatch = True
+                    _LOGGER.warning(
+                        "The devices of OPUS gateway %s stay unavailable: %s",
+                        log_eurid(self._eag_id),
+                        err,
+                    )
+                self._resolve_first_device_list(err)
             except OpusApiError as err:
                 _LOGGER.debug(
                     "OPUS event stream for %s failed: %s", log_eurid(self._eag_id), err
                 )
                 self._resolve_first_device_list(err)
+            except TimeoutError:
+                _LOGGER.debug(
+                    "OPUS event stream for %s sent nothing within %.0f s",
+                    log_eurid(self._eag_id),
+                    FIRST_DEVICE_LIST_TIMEOUT,
+                )
+                self._resolve_first_device_list(
+                    OpusTimeoutError(
+                        "The event stream sent no device list within "
+                        f"{FIRST_DEVICE_LIST_TIMEOUT:.0f} s"
+                    )
+                )
             except Exception as err:
                 _LOGGER.exception("Unexpected error in the OPUS event stream")
                 self._resolve_first_device_list(
@@ -468,6 +513,28 @@ class GatewayConnection:
             delay = stream_retry_delay(failures)
             failures += 1
             await asyncio.sleep(delay)
+
+    async def _async_apply_list(self, document: JsonObject, generation: int) -> bool:
+        """Hand on a device list in parts; return whether that came to its end.
+
+        A new stream that replaced this one brings its own list.
+        """
+        pauses = EventLoopPauses()
+        for part in device_list_parts(document):
+            self._on_document(part)
+            await pauses.async_pause_if_due()
+            if not self._is_current_stream(generation):
+                return False
+        return True
+
+    async def _async_check_identity(self) -> None:
+        """Raise an ``OpusApiError`` if another gateway has the address now.
+
+        An address can move to another gateway while the stream is closed. Its
+        devices must not appear here, and no command may reach them.
+        """
+        async with asyncio.timeout(FIRST_DEVICE_LIST_TIMEOUT):
+            self._verified_info(await self._client.async_get("/system/info"))
 
     @callback
     def _resolve_first_device_list(self, error: OpusApiError | None) -> bool:

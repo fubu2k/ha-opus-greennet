@@ -165,7 +165,15 @@ class NightlyBackup(Templates):
             )
             # Kept for the restore: writing a name can change one of them.
             places = async_places(self.hass, self._entry_of(source) or entry_id)
-            labels = undo.known_labels(backup, device_labels(saved, places), present)
+            named = coordinator.switch_names or {}
+            known = {*present, *places, *named}
+            labels = (
+                undo.marked_labels(
+                    undo.known_labels(backup, device_labels(saved, places), present),
+                    known,
+                )
+                | named
+            )
             tables = [links_of(device) for device in present.values()]
             tables += [device.links for device in saved.values()]
             mask = self._mask(coordinator, source, *unknown_receivers(tables, labels))
@@ -186,7 +194,7 @@ class NightlyBackup(Templates):
                     )
                     continue
                 plan = await gateway_restore.async_plan(
-                    coordinator, device, now, label=label, labels=labels
+                    coordinator, device, now, label=label, labels=labels, known=known
                 )
                 plan.title, plan.place = restore_title(device, places)
                 await self.open_parts.async_checked(backup_id, entry_id, plan)
@@ -285,7 +293,12 @@ class NightlyBackup(Templates):
                     before[undo.KEY][undo.HOME] = {"old": home.old, "new": home.new}
                 mark = firmware_mark(gateway_engine.firmware(before))
                 undo_id = await self._async_keep(
-                    say, "gateway", before, mark=mark, seal=seal_state
+                    say,
+                    "gateway",
+                    before,
+                    mark=mark,
+                    seal=seal_state,
+                    undoable=not any(plan.first_link for plan in changed),
                 )
             results = []
             moved, stopped = False, False
@@ -347,10 +360,21 @@ class NightlyBackup(Templates):
                             backup_id, entry_id, device.device_id, left, unsure
                         )
                     elif index == 0:
-                        # The name alone is only stored at the gateway.
-                        stopped = bool(
-                            result["errors"] or result["open"]
-                        ) and plan.sent <= {"name"}
+                        # The name alone is only stored at the gateway, and what was
+                        # sent but refused is not there either.
+                        arrived = {
+                            gateway_restore.part_of(key)
+                            for key, line in plan.changes.items()
+                            if line in result["changes"]
+                        }
+                        sent = plan.sent - {"name"}
+                        # Or it is there from an earlier attempt.
+                        in_use = (home is not None and home.done) or (
+                            gateway_restore.has_saved_link(device, plan)
+                        )
+                        stopped = bool(result["errors"] or result["open"]) and not (
+                            sent and (in_use or sent & (arrived | left))
+                        )
                     results.append(_masked(result, mask))
                 if home is not None and moving:
                     # Stopped right then, the entities are moved all the same.
