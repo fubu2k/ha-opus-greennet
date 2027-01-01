@@ -18,12 +18,12 @@ from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
 from ..const import DOMAIN
 from ..floor_plan.store import Place, async_floor_ids, clean_name, valid_place
 from ..floor_plan.symbols import SYMBOLS
+from ..stores import Store
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -229,7 +229,7 @@ class HouseStore:
         data = json.loads(json.dumps(self._data()))
         try:
             await self._store.async_save(data)
-            # A failed save is only logged by Home Assistant, so look.
+            # A failed save is only logged (see stores.py), so look.
             disk: Store[dict[str, Any]] = Store(self._hass, STORE_VERSION, STORE_KEY)
             stored = await disk.async_load()
         except (OSError, HomeAssistantError) as err:
