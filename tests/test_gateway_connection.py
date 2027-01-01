@@ -26,6 +26,7 @@ from custom_components.opus_greennet.gateway import connection as module
 from custom_components.opus_greennet.gateway.connection import (
     SIGNAL_AVAILABILITY_UPDATE,
     GatewayConnection,
+    GatewayMismatchError,
 )
 from tests.ha_helpers import wait_until
 
@@ -159,6 +160,28 @@ async def test_a_quiet_stream_stays_open_after_its_first_document(
     assert len(bench.gateway.streams) == 1
 
 
+async def test_another_gateway_at_the_address_gets_no_stream(
+    bench: Bench, caplog: pytest.LogCaptureFixture
+) -> None:
+    await bench.connection.async_open()
+    accept = bench.info
+
+    def refuse(_document: dict[str, Any]) -> dict[str, Any]:
+        raise GatewayMismatchError("The gateway reports another EURID")
+
+    bench.info = refuse
+    bench.gateway.streams[0].put_nowait(None)
+    await wait_until(lambda: bench.connection.stream_attempts > 3)
+
+    assert len(bench.gateway.streams) == 1
+    assert not bench.connection.available
+    assert caplog.text.count("another EURID") == 1
+
+    bench.info = accept
+    await wait_until(lambda: bench.connection.listening)
+    assert bench.connection.available
+
+
 async def test_opening_waits_for_the_first_device_list(bench: Bench) -> None:
     await bench.connection.async_open()
 
@@ -226,9 +249,11 @@ async def test_one_lost_answer_is_no_outage_but_two_in_a_row_are(bench: Bench) -
     assert not bench.connection.available
     assert bench.connection.outages == 1
     # Work that assumes a gateway is dropped before the entities are told.
-    assert bench.heard == ["unavailable", "told False", "lost"]
-    # The open stream may be half open: it is replaced.
-    assert len(bench.gateway.streams) == 2
+    assert bench.heard[:3] == ["unavailable", "told False", "lost"]
+    # The open stream may be half open: it is replaced, as soon as the gateway
+    # tells who it is.
+    bench.gateway.answer = None
+    await wait_until(lambda: len(bench.gateway.streams) == 2)
     await wait_until(lambda: bench.gateway.closed == 1)
 
 
@@ -406,7 +431,7 @@ async def test_a_single_refusal_passes_with_the_next_check(
 
         await bench.tick()
         await wait_until(lambda: bench.connection.available)
-        assert len(bench.gateway.paths) == round_
+        assert bench.gateway.paths.count("/system/uptime") == round_
         assert len(bench.gateway.streams) == (1 + round_ if stream_ends else 1)
         assert bench.heard.count("login refused") == round_
 
@@ -440,7 +465,7 @@ async def test_a_stream_refused_after_an_accepted_check_is_the_end(
         await bench.tick()
         await asyncio.sleep(0.02)
 
-    assert len(bench.gateway.paths) == 1
+    assert bench.gateway.paths.count("/system/uptime") == 1
     assert len(bench.gateway.streams) == 3
     assert not bench.connection.available
 

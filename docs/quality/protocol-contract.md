@@ -227,6 +227,12 @@ pretty-printed JSON documents back to back without delimiters
   document counts as a failed attempt; only a stream open for at least 10 s
   resets the schedule. Rejected credentials end the reader without another
   attempt. **[Code][Test]**
+- A stream must deliver its first document within 30 s, otherwise the attempt
+  failed. **[Code][Test]**
+- Before every stream after the first one of a setup, `GET /system/info` tells
+  whether the same gateway still answers. With another EURID no stream is opened
+  and the devices stay unavailable; a gateway that names no EURID passes, as at
+  setup. **[Code][Test]**
 - A failed health check also replaces the stream (it may be half open towards
   a rebooting gateway); a falling uptime replaces the stream as well.
   **[Code][Test]**

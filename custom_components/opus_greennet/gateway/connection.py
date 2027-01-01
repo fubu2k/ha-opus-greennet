@@ -96,6 +96,10 @@ def _is_device_list(document: JsonObject) -> bool:
     return header.get("content") == "devices"
 
 
+class GatewayMismatchError(OpusApiError):
+    """The configured address answers with a different gateway identity."""
+
+
 class GatewayConnection:
     """Keep the connection to one gateway and tell when it is lost.
 
@@ -375,10 +379,18 @@ class GatewayConnection:
         the stream (403 on WebUI 2026); that asks for no new login.
         """
         failures = 0
+        told_mismatch = False
         while self._is_current_stream(generation) and not self._auth_failed:
             connected_at: float | None = None
+            # Setup has just read the identity for the first stream.
+            check_identity = self._stream_attempts > 0
             self._stream_attempts += 1
             try:
+                if check_identity:
+                    await self._async_check_identity()
+                    told_mismatch = False
+                    if not self._is_current_stream(generation):
+                        return
                 # ``aclosing`` releases the HTTP response as soon as a replaced
                 # reader leaves the loop, not only when the generator is
                 # garbage collected.
@@ -444,6 +456,15 @@ class GatewayConnection:
                     )
                 failures = max(failures, STREAM_LIMIT_FAILURES)
                 self._resolve_first_device_list(err)
+            except GatewayMismatchError as err:
+                if not told_mismatch:
+                    told_mismatch = True
+                    _LOGGER.warning(
+                        "The devices of OPUS gateway %s stay unavailable: %s",
+                        log_eurid(self._eag_id),
+                        err,
+                    )
+                self._resolve_first_device_list(err)
             except OpusApiError as err:
                 _LOGGER.debug(
                     "OPUS event stream for %s failed: %s", log_eurid(self._eag_id), err
@@ -486,6 +507,15 @@ class GatewayConnection:
             delay = stream_retry_delay(failures)
             failures += 1
             await asyncio.sleep(delay)
+
+    async def _async_check_identity(self) -> None:
+        """Raise an ``OpusApiError`` if another gateway has the address now.
+
+        An address can move to another gateway while the stream is closed. Its
+        devices must not appear here, and no command may reach them.
+        """
+        async with asyncio.timeout(FIRST_DEVICE_LIST_TIMEOUT):
+            self._verified_info(await self._client.async_get("/system/info"))
 
     @callback
     def _resolve_first_device_list(self, error: OpusApiError | None) -> bool:

@@ -67,6 +67,8 @@ to the gateway open (`GET /devices/stream`):
   gateway that closes every connection cannot cause a reconnect loop. Within 30
   seconds a new stream must deliver its first document; otherwise the devices
   become unavailable, because nothing tells whether their states are still true.
+  Before that the gateway is asked for its ID: if the address belongs to another
+  gateway now, its devices are neither added nor switched.
   Rejected credentials are not retried; they start a re-authentication.
 - **Lost connections.** If a firewall silently drops only the stream
   connection, the health check still succeeds. TCP keepalive notices this after

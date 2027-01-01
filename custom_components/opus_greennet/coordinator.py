@@ -83,6 +83,7 @@ from .gateway.connection import STREAM_BACKOFF_MAX as STREAM_BACKOFF_MAX
 from .gateway.connection import STREAM_LIMIT_FAILURES as STREAM_LIMIT_FAILURES
 from .gateway.connection import STREAM_MIN_HEALTHY_SECONDS as STREAM_MIN_HEALTHY_SECONDS
 from .gateway.connection import GatewayConnection
+from .gateway.connection import GatewayMismatchError as GatewayMismatchError
 from .gateway.connection import stream_retry_delay as stream_retry_delay
 from .gateway.cover_runs import COVER_RUN_TARGET_TOLERANCE as COVER_RUN_TARGET_TOLERANCE
 from .gateway.cover_runs import COVER_RUN_TIMEOUT_SECONDS as COVER_RUN_TIMEOUT_SECONDS
@@ -184,10 +185,6 @@ def mask_gateway_identifiers(text: str, *identifiers: object) -> str:
     longest_first = sorted(known, key=lambda each: (-len(each), each))
     pattern = "|".join(map(re.escape, longest_first))
     return re.sub(pattern, "<gateway-id>", text, flags=re.IGNORECASE)
-
-
-class GatewayMismatchError(OpusApiError):
-    """The configured address answers with a different gateway identity."""
 
 
 class OpusGreenNetCoordinator:
