@@ -11,7 +11,7 @@ from typing import Final
 
 from homeassistant.exceptions import HomeAssistantError
 
-from ..api import PRIORITY_COMMAND, OpusApiError, PriorityLock, RadioHold
+from ..api import PRIORITY_COMMAND, BlindMove, OpusApiError, PriorityLock, RadioHold
 from ..wire import JsonObject
 from .errors import request_error
 from .radio_journal import RadioJournal
@@ -139,7 +139,13 @@ class RadioChannel:
             self._slow_requests_allowed.set()
 
     async def _async_take_slot(
-        self, priority: int, *, long: bool, urgency: int, device_id: str
+        self,
+        priority: int,
+        *,
+        long: bool,
+        urgency: int,
+        device_id: str,
+        move: BlindMove,
     ) -> None:
         """Wait for the single in-flight slot."""
         while True:
@@ -149,7 +155,7 @@ class RadioChannel:
             if slow:
                 await self._slow_requests_allowed.wait()
             await self._queue.acquire(
-                priority, long=long, urgency=urgency, device_id=device_id
+                priority, long=long, urgency=urgency, device_id=device_id, move=move
             )
             if not slow or self._slow_requests_allowed.is_set():
                 return
@@ -167,6 +173,7 @@ class RadioChannel:
         before_send: Callable[[], None] | None = None,
         expires: bool = False,
         urgency: int = 0,
+        move: BlindMove = BlindMove.NONE,
         sent_late: Callable[[], bool] = lambda: False,
     ) -> JsonObject:
         """Run one radio request while owning the single in-flight slot.
@@ -175,8 +182,9 @@ class RadioChannel:
         diagnostics journal and the debug log; ``kind`` also tells a command from
         everything else. ``expires`` drops a command that waited too long behind
         something else than other commands. ``urgency`` lets it overtake others of
-        the same priority, except earlier ones for the same device. ``sent_late``
-        tells before the sending whether it must go out although it waited too long.
+        the same priority, except earlier ones for the same device. ``move`` lets a
+        blind that opens go before those that move elsewhere. ``sent_late`` tells
+        before the sending whether it must go out although it waited too long.
         """
         validity = self._validity(device_id)
         validity.before_sending()
@@ -191,6 +199,7 @@ class RadioChannel:
                 long=kind not in SHORT_REQUEST_KINDS,
                 urgency=urgency,
                 device_id=device_id,
+                move=move,
             )
         finally:
             self._waiting_commands -= expires
