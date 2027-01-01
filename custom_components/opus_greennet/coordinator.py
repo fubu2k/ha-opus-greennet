@@ -37,7 +37,6 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_track_time_interval,
 )
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .api import (
@@ -137,6 +136,7 @@ from .gateway.telegrams import TelegramReader
 from .gateway.usage_feed import UsageFeed
 from .last_change import ChangeTracker
 from .reception_days import ReceptionDays, StoredDays
+from .stores import Store
 from .usage import StoredUsage, UsageCounter
 from .wire import (
     JsonObject,
