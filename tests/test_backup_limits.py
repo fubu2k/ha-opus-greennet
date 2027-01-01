@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import get_ident
 from time import process_time, sleep
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.auth.models import User
@@ -16,6 +17,7 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.opus_greennet.config_backup import (
     gateway_engine,
+    gateway_restore,
     ha_engine,
     store,
     undo_home,
@@ -411,3 +413,49 @@ async def test_a_log_that_is_cut_off_says_so(
         "! The log is too long. What came after this is missing."
     ]
     assert job["result"]["log_cut"] is True
+
+
+def _links(number: int, rocker: str = "A0AI") -> list[dict[str, Any]]:
+    parameters = [{"key": "rocker", "value": rocker}]
+    return [
+        {"deviceId": f"{n:08X}", "eep": "F6-02-01", "parameters": parameters}
+        for n in range(number)
+    ]
+
+
+def test_long_link_tables_are_compared_in_one_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Else Home Assistant stands still while a check compares them."""
+    calls = 0
+    identity = gateway_restore._link_identity
+
+    def counted(link: Any) -> tuple[Any, ...] | None:
+        nonlocal calls
+        calls += 1
+        return identity(link)
+
+    monkeypatch.setattr(gateway_restore, "_link_identity", counted)
+    links, others = _links(300), _links(300, "B0BI")
+    filler: list[Any] = [0] * 300
+    merged, changes, _ = gateway_restore.merge_links(links, others)
+    assert merged == [*links, *others] and len(changes) == 300
+    left, changes, _ = gateway_restore.remove_links([*filler, *links], links)
+    assert left == filler and len(changes) == 300
+    left, changes, _ = gateway_restore.swap_links(
+        [{**link, "deviceId": "FEF70CE8"} for link in links], "FEF70CE8", "05000001"
+    )
+    assert left == [{**links[0], "deviceId": "05000001"}]
+    assert calls < 20 * 300
+
+
+@pytest.mark.parametrize(("number", "read"), [(500, True), (501, False)])
+async def test_a_table_longer_than_any_device_holds_counts_as_not_read(
+    number: int, read: bool
+) -> None:
+    coordinator = MagicMock()
+    coordinator.async_get_device_link_tables = AsyncMock(
+        return_value={"linkTables": {"inbound": [LINK] * number}}
+    )
+    found = await gateway_restore._read_links(coordinator, "05000001")
+    assert (found is not None) is read
