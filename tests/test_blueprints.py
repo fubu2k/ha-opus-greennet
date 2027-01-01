@@ -25,6 +25,7 @@ from homeassistant.components.blueprint.models import Blueprint
 from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import condition, template, translation, trigger
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -42,6 +43,7 @@ SOURCE_PREFIX = (
     "https://github.com/fubu2k/ha-opus-greennet/blob/main/"
     "blueprints/automation/opus_greennet/"
 )
+WATER_LEAK = ["water_leak_warning.yaml", "water_leak_warning_de.yaml"]
 HANDLE_POSITIONS = {"open", "closed", "tilted"}
 
 
@@ -121,10 +123,15 @@ def test_handle_choices_are_positions_the_sensor_reports(name: str) -> None:
 # ── behaviour in a running automation ──────────────────────────────────────
 
 
-async def _use(hass: HomeAssistant, name: str, inputs: dict[str, Any]) -> None:
+async def _use(
+    hass: HomeAssistant,
+    name: str,
+    inputs: dict[str, Any],
+    state: CoreState = CoreState.running,
+) -> None:
     """Install a blueprint into the test config directory and use it."""
     # The shared hass fixture starts only the managers the integration needs.
-    hass.set_state(CoreState.running)
+    hass.set_state(state)
     template.async_setup(hass)
     translation.async_setup(hass)
     await asyncio.gather(condition.async_setup(hass), trigger.async_setup(hass))
@@ -359,14 +366,166 @@ async def test_a_water_leak_switches_off_a_socket(hass: HomeAssistant) -> None:
 
 
 def test_both_languages_of_the_water_leak_do_the_same() -> None:
-    def without_texts(name: str) -> Any:
-        data = load_yaml_dict(str(BLUEPRINT_DIR / name))
-        (warning,) = data["blueprint"]["input"]["warning"]["default"]
-        assert set(warning.pop("data")) == {"title", "message"}
-        return _without_texts(data)
+    def without_texts(node: Any) -> Any:
+        if isinstance(node, dict):
+            return {
+                key: without_texts(value)
+                for key, value in _without_texts(node).items()
+                if key not in {"title", "message"}
+            }
+        if isinstance(node, list):
+            return [without_texts(item) for item in node]
+        return node
 
-    english = without_texts("water_leak_warning.yaml")
-    assert english == without_texts("water_leak_warning_de.yaml")
+    english, german = (load_yaml_dict(str(BLUEPRINT_DIR / name)) for name in WATER_LEAK)
+    for data in (english, german):
+        (warning,) = data["blueprint"]["input"]["warning"]["default"]
+        assert set(warning["data"]) == {"title", "message"}
+    assert without_texts(english) == without_texts(german)
+
+
+LEAK, SECOND_LEAK = "binary_sensor.basement", "binary_sensor.kitchen"
+ROUND = 2.1
+
+
+def _runs(hass: HomeAssistant) -> int:
+    """Return how many runs of the only automation are active."""
+    (automation,) = hass.states.async_all("automation")
+    return int(automation.attributes["current"])
+
+
+@pytest.fixture
+def seconds_for_minutes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the next round of the water leak warning come after a second."""
+    for name in WATER_LEAK:
+        text = (BLUEPRINT_DIR / name).read_text(encoding="utf-8")
+        assert text.count(' minutes: "{{') == 1
+        (tmp_path / name).write_text(
+            text.replace(' minutes: "{{', ' seconds: "{{'), encoding="utf-8"
+        )
+    monkeypatch.setattr("tests.test_blueprints.BLUEPRINT_DIR", tmp_path)
+
+
+@pytest.mark.usefixtures("seconds_for_minutes")
+@pytest.mark.parametrize("name", WATER_LEAK)
+async def test_a_failing_message_neither_stops_the_siren_nor_the_repeats(
+    hass: HomeAssistant, name: str
+) -> None:
+    siren = _record(hass, "siren", "turn_on")
+    notes = _record(hass, "persistent_notification", "create")
+
+    async def fail(call: ServiceCall) -> None:
+        raise HomeAssistantError("the phone is away")
+
+    hass.services.async_register("notify", "phone", fail)
+    hass.states.async_set(LEAK, "off")
+    await _use(
+        hass,
+        name,
+        {
+            "leak_sensors": [LEAK],
+            "warning": [{"action": "notify.phone", "data": {"message": "x"}}],
+            "protection": [
+                {"action": "siren.turn_on", "target": {"entity_id": "siren.a"}}
+            ],
+            "repeat_minutes": 2,
+        },
+    )
+    hass.states.async_set(LEAK, "on")
+    await _settle()
+    assert len(siren) == 1
+    assert _runs(hass) == 1
+    assert len(notes) == 1
+
+    await asyncio.sleep(ROUND)
+    assert len(siren) == 2
+
+    hass.states.async_set(LEAK, "off")
+    await _settle()
+    assert _runs(hass) == 0
+
+
+@pytest.mark.usefixtures("seconds_for_minutes")
+@pytest.mark.parametrize("name", WATER_LEAK)
+@pytest.mark.parametrize("event", ["homeassistant_started", "automation_reloaded"])
+async def test_a_leak_reported_before_the_start_is_warned_about(
+    hass: HomeAssistant, name: str, event: str
+) -> None:
+    messages = _record(hass, "persistent_notification", "create")
+    hass.states.async_set(LEAK, "on", {"friendly_name": "Basement"})
+    hass.states.async_set(SECOND_LEAK, "on", {"friendly_name": "Kitchen"})
+    hass.states.async_set("binary_sensor.attic", "unavailable")
+    sensors = [LEAK, SECOND_LEAK, "binary_sensor.attic"]
+    if event == "homeassistant_started":
+        await _use(
+            hass,
+            name,
+            {"leak_sensors": sensors, "repeat_minutes": 2},
+            state=CoreState.starting,
+        )
+        hass.bus.async_fire("homeassistant_started")
+    else:
+        await _use(hass, name, {"leak_sensors": sensors, "repeat_minutes": 2})
+        hass.bus.async_fire(event)
+    await _settle()
+    assert len(messages) == 1
+    assert "Basement, Kitchen" in messages[0].data["message"]
+
+    # Another reload leaves the warning to the run that is active.
+    hass.bus.async_fire("automation_reloaded")
+    hass.states.async_set(LEAK, "off")
+    await _settle()
+    assert len(messages) == 1
+    assert _runs(hass) == 1
+    await asyncio.sleep(ROUND)
+    assert len(messages) == 2
+    assert "Basement" not in messages[1].data["message"]
+    hass.states.async_set(SECOND_LEAK, "off")
+    await _settle()
+    assert _runs(hass) == 0
+
+
+async def test_a_reload_does_not_repeat_a_warning_that_was_given_once(
+    hass: HomeAssistant,
+) -> None:
+    messages = _record(hass, "persistent_notification", "create")
+    hass.states.async_set(LEAK, "off")
+    await _use(hass, WATER_LEAK[0], {"leak_sensors": [LEAK]})
+    hass.states.async_set(LEAK, "on")
+    await _settle()
+    hass.bus.async_fire("automation_reloaded")
+    await _settle()
+    assert len(messages) == 1
+
+
+async def test_outages_during_a_leak_do_not_hide_a_second_leak(
+    hass: HomeAssistant,
+) -> None:
+    messages = _record(hass, "persistent_notification", "create")
+    hass.states.async_set(LEAK, "off")
+    hass.states.async_set(SECOND_LEAK, "off")
+    await _use(
+        hass,
+        WATER_LEAK[0],
+        {"leak_sensors": [LEAK, SECOND_LEAK], "repeat_minutes": 5},
+    )
+    hass.states.async_set(LEAK, "on")
+    await _settle()
+    for _ in range(30):
+        hass.states.async_set(LEAK, "unavailable")
+        await asyncio.sleep(0.02)
+        assert _runs(hass) == 1
+        hass.states.async_set(LEAK, "on")
+        await asyncio.sleep(0.02)
+    before = len(messages)
+    hass.states.async_set(SECOND_LEAK, "on")
+    await _settle()
+    assert len(messages) == before + 1
+    assert _runs(hass) == 2
+    hass.states.async_set(LEAK, "off")
+    hass.states.async_set(SECOND_LEAK, "off")
+    await _settle()
+    assert _runs(hass) == 0
 
 
 # ── simple sun shading ─────────────────────────────────────────────────────

@@ -59,8 +59,11 @@ through the Marketplace.
   moves do not trigger the pause.
 - **Water leak, warn.** Runs your warning actions when a leak sensor reports
   water and can repeat them every few minutes until the sensor reports dry. A
-  gateway outage (*unavailable*) does not count as dry. The actions can also
-  switch off a socket, see [Alert on a water leak](#alert-on-a-water-leak).
+  gateway outage (*unavailable*) does not count as dry. A leak that is already
+  reported when Home Assistant starts is warned about as well. Put a siren or a
+  socket to switch off into *Siren or switch off*: these actions run even if a
+  message fails. If you already use the blueprint, re-import it and move them there.
+  See also [Alert on a water leak](#alert-on-a-water-leak).
   There is one blueprint in English and one in German.
 - **Something is wrong, tell the phone.** Choose the phone and the sensors
   *System state* and *Backup state* of the gateway; without them Home Assistant does
