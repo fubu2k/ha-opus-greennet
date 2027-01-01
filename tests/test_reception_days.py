@@ -86,10 +86,8 @@ async def test_the_days_survive_a_restart(hass: HomeAssistant) -> None:
     store = reception_store(hass, "entry")
     days = ReceptionDays()
     await days.async_restore(store)
-    days.add(DEVICE, _info(-86), _ago(KEPT_DAYS))
     days.add(DEVICE, _info(-86), TODAY)
     days.add(DEVICE, _info(-64, "1"), TODAY)
-    days.add("0581AA02", _info(-60), _ago(KEPT_DAYS + 5))
     await days.async_close(TODAY)
     assert await reception_store(hass, "entry").async_load() == {
         DEVICE: {"2026-12-25": {"direct": {"-86": 1}, "repeater": {"-64": 1}}}
@@ -102,6 +100,44 @@ async def test_the_days_survive_a_restart(hass: HomeAssistant) -> None:
     again.forget(DEVICE, TODAY)
     await again.async_close(TODAY)
     assert await reception_store(hass, "entry").async_load() == {}
+
+
+async def test_old_days_go_but_not_because_of_a_wrong_clock(
+    hass: HomeAssistant,
+) -> None:
+    """One telegram with a date far off must not cost the last weeks."""
+    days = ReceptionDays()
+    await days.async_restore(reception_store(hass, "entry"))
+    for ago in range(KEPT_DAYS + 5):
+        days.add(DEVICE, _info(-70), _ago(ago))
+    days.add("0581AA02", _info(-60), _ago(KEPT_DAYS + 5))
+    saved = days._for_storage(TODAY)
+    assert sorted(saved) == [DEVICE]
+    assert len(saved[DEVICE]) == KEPT_DAYS
+
+    shown = days.of(DEVICE, TODAY)
+    for wrong in (date(2037, 1, 1), date(2037, 1, 2), date(1970, 1, 1)):
+        days.add(DEVICE, _info(-70), wrong)
+        days._for_storage(wrong)
+    await days.async_close(TODAY)
+    again = ReceptionDays()
+    await again.async_restore(reception_store(hass, "entry"))
+    # Each of them cost one day at most.
+    assert len(again.of(DEVICE, TODAY)) >= len(shown) - 3
+    assert len(again._days[DEVICE]) <= 2 * KEPT_DAYS
+
+
+async def test_the_file_is_written_a_few_times_a_day(hass: HomeAssistant) -> None:
+    """It holds all devices, so every time costs a lot on an SD card."""
+    store = reception_store(hass, "entry")
+    days = ReceptionDays()
+    await days.async_restore(store)
+    with patch.object(store, "async_delay_save") as save:
+        days.add(DEVICE, _info(-86), TODAY)
+        assert save.call_args.args[1] == 6 * 60 * 60
+        # A deleted device is not left in the file for hours.
+        days.forget(DEVICE, TODAY)
+        assert save.call_args.args[1] == 60
 
 
 async def test_steady_telegrams_do_not_put_the_save_off(hass: HomeAssistant) -> None:
