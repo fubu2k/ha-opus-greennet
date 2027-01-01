@@ -525,7 +525,7 @@ export const withView = (Base) => class extends Base {
             el("span", { className: "muted" }, this._summary(backup))),
           backup.automatic && el("span", { className: "tag" }, t("automatic"))));
     }
-    const row = el("div", { className: "item", "data-key": backup.id },
+    const row = el("div", { className: `item${backup.safety ? " safety" : ""}`, "data-key": backup.id },
       el("button", { type: "button", className: "open", disabled: Boolean(backup.error), onclick: open },
         badge(backup.safety ? "mdi:undo" : backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless", backup.error ? "bad" : "", true),
         el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(made(backup))}`),
