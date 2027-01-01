@@ -955,9 +955,12 @@ without any button at the wall. If only other settings fail, the link is removed
 same.
 
 The gateway replaces the list it gets. So before anything is written, the page compares the
-answer of the actuator with the list the gateway has stored (no radio). If the answer holds
-fewer links, it is read once more, and if that does not settle it, the links of this device
-are not written and stay open.
+answer of the actuator with the list the gateway has stored (no radio). Only lists that are
+sent count. If the answer lacks links the gateway lists, the actuator is read once more. The
+same answer twice is taken as what it holds, for example after a reset: the check then names
+the links that only the gateway lists, and they are not written. If the answers differ or the
+second one fails, the links of this device are not written and stay open. Links that show up
+only after the check stop the writing as well.
 
 The page never writes an empty list of links. The manufacturer's ConfigTool avoids it as
 well, because some actuators then send their answer to a wrong address. Whether this also

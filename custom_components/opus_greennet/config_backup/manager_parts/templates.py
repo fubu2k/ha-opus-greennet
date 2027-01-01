@@ -230,7 +230,11 @@ class Templates(Links):
         now = await self._async_replan(coordinator, device, plan, skip=plan.open)
         # A part that has fallen silent since the check is left out.
         shown = plan.without(now.open)
-        if now.errors or (now.writes, now.changes) != (shown.writes, shown.changes):
+        if (
+            now.errors
+            or (now.writes, now.changes) != (shown.writes, shown.changes)
+            or now.only_listed - plan.only_listed
+        ):
             nothing = tr("Nothing is written to this device. Please check again.")
             errors = now.errors or [tr("Changed since the check.")]
             result["changes"] = []
