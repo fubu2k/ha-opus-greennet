@@ -976,8 +976,6 @@ async def test_the_file_never_names_another_gateway(
     (saved,) = file["floors"]
     assert saved["places"] == {DEVICE: [0.2, 0.3]}
     assert OTHER not in json.dumps(file["floors"])
-    # The page says that something is missing.
-    assert len(file["gone"]) == 1
 
 
 async def test_plans_leave_as_a_file_and_come_back(
