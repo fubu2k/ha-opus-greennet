@@ -31,6 +31,10 @@ from custom_components.opus_greennet.config_backup.store import (
     parse_gateway_backup,
 )
 from custom_components.opus_greennet.const import DOMAIN
+from custom_components.opus_greennet.coordinator import (
+    ISSUE_DEVICE_DELETED,
+    deleted_issue_id,
+)
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge, wait_for_entity, wait_until
 from tests.test_config_backup import (
@@ -304,6 +308,23 @@ async def test_replacing_and_taking_it_back(setup: Setup) -> None:
     assert entity.unique_id == f"{setup.gateway.eurid}_{NEW}"
 
 
+async def test_the_notice_about_the_old_device_goes_with_it(setup: Setup) -> None:
+    notices = ir.async_get(setup.hass)
+    issue = deleted_issue_id(setup.entry.entry_id, OLD)
+    ir.async_create_issue(
+        setup.hass,
+        DOMAIN,
+        issue,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_DEVICE_DELETED,
+    )
+    await setup.check()
+    done = await setup.write()
+    assert done["home"]["moved"] is True
+    assert notices.async_get_issue(DOMAIN, issue) is None
+
+
 async def test_candidates_are_of_the_same_type(setup: Setup) -> None:
     """The new one comes first; another product or profile is not offered."""
     setup.gateway.devices += [
@@ -456,6 +477,61 @@ async def test_nothing_goes_on_without_the_replacement(setup: Setup) -> None:
     assert setup.manager.job["lines"].count(f"  ✗ {FAILED}") == 2
     entity = setup.registry.entities["cover.bad"]
     assert entity.unique_id == f"{setup.gateway.eurid}_{OLD}"
+
+
+@pytest.mark.parametrize("status", [400, 502])
+async def test_nothing_goes_on_if_only_the_name_is_taken(
+    setup: Setup, status: int
+) -> None:
+    """Settings and links that were sent but refused are not on the replacement."""
+    await setup.check()
+    for part in ("configuration", "linkTables"):
+        setup.gateway.status[f"PUT /devices/{NEW}/{part}"] = status
+    done = await setup.write()
+    assert done["devices"][0]["errors"]
+    assert done["devices"][1]["errors"] == [FAILED]
+    assert done["home"]["error"] == FAILED and not done["home"]["moved"]
+    assert {path.split("/")[2] for _, path in _writes(setup.gateway)} == {NEW}
+    entity = setup.registry.entities["cover.bad"]
+    assert entity.unique_id == f"{setup.gateway.eurid}_{OLD}"
+
+
+@pytest.mark.parametrize("refused", ["configuration", "linkTables"])
+async def test_it_goes_on_if_a_part_has_arrived(setup: Setup, refused: str) -> None:
+    """The rest can be written later: the replacement is in use already."""
+    await setup.check()
+    setup.gateway.status[f"PUT /devices/{NEW}/{refused}"] = 502
+    done = await setup.write()
+    assert done["devices"][0]["errors"]
+    assert done["home"]["moved"]
+
+
+@pytest.mark.parametrize("by", ["entities", "link"])
+async def test_the_others_follow_later_although_a_setting_is_refused(
+    setup: Setup, by: str
+) -> None:
+    """The second attempt has only this setting left for the replacement."""
+    gateway = setup.gateway
+
+    async def refuse(method: str, path: str, body: Any) -> None:
+        if (method, path) == ("PUT", f"/devices/{NEW}/configuration"):
+            body["configuration"]["parameters"].clear()
+
+    gateway.on_request = refuse
+    links = f"GET /devices/{OTHER}/linkTables"
+    gateway.status[links] = 504
+    await setup.check(entities=by == "entities")
+    done = await setup.write()
+    assert done["devices"][0]["errors"] and done["devices"][1]["open"]
+    del gateway.status[links]
+    if by == "entities":
+        # Then only these tell that it is in use.
+        setup.device(NEW)["linkTables"]["inbound"] = []
+        gateway.status[f"PUT /devices/{NEW}/linkTables"] = 502
+    await setup.check(entities=by == "entities")
+    first, other = (await setup.write())["devices"]
+    assert first["errors"] and not other["errors"]
+    assert setup.device(OTHER)["linkTables"]["inbound"] == [TO_NEW, NEW_LINK]
 
 
 async def test_a_replacement_that_is_still_read_in(setup: Setup) -> None:
