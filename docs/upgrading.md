@@ -38,6 +38,8 @@ functions of the preview, replace the folder with the one from the
 [release of the original](https://github.com/kegelmeier/ha-opus-greennet/releases)
 and restart. Do not delete the entry for that. Imported blueprints and encrypted
 backups remain on disk; versions up to 1.3.1 have no backup page to open them.
+For up to 26 hours after going back, a device setting you changed shortly before
+can show its former value, although the device has the new one.
 
 ## Switching to WebUI 2026
 
