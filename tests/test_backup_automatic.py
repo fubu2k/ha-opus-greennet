@@ -1176,6 +1176,64 @@ async def test_deleting_the_full_backup_says_the_smaller_number_is_right(
     assert len(ready.store.describe_all()) == 1
 
 
+async def _made(manager: BackupManager, *backups: tuple[int, str]) -> dict[str, str]:  # noqa: F811
+    """Note automatic backups, each with its day and what it lacks."""
+    data = await manager.automatic._async_load()
+    known: dict[str, Any] = {"made": [], "incomplete": [], "gaps": []}
+    ids = {}
+    for day, lacks in backups:
+        backup_id = f"gateway-202612{day:02}-053000-00{day:02}-auto"
+        manager.store.folder.mkdir(mode=0o700, exist_ok=True)
+        manager.store.path(backup_id).write_bytes(b"backup")
+        known["made"].append(backup_id)
+        if lacks:
+            known[lacks].append(backup_id)
+        known["backup_id"] = backup_id
+        ids[f"{day}{lacks}"] = backup_id
+    data["gateways"]["entry"] = known
+    return ids
+
+
+async def test_the_backup_just_made_stays_whatever_its_date(
+    hass: HomeAssistant,
+) -> None:
+    """The clock can have been set back: then it looks like the oldest one."""
+    manager = BackupManager(hass)  # noqa: F811
+    ids = await _made(manager, (20, ""), (21, ""), (2, ""))
+    auto = manager.automatic
+    assert await auto._async_gone("entry", 1, 0) == [ids["20"]]
+    data = await auto._async_load()
+    data |= {"keep_last": 1, "keep_months": 0}
+    await auto.async_tidy_up("entry")
+    assert manager.store.exists(ids["2"])
+
+
+@pytest.mark.parametrize("lacks", ["incomplete", "gaps"])
+async def test_no_complete_backup_goes_after_one_that_lacks_something(
+    hass: HomeAssistant, lacks: str
+) -> None:
+    """Only after a complete one it is certain that they are not needed."""
+    manager = BackupManager(hass)  # noqa: F811
+    auto = manager.automatic
+    some = [(1, ""), (2, ""), (3, lacks), (4, lacks)]
+    ids = await _made(manager, *some)
+    assert await auto._async_gone("entry", 1, 0) == [ids[f"3{lacks}"]]
+    ids = await _made(manager, *some, (5, ""))
+    assert await auto._async_gone("entry", 1, 0) == [
+        ids["2"],
+        ids["1"],
+        ids[f"3{lacks}"],
+    ]
+
+
+async def test_one_backup_stays_in_any_case(hass: HomeAssistant) -> None:
+    """Also if the file asks for none."""
+    auto = BackupManager(hass).automatic
+    data = {**await auto._async_load(), "keep_last": 0, "keep_months": 0}
+    auto._repair(data)
+    assert (data["keep_last"], data["keep_months"]) == (1, 0)
+
+
 async def test_the_page_switches_it(
     hass: HomeAssistant,
     gateway: FakeGateway,
