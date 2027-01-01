@@ -56,10 +56,10 @@ from cryptography.hazmat.primitives.serialization import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
+from ..stores import Store
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -355,7 +355,7 @@ class KeyStore:
     async def async_set(self, sealing: SealingKey) -> None:
         """Store a key in place of the one before, and make sure it arrived.
 
-        Home Assistant only logs a failed write. A key that exists in memory
+        A failed write is only logged (see stores.py). A key that exists in memory
         alone would be gone after a restart, with the backups made for it.
         """
         created_at = dt_util.utcnow().isoformat(timespec="seconds")
