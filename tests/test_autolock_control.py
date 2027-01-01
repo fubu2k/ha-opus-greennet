@@ -7,13 +7,17 @@ from collections.abc import Iterator
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.opus_greennet import api, protocol
 from custom_components.opus_greennet.binary_sensor import BOOLEAN_CHANNEL_STATES
 from custom_components.opus_greennet.coordinator import CommandDelivery
 from custom_components.opus_greennet.enocean_device import EnOceanDevice
 from custom_components.opus_greennet.lock import OpusGreenNetAutoLock
+from tests.fake_gateway import EURID, FakeGateway, device_object
+from tests.ha_helpers import setup_bridge, wait_for_entity, wait_until
 
 LOCK_MODULE = "custom_components.opus_greennet.lock"
 
@@ -182,3 +186,58 @@ async def test_coordinator_sends_the_unlock_answer(coordinator) -> None:
         ("HANDLE", [{"key": "unlock", "value": "allowed"}]),
         ("HANDLE", [{"key": "unlock", "value": "notAllowed"}]),
     ]
+
+
+async def test_a_request_lost_by_a_reload_is_reported(
+    hass: HomeAssistant, gateway: FakeGateway, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Nobody must take the door for locked, and nothing is sent later."""
+    gateway.devices = [
+        device_object(
+            "0511A003", "D2-06-40", states=[{"key": "unlock", "value": "allowed"}]
+        )
+    ]
+    entry = await setup_bridge(hass, gateway)
+    unique_id = f"{EURID}_0511A003_autolock"
+    entity_id = await wait_for_entity(hass, "lock", unique_id)
+    with patch(f"{LOCK_MODULE}.LOCK_SETTLE_SECONDS", 30):
+        request = asyncio.create_task(
+            hass.services.async_call(
+                "lock", "lock", {"entity_id": entity_id}, blocking=True
+            )
+        )
+        await wait_until(lambda: hass.states.get(entity_id).state == "locking")
+        await hass.config_entries.async_reload(entry.entry_id)
+        async with asyncio.timeout(2):
+            with pytest.raises(HomeAssistantError) as raised:
+                await request
+    assert raised.value.translation_key == "answer_not_sent"
+    assert "was not sent" in caplog.text
+    await wait_until(lambda: hass.states.get(entity_id).state == "unlocked")
+    assert not [sent for sent in gateway.requests if sent[0] == "PUT"]
+
+
+async def test_a_new_entity_id_does_not_end_a_request(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    gateway.devices = [
+        device_object(
+            "0511A003", "D2-06-40", states=[{"key": "unlock", "value": "allowed"}]
+        )
+    ]
+    await setup_bridge(hass, gateway)
+    unique_id = f"{EURID}_0511A003_autolock"
+    entity_id = await wait_for_entity(hass, "lock", unique_id)
+    with patch(f"{LOCK_MODULE}.LOCK_SETTLE_SECONDS", 0.2):
+        request = asyncio.create_task(
+            hass.services.async_call(
+                "lock", "lock", {"entity_id": entity_id}, blocking=True
+            )
+        )
+        await wait_until(lambda: hass.states.get(entity_id).state == "locking")
+        er.async_get(hass).async_update_entity(
+            entity_id, new_entity_id="lock.terrace_door"
+        )
+        await request
+    (body,) = gateway.requests_to("PUT", "/devices/0511A003/state")
+    assert body == {"state": {"functions": [{"key": "unlock", "value": "notAllowed"}]}}

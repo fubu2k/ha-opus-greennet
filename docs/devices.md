@@ -596,7 +596,9 @@ handle when its button is pressed and it asks to be unlocked
 | *Locked* | `unlock = notAllowed` | Button lights red, handle stays locked |
 
 The gateway stores the answer as the handle's target state (status 202) and
-uses it at every request, also while the handle sleeps. The entity shows the
+uses it at every request, also while the handle sleeps. Home Assistant sends it
+10 seconds after the last press; if the integration is reloaded before that, the
+action fails with a message and nothing is sent. The entity shows the
 stored answer, read from the device list at start-up; the attribute
 `bolt_locked` repeats the reported lock bolt. Quick changes settle for 10
 seconds (*locking* / *unlocking*) and only the last one is sent, because the
