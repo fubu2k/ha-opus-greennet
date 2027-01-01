@@ -10,6 +10,7 @@ from typing import Any, override
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import storage
+from homeassistant.util import dt as dt_util
 from homeassistant.util.file import WriteError
 from homeassistant.util.json import SerializationError
 
@@ -78,3 +79,15 @@ async def async_take_over_file[T: Mapping[str, Any] | Sequence[Any]](
     except OSError as err:
         # Its name stays out of the log.
         _LOGGER.warning("A file could not be renamed: %s", type(err).__name__)
+
+
+async def async_set_aside(hass: HomeAssistant, store: Store[Any]) -> None:
+    """Keep a file nobody can use under another name, as Home Assistant does."""
+    path = Path(store.path)
+    aside = path.with_name(f"{path.name}.corrupt.{dt_util.utcnow().isoformat()}")
+    try:
+        await hass.async_add_executor_job(path.replace, aside)
+    except OSError as err:
+        _LOGGER.error("The damaged file %s could not be renamed: %s", store.key, err)
+        return
+    _LOGGER.error("The file %s is damaged and was saved as %s", store.key, aside.name)

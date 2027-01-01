@@ -22,12 +22,13 @@ See [status checks](../../tests/test_coordinator_status_checks.py), [deferred de
 
 ## A waiting command can belong to the past
 
-Commands wait for one radio. By the time one is sent, a newer one may be waiting for the same output. This was found in simulation.
+Commands wait for one radio. By the time one is sent, a newer one may be waiting for the same output, or something else may have moved the blind. Both were found in simulation.
 
 - Let the newest command for an output have the last word. Test an automation and a person behind a long read.
+- A stop that nobody pressed belongs to one run. Check right before sending that this run is still the last one.
 - A stop overtakes other devices, never an earlier command for its own. Until the gateway has taken it, the run may go on: keep asking where it ends.
 
-See [the order of commands](../../tests/test_late_commands.py) and [urgent commands](../../tests/test_urgent_commands.py).
+See [the order of commands](../../tests/test_late_commands.py), [urgent commands](../../tests/test_urgent_commands.py) and [measuring a blind](../../tests/test_blind_times.py).
 
 ## A stale response can invalidate a renewed session
 

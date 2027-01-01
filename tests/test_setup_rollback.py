@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -10,9 +13,18 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 import custom_components.opus_greennet as integration
+from custom_components.opus_greennet.blind_times.measuring import STORE_KEY, BlindTimes
 from custom_components.opus_greennet.const import DOMAIN, log_eurid
 from tests.fake_gateway import FakeGateway, device_object, telegram
 from tests.ha_helpers import setup_bridge, wait_for_entity, wait_until
+
+GOOD = {
+    "entry_id": "entry",
+    "device_id": "DEV1",
+    "name": "Blind",
+    "original": {"verticalMovementTime": 25},
+    "written": {"verticalMovementTime": [60.0]},
+}
 
 
 def _background_work(gateway: FakeGateway) -> list[str]:
@@ -28,6 +40,7 @@ def _background_work(gateway: FakeGateway) -> list[str]:
 @pytest.mark.parametrize(
     "step",
     [
+        "async_blind_times",
         "async_update_long_entity_ids_issue",
     ],
 )
@@ -79,3 +92,69 @@ async def test_a_platform_that_was_not_set_up_does_not_stop_the_cleaning(
     assert entry.state is ConfigEntryState.SETUP_ERROR
     assert not _background_work(gateway)
     assert await hass.config_entries.async_reload(entry.entry_id)
+
+
+def _write(hass: HomeAssistant, data: Any) -> Path:
+    path = Path(hass.config.path(".storage", STORE_KEY))
+    path.parent.mkdir(exist_ok=True)
+    document = {"version": 1, "minor_version": 1, "key": STORE_KEY, "data": data}
+    path.write_text(json.dumps(document))
+    return path
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        5,
+        {},
+        {**GOOD, "entry_id": None},
+        {**GOOD, "original": []},
+        {**GOOD, "original": {"verticalMovementTime": "25"}},
+        {**GOOD, "written": {"verticalMovementTime": 60}},
+        {**GOOD, "written": {"verticalMovementTime": [True]}},
+    ],
+)
+async def test_a_damaged_item_is_set_aside_and_the_others_stay(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, bad: object
+) -> None:
+    path = _write(hass, {"good": GOOD, "bad": bad})
+    times = BlindTimes(hass)
+
+    await times.async_load()
+
+    assert times.pending == {"good": GOOD}
+    assert json.loads(path.read_text())["data"] == {"good": GOOD}
+    (aside,) = path.parent.glob(f"{STORE_KEY}.corrupt.*")
+    assert json.loads(aside.read_text())["data"]["bad"] == bad
+    assert "is damaged and was saved as" in caplog.text
+
+
+@pytest.mark.parametrize("data", [[1], "x", 0])
+async def test_a_file_of_another_form_is_set_aside(
+    hass: HomeAssistant, data: object
+) -> None:
+    path = _write(hass, data)
+    times = BlindTimes(hass)
+    await times.async_load()
+    assert times.pending == {}
+    assert not path.exists()
+    assert len(list(path.parent.glob(f"{STORE_KEY}.corrupt.*"))) == 1
+
+
+async def test_a_good_file_stays_as_it_is(hass: HomeAssistant) -> None:
+    path = _write(hass, {"good": GOOD})
+    times = BlindTimes(hass)
+    await times.async_load()
+    assert times.pending == {"good": GOOD}
+    assert [file.name for file in path.parent.iterdir()] == [STORE_KEY]
+
+
+async def test_a_file_that_cannot_be_renamed_stops_nothing(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = _write(hass, [1])
+    times = BlindTimes(hass)
+    with patch.object(Path, "replace", side_effect=OSError("full")):
+        await times.async_load()
+    assert times.pending == {} and path.exists()
+    assert "could not be renamed: full" in caplog.text
