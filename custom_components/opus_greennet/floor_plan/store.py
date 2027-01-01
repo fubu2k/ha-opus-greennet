@@ -20,11 +20,11 @@ from typing import Any, Final, NotRequired, TypedDict
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator
+from ..stores import Store
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -425,7 +425,7 @@ async def _changing(hass: HomeAssistant, entry_id: str) -> AsyncIterator[list[Fl
         yield floors
         try:
             await _store(hass, entry_id).async_save({"floors": floors})
-            # Home Assistant only logs it when a file cannot be written.
+            # A file that cannot be written is only logged (see stores.py).
             saved = valid_floors(await _store(hass, entry_id).async_load()) == floors
         except (OSError, HomeAssistantError) as err:
             raise FloorPlanError("save_failed") from err

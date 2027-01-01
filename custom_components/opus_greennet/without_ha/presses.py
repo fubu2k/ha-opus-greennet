@@ -16,7 +16,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
@@ -24,6 +23,7 @@ from ..const import DOMAIN
 from ..coordinator import OpusGreenNetCoordinator
 from ..enocean_device import EnOceanDevice
 from ..link_plan.finder import button_action
+from ..stores import Store
 from ..wire import JsonObject
 
 _LOGGER = logging.getLogger(__name__)
