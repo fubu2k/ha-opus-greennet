@@ -9,12 +9,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import re
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import pytest
+from homeassistant.auth.models import User
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -40,8 +42,12 @@ from custom_components.opus_greennet.find_actuator import (
     supports_finding,
 )
 from custom_components.opus_greennet.repairs import async_create_fix_flow
+from custom_components.opus_greennet.system_check import COMMAND as CHECK
+from custom_components.opus_greennet.system_check import PANEL_FILE as CHECK_FILE
+from custom_components.opus_greennet.system_check.finding import COMMAND_FIND
 from tests.fake_gateway import EURID, FakeGateway, device_object, telegram
 from tests.ha_helpers import setup_bridge, wait_until
+from tests.test_system_check import admin, page  # noqa: F401
 
 SWITCH = "019D0001"
 DIMMER = "019D0002"
@@ -1911,3 +1917,110 @@ async def test_a_dimmer_keeps_the_brightness_it_had_before_the_search(
     assert before == 37
     await _finder(entry).async_find(Output(DIMMER, 0))
     assert dimmer.turn_on_brightness(0) == before
+
+
+# ── from the card of a device ──────────────────────────────────────────────
+
+
+async def test_the_page_finds_an_actuator(
+    page: Any,  # noqa: F811
+    entry: ConfigEntry,
+    actuators: Actuators,
+) -> None:
+    """Exactly the output that was asked for is switched, and restored."""
+    others = dict(actuators.level)
+    async with page() as call:
+        answer = await call(
+            type=COMMAND_FIND, entry_id=entry.entry_id, device_id=DOUBLE, channel=1
+        )
+    assert answer["result"] == {"result": "found"}
+    assert actuators.commands == ["on", "off"]
+    assert {sent[:2] for sent in actuators.sent} == {(DOUBLE, 1)}
+    assert actuators.level == others
+
+
+async def test_the_page_never_switches_what_must_not_be_searched(
+    hass: HomeAssistant,
+    page: Any,  # noqa: F811
+    entry: ConfigEntry,
+    actuators: Actuators,
+) -> None:
+    """Alarms, excluded and unsuitable devices are refused, whatever is sent."""
+    async_store_alarms(hass, entry, {Output(DOUBLE, 1).key})
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_FIND_EXCLUDED: [Output(SWITCH, 0).key]}
+    )
+    await hass.async_block_till_done()
+    actuators.sent.clear()
+    async with page() as call:
+        listed = await call(type=CHECK)
+        devices = {
+            device["device_id"]: device["find_outputs"]
+            for device in listed["result"]["gateways"][0]["devices"]
+        }
+        assert devices[SWITCH] == devices[BLIND] == []
+        assert [output["channel"] for output in devices[DOUBLE]] == [0]
+        assert devices[DOUBLE][0]["name"]
+        assert devices[DIMMER] == [{"channel": 0, "name": ""}]
+
+        results = []
+        for device_id, channel in ((SWITCH, 0), (DOUBLE, 1), (BLIND, 0), (DIMMER, 7)):
+            answer = await call(
+                type=COMMAND_FIND,
+                entry_id=entry.entry_id,
+                device_id=device_id,
+                channel=channel,
+            )
+            results.append(answer["result"]["result"])
+        for wrong in (
+            {"entry_id": "other", "device_id": DIMMER, "channel": 0},
+            {"entry_id": entry.entry_id, "device_id": "0BADBAD0", "channel": 0},
+        ):
+            answer = await call(type=COMMAND_FIND, **wrong)
+            assert answer["error"]["code"] == "not_found"
+        answer = await call(
+            type=COMMAND_FIND, entry_id=entry.entry_id, device_id=DIMMER, channel=-1
+        )
+        assert answer["error"]["code"] == "invalid_format"
+    assert results == [
+        "find_excluded",
+        "find_excluded",
+        "find_unsupported",
+        "find_unsupported",
+    ]
+    assert actuators.sent == []
+
+
+async def test_only_administrators_find_from_the_page(
+    hass: HomeAssistant,
+    page: Any,  # noqa: F811
+    entry: ConfigEntry,
+    actuators: Actuators,
+) -> None:
+    await hass.auth.async_create_user("Owner", group_ids=["system-admin"])
+    user: User = await hass.auth.async_create_user("User", group_ids=["system-users"])
+    async with page(user) as call:
+        answer = await call(
+            type=COMMAND_FIND, entry_id=entry.entry_id, device_id=SWITCH, channel=0
+        )
+    assert answer["error"]["code"] == "unauthorized"
+    assert actuators.sent == []
+
+
+def test_an_unknown_device_has_no_outputs_to_find(entry: ConfigEntry) -> None:
+    assert _finder(entry).available_channels("0BADBAD0") == []
+
+
+def test_the_page_has_a_text_for_every_result() -> None:
+    script = CHECK_FILE.read_text(encoding="utf-8")
+    for result in FindResult:
+        assert len(re.findall(rf"\b{result.value}: [\"`{{(]", script)) >= 2, result
+
+
+def test_the_question_waits_for_the_open_card() -> None:
+    """While the card is closed nothing in it takes the focus or comes into sight."""
+    script = CHECK_FILE.read_text(encoding="utf-8")
+    opened = script.split('card.addEventListener("toggle"', 1)[1].split("});", 1)[0]
+    assert "if (card.open && asks) this._askToFind(key);" in opened
+    assert "asks = this._filter === FIND && !card.open" in script
+    assert script.count("this._askToFind(key)") == 3
