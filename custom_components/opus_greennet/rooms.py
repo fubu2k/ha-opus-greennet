@@ -34,6 +34,10 @@ from .protocol import clean_text
 _TYPO_RATIO: Final = 0.85
 # A shorter beginning ("Ba") says nothing about a longer name.
 _MIN_PREFIX_LENGTH: Final = 3
+# Comparing letter by letter takes its time: no longer words, and no names at all
+# in a home with more rooms at one gateway than this.
+_MAX_TYPO_LENGTH: Final = 40
+MAX_COMPARED_ROOMS: Final = 150
 # Floors, by abbreviation and written out: two rooms on different floors are not
 # the same room, however similar the words look.
 _FLOORS: Final = {
@@ -171,7 +175,11 @@ def similar_names(left: str, right: str) -> bool:
     if set(left_words) <= set(right_words) or set(right_words) <= set(left_words):
         return True
     return len(left_words) == len(right_words) and all(
-        SequenceMatcher(None, one, other).ratio() >= _TYPO_RATIO
+        one == other
+        or (
+            max(len(one), len(other)) <= _MAX_TYPO_LENGTH
+            and SequenceMatcher(None, one, other).ratio() >= _TYPO_RATIO
+        )
         for one, other in zip(left_words, right_words, strict=True)
     )
 
@@ -251,16 +259,20 @@ def _candidates(
     areas: Collection[ar.AreaEntry],
     planned: Iterable[RoomTarget | None],
     today: Counter[str | None],
+    *,
+    by_name: bool,
 ) -> tuple[RoomTarget, ...]:
     """Return the areas that may be meant by a room.
 
-    First the ones its devices are in (``today``), the fullest first, then the
-    existing and the planned areas whose name resembles the room.
+    First the ones its devices are in (``today``), the fullest first, then, with
+    ``by_name``, the existing and the planned areas whose name resembles the room.
     """
     found = sorted(
         (RoomTarget(area.id, area.name) for area in areas if today[area.id]),
         key=lambda target: -today[target.area_id],
     )
+    if not by_name:
+        return tuple(found)
     found += [
         RoomTarget(area.id, area.name)
         for area in areas
@@ -351,6 +363,7 @@ def async_plan_rooms(
                 areas,
                 targets.values(),
                 today := Counter(member.area_id for member in members),
+                by_name=len(rooms) <= MAX_COMPARED_ROOMS,
             )
         ):
             targets[key] = RoomTarget(None, room)
