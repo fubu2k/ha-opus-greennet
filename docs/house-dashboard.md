@@ -1,20 +1,30 @@
 # House dashboard
 
 The house dashboard shows your [floor plan](floor-plan.md) as a page of its own in the sidebar, to
-look at and to switch from every day, for example on a tablet at the wall. Rooms, devices, symbols
+look at and to switch from every day, for example on a tablet at the wall. Without a floor plan
+it lists your rooms, see [Without a floor plan](#without-a-floor-plan). Rooms, devices, symbols
 and animations are those of the floor plan.
 
 ## Switch it on
 
 It is off at first. Tap **House dashboard** below the floor plan, which opens **Edit > Plan**, and tick **Show as a dashboard of its own**. Once it is on, the same button opens the dashboard.
+Without a floor plan the same card is on the **Floor plan** page.
 **My home** then appears in the sidebar; you can drag it to its place like any other entry.
 
 All users of your Home Assistant see the page, with the plans and pictures. Only administrators can
 switch it on or off and add devices.
 
+## Without a floor plan
+
+The page lists your rooms with what is going on in each of them. On a phone a tap opens a room, on a larger
+screen all rooms are open. Lights and sockets have a switch beside their name, blinds have up, stop and down.
+A tap on the name opens the rest: brightness, slats, temperature, and what controls the device. Garage doors, gates and
+devices with several outputs are only operated there. Wall switches and disabled devices are not listed. As soon as there is
+a floor plan, it takes the place of the list.
+
 ## Room, floor and whole house
 
-- Tap a room to see only that room, with its devices, and their names if **Names** is switched on. A name that would cover another device is left out; a tap on the device tells it.
+- Tap a room to see only that room, with its devices, and their names unless **Names** is switched off. A name that would cover another device is left out; a tap on the device tells it.
 - The button with the arrow above the plan leads back to the floor.
 - With more than one plan, **Whole house** is the first button beside the floors (**House** on a phone): all floors above each other, the garden beside or below them. A tap on a floor opens it. Nothing is switched there, because the symbols are too small to hit the right one.
 - On a phone a room fits on the screen. Only if two devices are too close for a finger, it gets wider, and you swipe sideways.
@@ -72,7 +82,7 @@ open in the group, a grey one that nothing is. Red is only used for an alarm.
 **All good?** is for leaving the house or going to bed. It lists only what still needs a look: an alarm, open windows,
 doors and water taps, locks that are not locked, lights, a running oven, coffee maker, TV or speaker. The lights go off
 from there with one tap. A window, door or lock that does not tell its state is listed as not known, never as shut.
-Sockets, blinds and heating are not judged. Only devices on your plans are checked.
+Sockets, blinds and heating are not judged. Only devices on your plans are checked, or all of them if there is no plan.
 
 **What happened?** lists the last events of 24 hours from the history of Home Assistant: lights, blinds, windows, doors,
 locks and alarms. What happens together, for example all lights going off, is one line, and so is a lamp or a blind that
@@ -96,7 +106,7 @@ and devices of other brands below it. **Done** leads back to the list.
 
 - At first the plan leaves out what only reports: safety, electricity, garden and weather, wall switches. Their line still tells their state.
 - An alarm always shows its device, also when its group is hidden.
-- **Names** and **Automations** are switched on there in the same way. The names are written in full and without the name of the room they stand in. Where there is no space for a name, it is left out instead of cut; a tap on the device tells it. On a narrow phone the same goes for the name of a room, which shows when the room is opened. A chosen device always shows both, also to devices whose group is hidden. An automation for the whole house is only told in its card.
+- **Names** are on from the size of a tablet and off on a phone, until you choose on that screen. **Automations** are off at first. The names are written in full and without the name of the room they stand in. Where there is no space for a name, it is left out instead of cut; a tap on the device tells it. On a narrow phone the same goes for the name of a room, which shows when the room is opened. A chosen device always shows both, also to devices whose group is hidden. An automation for the whole house is only told in its card.
 - **Show everything** brings all groups back.
 - The choice belongs to the screen: a phone can show something else than the tablet at the wall.
 
@@ -170,6 +180,8 @@ targets in a template when it runs, the page says that it does not know all of t
 - **Full screen** hides the sidebar. After three minutes without a touch the page dims and shows
   the time and the date; a tap or an alarm brings it back.
 - Time and date follow your profile in Home Assistant: language, 12 or 24 hours, day or month first.
+- **Large display** in **Adjust the dashboard** makes text, buttons and the symbols on the plan larger, to read them from
+  across the room. It belongs to this screen only.
 - Create a user without administrator rights for the tablet.
 - Browsers only let a page keep the screen on over HTTPS. Otherwise use the setting of the tablet or its kiosk app.
 
