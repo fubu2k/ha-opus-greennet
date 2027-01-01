@@ -150,10 +150,11 @@ class DeviceSettings:
     async def async_check_device_configuration(
         self, device_id: str, config: WireMapping
     ) -> None:
-        """Refuse a configuration the device would not take; sends one read.
+        """Refuse a configuration the device would not take; sends one or two reads.
 
         For a configuration that somebody wrote by hand. What the device takes
-        is asked anew: nothing else knows its limits.
+        is asked anew: nothing else knows its limits. What it holds is only read
+        if a value is outside them, because that value may be there already.
         """
         self._require_write_access(device_id)
         problem = json_body_problem(config) or protocol.configuration_shape_problem(
@@ -163,9 +164,11 @@ class DeviceSettings:
             if (device := self._get_device(device_id)) is not None:
                 for key in sorted(protocol.configuration_keys(config) or ()):
                     self._require_reported_setting(device, key)
-            problem = protocol.configuration_limit_problem(
-                config, await self.async_get_device_parameters(device_id)
-            )
+            limits = await self.async_get_device_parameters(device_id)
+            problem = protocol.configuration_limit_problem(config, limits)
+            if problem is not None:
+                stored = await self.async_get_device_configuration(device_id)
+                problem = protocol.configuration_limit_problem(config, limits, stored)
         if problem is not None:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
