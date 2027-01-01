@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Iterable
 
@@ -10,13 +11,16 @@ from homeassistant.helpers import device_registry as dr
 
 from .. import protocol
 from ..api import REQUEST_TIMEOUT, OpusApiError, OpusAuthError, OpusGatewayClient
-from ..const import DOMAIN
+from ..const import DOMAIN, log_eurid, log_text
 from ..enocean_device import DeviceProfile, EnOceanDevice
 
 _LOGGER = logging.getLogger(__name__)
 
 # Setup waits for the product names, which are for display only.
 PRODUCT_NAMES_TIMEOUT = 3.0
+# Setup waits for all profiles together, which a gateway answers from its memory.
+# Without them the EEP tables decide.
+PROFILES_TIMEOUT = 60.0
 
 
 class DeviceCatalog:
@@ -81,6 +85,21 @@ class DeviceCatalog:
             signature = device.eep_names
             if signature and signature not in self._profiles:
                 samples.setdefault(signature, device.device_id)
+        try:
+            async with asyncio.timeout(PROFILES_TIMEOUT):
+                await self._async_read_profiles(samples)
+        except TimeoutError:
+            _LOGGER.warning(
+                "OPUS gateway %s did not send all device profiles within %.0f s; "
+                "reloading the entry reads them again",
+                log_eurid(self._eag_id),
+                PROFILES_TIMEOUT,
+            )
+        for device in self._get_devices():
+            device.profile = self._profiles.get(device.eep_names)
+
+    async def _async_read_profiles(self, samples: dict[tuple[str, ...], str]) -> None:
+        """Read the profile of each of these devices, one after the other."""
         for signature, device_id in samples.items():
             profile: DeviceProfile | None = None
             try:
@@ -95,12 +114,10 @@ class DeviceCatalog:
                 _LOGGER.debug(
                     "Could not read the OPUS profile of %s (%s): %s",
                     device_id,
-                    ", ".join(signature),
+                    log_text(", ".join(signature)),
                     err,
                 )
             self._profiles[signature] = profile
-        for device in self._get_devices():
-            device.profile = self._profiles.get(device.eep_names)
 
     async def async_load_product_names(self, timeout: float = REQUEST_TIMEOUT) -> bool:
         """Read the names of the products the gateway knows (no radio telegram).
