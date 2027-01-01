@@ -2097,9 +2097,6 @@ class OpusGreenNetCoordinator:
             return
         known = device_id in self._deleted_devices
         self._cancel_device_commands(device_id)
-        # Taught in again it may hang elsewhere. A device that is only missing
-        # from a list keeps its days: that is no deletion.
-        self.reception_days.forget(device_id, dt_util.now().date())
         self._deleted_devices[device_id] = monotonic()
         if known:
             # Every entity of the gateway would write its state again.
@@ -2111,6 +2108,9 @@ class OpusGreenNetCoordinator:
             log_text(device.friendly_id),
             log_text(device_id),
         )
+        # Taught in again it may hang elsewhere. A device that is only missing
+        # from a list keeps its days: that is no deletion.
+        self.reception_days.forget(device_id, dt_util.now().date())
         ir.async_create_issue(
             self.hass,
             DOMAIN,
