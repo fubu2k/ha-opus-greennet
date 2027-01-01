@@ -42,7 +42,7 @@ from ..settings_copy import (
 )
 from ..settings_templates import async_setting_templates
 from ..store import FOLDER, BackupStore
-from ..texts import BAD, LANGUAGE, tr
+from ..texts import BAD, LANGUAGE, WARN, tr
 from . import common
 from .common import (
     ENGINE_ERRORS,
@@ -225,6 +225,12 @@ class ManagerCore:
                     self._log_job(job, line)
             if len(lines) < common.MAX_LINES:
                 lines.extend(new)
+                if len(lines) >= common.MAX_LINES:
+                    del lines[common.MAX_LINES :]
+                    lines.append(
+                        WARN
+                        + tr("The log is too long. What came after this is missing.")
+                    )
             self._notify_soon()
 
         started = common.monotonic()

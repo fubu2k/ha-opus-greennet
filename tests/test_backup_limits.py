@@ -11,6 +11,7 @@ from time import process_time, sleep
 from typing import Any
 
 import pytest
+from homeassistant.auth.models import User
 from homeassistant.core import HomeAssistant
 
 from custom_components.opus_greennet.config_backup import (
@@ -21,13 +22,19 @@ from custom_components.opus_greennet.config_backup import (
 )
 from custom_components.opus_greennet.config_backup.ha_history import compare_ha_backups
 from custom_components.opus_greennet.config_backup.manager import BackupManager
-from custom_components.opus_greennet.config_backup.manager_parts import answers
+from custom_components.opus_greennet.config_backup.manager_parts import (
+    answers,
+    common,
+)
 from custom_components.opus_greennet.config_backup.manager_parts.common import _masked
 from custom_components.opus_greennet.config_backup.store import BackupStore
 from custom_components.opus_greennet.coordinator import (
     gateway_mask,
     mask_gateway_identifiers,
 )
+from tests.test_config_backup import _finish, admin
+
+__all__ = ["admin"]
 
 # Far more than any of this takes on a slow machine.
 PATIENCE = 5.0
@@ -365,3 +372,42 @@ def test_a_text_without_end_is_searched_in_one_pass() -> None:
             _renamed(text * 700)
 
     assert _seconds(work) < 1.0
+
+
+async def _checked(hass: HomeAssistant, user: User, **values: Any) -> dict[str, Any]:
+    """Return the job that checks a backup."""
+    manager = BackupManager(hass)
+    manager.async_restore(
+        user, await manager.async_import(_file(**values)), apply=False, overwrite=False
+    )
+    job = await _finish(manager)
+    assert job["state"] == "done", job
+    return job
+
+
+AREAS = [{"area_id": f"a{n}", "name": f"Raum {n}"} for n in range(5)]
+
+
+@pytest.mark.parametrize("notes", [["\n" * 20_000], ["x"] * 20_000])
+async def test_notes_of_a_file_do_not_push_the_steps_out_of_the_log(
+    hass: HomeAssistant,
+    admin: User,  # noqa: F811
+    notes: list[str],
+) -> None:
+    job = await _checked(hass, admin, areas=AREAS, warnings=notes)
+    text = "\n".join(job["lines"])
+    assert all(area["name"] in text for area in AREAS)
+    assert job["result"]["log_cut"] is False and len(job["lines"]) < 300
+
+
+async def test_a_log_that_is_cut_off_says_so(
+    hass: HomeAssistant,
+    admin: User,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(common, "MAX_LINES", 5)
+    job = await _checked(hass, admin, areas=AREAS)
+    assert job["lines"][5:] == [
+        "! The log is too long. What came after this is missing."
+    ]
+    assert job["result"]["log_cut"] is True

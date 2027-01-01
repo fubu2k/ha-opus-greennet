@@ -279,10 +279,11 @@ export const withJobs = (Base) => class extends Base {
           }))))),
         this._log(job)];
     }
-    const { counts, manual, errors, actions = [], references = [], stays = [], whole } = job.result;
+    const { counts, manual, errors, actions = [], references = [], stays = [], whole, log_cut: logCut } = job.result;
     const kinds = Object.entries(counts);
     const check = job.kind === "check";
     return [
+      logCut && this._note("warn", t("The log is too long to show every step. What is missing there is only counted here.")),
       whole && this._note("warn", t("The restore did not finish. Undo therefore sets back everything that is different now, also what you changed yourself since.")),
       errors.length > 0 && this._note("bad", `${count(errors.length, "error", "errors")}:`,
         el("ul", {}, ...errors.map((line) => el("li", {}, line)))),

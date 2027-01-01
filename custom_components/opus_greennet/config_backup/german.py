@@ -88,6 +88,8 @@ GERMAN: dict[str, str] = {
     "The backup holds more than {count} entries of one kind ({key}).": "Die Sicherung enthält mehr als {count} Einträge einer Art ({key}).",
     "The backup holds a name that is too long ({key}).": "Die Sicherung enthält einen zu langen Namen ({key}).",
     "The backup holds more than {count} links for one device. No device can have that many.": "Die Sicherung enthält mehr als {count} Verknüpfungen für ein Gerät. So viele kann kein Gerät haben.",
+    "The log is too long. What came after this is missing.": "Das Protokoll ist zu lang. Was danach kam, fehlt.",
+    "Further notes from the backup: {count}": "Weitere Hinweise aus der Sicherung: {count}",
     "The gateway backup is damaged.": "Die Gateway-Sicherung ist beschädigt.",
     "Unknown backup.": "Unbekannte Sicherung.",
     "The backup cannot be read.": "Die Sicherung ist nicht lesbar.",

@@ -533,6 +533,9 @@ class Jobs(PageState):
                 "overwrite": overwrite,
                 "undo": undoing,
                 "undo_id": undo_id,
+                # What is not in the log is only counted.
+                "log_cut": self.job is not None
+                and len(self.job["lines"]) > common.MAX_LINES,
                 # The list cannot tell it of an encrypted backup.
                 "ha_version": gateway_engine.as_text(loaded.get("ha_version")),
             }

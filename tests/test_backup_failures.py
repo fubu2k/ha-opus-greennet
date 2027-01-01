@@ -286,7 +286,11 @@ async def test_the_output_of_a_job_is_limited(
         return {}
 
     jobs._start("create", work)
-    assert (await _finish(jobs))["lines"] == ["0", "1"]
+    assert (await _finish(jobs))["lines"] == [
+        "0",
+        "1",
+        "! The log is too long. What came after this is missing.",
+    ]
 
 
 async def test_nothing_is_saved_without_a_gateway(

@@ -550,6 +550,8 @@ const GERMAN = {
     "Diese Sicherung hat die Seite direkt vor einem Zurückspielen gemacht. Rückgängig machen setzt zurück, was dabei geändert wurde. Prüfen zeigt dir zuerst, was das ist.",
   "What the restore created is not deleted. What it changed is set back, also if you changed it again since.":
     "Was beim Zurückspielen neu angelegt wurde, wird nicht gelöscht. Was dabei geändert wurde, wird zurückgesetzt, auch wenn du es seitdem noch einmal geändert hast.",
+  "The log is too long to show every step. What is missing there is only counted here.":
+    "Das Protokoll ist zu lang, um jeden Schritt zu zeigen. Was dort fehlt, ist hier nur gezählt.",
   "The restore did not finish. Undo therefore sets back everything that is different now, also what you changed yourself since.":
     "Das Zurückspielen lief nicht bis zum Ende. Rückgängig machen setzt darum alles zurück, was jetzt anders ist, auch was du seitdem selbst geändert hast.",
   "This was added since and stays. Delete it by hand if you do not need it:":
