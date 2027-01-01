@@ -384,7 +384,7 @@ const HOUSE_STYLE = `
   .homehead { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
   .homehead span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .homehead b { display: block; font-size: 17px; font-weight: 600; } .homehead small { font-size: 14px; color: var(--secondary-text-color); }
   .homehead.raised small { color: var(--error-color, #db4437); font-weight: 600; }
-  .homeline { display: flex; align-items: center; gap: 10px; min-height: 52px; } .homeline .item { flex: 1; min-width: 0; width: auto; }
+  .homeline { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 10px; min-height: 52px; } .homeline .item { flex: 1 1 110px; min-width: 0; width: auto; }
   .homeline.is-lit .item > ha-icon { color: #f5a700; } .homeline.is-on .item > ha-icon { color: var(--primary-color); } .homeline.bad .item { color: var(--error-color, #db4437); }
   .moves { display: flex; gap: 6px; flex: none; } .moves .btn.round { width: 44px; height: 44px; min-height: 44px; padding: 0; }
   .onoff { flex: none; width: 56px; height: 44px; padding: 6px 0; border: 0; background: none; cursor: pointer; }
