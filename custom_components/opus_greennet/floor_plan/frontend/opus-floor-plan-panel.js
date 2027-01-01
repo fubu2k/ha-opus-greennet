@@ -192,7 +192,9 @@ class OpusFloorPlanPanel extends withPlacing(withLinks(withHouse(withRooms(HTMLE
     // How much room there is decides which rooms are too full.
     this._resized ??= new ResizeObserver(() => {
       // Drawn while the page was hidden, it had no width yet; a hidden page is not drawn for its size.
-      if (this._drawnFor !== undefined && this._content.clientWidth && Math.abs(this._content.clientWidth - this._drawnFor) > 24 && !this._dragging
+      if (this._drawnFor !== undefined && this._content.clientWidth && !this._dragging
+        // A turned tablet can keep its width, when the sidebar of Home Assistant comes or goes with it.
+        && (Math.abs(this._content.clientWidth - this._drawnFor) > 24 || this._wide !== this._content.classList.contains("wide"))
         // While editing only when the cards move beside the plan or below it, as on a tablet that is turned.
         && (!this._editing || this._small || this._wide !== this._content.classList.contains("wide"))) this._render();
     });
@@ -488,6 +490,7 @@ class OpusFloorPlanPanel extends withPlacing(withLinks(withHouse(withRooms(HTMLE
         label.classList.add("wide");
       }
     }
+    this._fitLabels();
     this._heatDrawn = this._heatNow();
     this._showLive(true);
     this._enter();
@@ -495,6 +498,17 @@ class OpusFloorPlanPanel extends withPlacing(withLinks(withHouse(withRooms(HTMLE
     const again = [...this._content.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === focus);
     again?.focus({ preventScroll: true });
     if (range && again?.type === "text") again.setSelectionRange(...range);
+  }
+
+  /** A long name of a room gets smaller before it is cut, as far as it stays readable. */
+  _fitLabels() {
+    if (!this._frame || this._outside || this._house) return;
+    for (const label of this._frame.querySelectorAll(".label:not(.middle)")) {
+      if (label.scrollWidth <= label.clientWidth) continue;
+      const { fontSize, paddingLeft } = getComputedStyle(label);
+      const size = Number.parseFloat(fontSize) * (label.clientWidth - Number.parseFloat(paddingLeft) - 4) / (label.scrollWidth - Number.parseFloat(paddingLeft));
+      if (size >= 11) label.style.fontSize = `${Math.floor(size * 10 - 1) / 10}px`;
+    }
   }
 
   _parts() {
