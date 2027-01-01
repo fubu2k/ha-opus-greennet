@@ -55,6 +55,7 @@ from .checks import (
     new_device,
     usable_dbm,
 )
+from .finding import async_register_find
 from .reception import reception_of
 from .telegrams import telegram_log
 
@@ -93,6 +94,7 @@ async def async_setup_system_check(hass: HomeAssistant) -> None:
     hass.data[DATA_RECEPTION_URL] = await async_serve_module(hass, RECEPTION_FILE)
     websocket_api.async_register_command(hass, _handle_reception)
     async_register_accept(hass)
+    async_register_find(hass)
     async_add_tab(
         hass,
         Tab(
@@ -463,6 +465,13 @@ def _device_result(
         "actuator": device is not None and is_actuator(device),
         # Blinds are not switched to find them.
         "findable": device is not None and supports_finding(device),
+        # Its outputs that may be switched: neither excluded nor locked.
+        "find_outputs": [
+            {"channel": channel, "name": output}
+            for channel, output in entry.runtime_data.finder.available_channels(
+                device_id
+            )
+        ],
         # What it is, for its icon and the filter; unknown if not taken over yet.
         "kind": device_kind(device) if device else "unknown",
         "dbm": usable_dbm(device) if device else None,
