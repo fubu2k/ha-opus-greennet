@@ -79,7 +79,7 @@ class Bench:
             hass,
             client,
             EAG_ID,
-            DeviceNotices(hass, EAG_ID, "entry"),
+            DeviceNotices(hass, "entry"),
             config_entry_id="entry",
             get_profile=lambda _: None,
             local_travel_times=None,

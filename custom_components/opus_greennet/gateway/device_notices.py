@@ -29,15 +29,12 @@ class DeviceNotices:
     A notice sends nothing to the gateway.
     """
 
-    def __init__(
-        self, hass: HomeAssistant, eag_id: str, config_entry_id: str | None
-    ) -> None:
+    def __init__(self, hass: HomeAssistant, config_entry_id: str | None) -> None:
         """Initialize without a notice.
 
         Without ``config_entry_id`` no found device is offered.
         """
         self._hass = hass
-        self._eag_id = eag_id
         self._config_entry_id = config_entry_id
 
     @callback
@@ -102,7 +99,7 @@ class DeviceNotices:
             ir.async_delete_issue(self._hass, DOMAIN, issue_id)
 
     def _deleted_issue_id(self, device_id: str) -> str:
-        return f"{ISSUE_DEVICE_DELETED}_{self._eag_id}_{device_id}"
+        return f"{ISSUE_DEVICE_DELETED}_{self._config_entry_id}_{device_id}"
 
     def _adoption_issue_id(self, device_id: str) -> str | None:
         if self._config_entry_id is None:

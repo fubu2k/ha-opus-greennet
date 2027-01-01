@@ -306,7 +306,7 @@ class OpusGreenNetCoordinator:
             on_goals_changed=self._cover_goals_changed,
             on_command_answer=self._command_answered,
         )
-        notices = DeviceNotices(hass, eag_id, config_entry_id)
+        notices = DeviceNotices(hass, config_entry_id)
         self._catalog = DeviceCatalog(
             hass,
             client,
