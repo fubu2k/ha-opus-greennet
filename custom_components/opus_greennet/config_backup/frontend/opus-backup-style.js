@@ -202,6 +202,7 @@ export const STYLE = `
     .about { flex-wrap: wrap; } .about > .tight { flex: 1 1 200px; } .about > .tools { margin: -12px 0 -8px auto; }
     .steps li { hyphens: auto; }
     .item .open { flex-wrap: wrap; } .item .tight { flex: 1 1 150px; } .item .tag { margin-left: 56px; }
+    .item.safety { flex-wrap: wrap; justify-content: flex-end; } .item.safety .open { flex-basis: 100%; }
   }
   @media (max-width: 400px) { .bar .title { font-size: 18px; } }
   /* A finger needs 44 px; a mouse keeps the denser controls. */
