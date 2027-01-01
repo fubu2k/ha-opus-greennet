@@ -221,6 +221,36 @@ def test_consecutive_channel_telegrams_do_not_overwrite_each_other(
     assert dispatch.call_count == 2
 
 
+@pytest.mark.parametrize("direction", ["from", "to"])
+def test_a_report_with_an_empty_channel_names_no_output(
+    coord, dispatch, direction: str
+) -> None:
+    """Of several outputs the first must not be taken for the one meant."""
+    device = _device(coord, "D2-01-11")
+    for channel in ("0", "1"):
+        coord._telegrams.handle(
+            _telegram(
+                [{"key": "channel", "value": channel}, {"key": "switch", "value": "on"}]
+            )
+        )
+    coord._telegrams.handle(
+        _telegram(
+            [{"key": "channel", "value": None}, {"key": "switch", "value": "off"}],
+            direction=direction,
+        )
+    )
+    assert device.channels[0].is_on is True
+    assert device.channels[1].is_on is True
+
+
+def test_an_empty_channel_is_no_obstacle_for_a_single_output(coord, dispatch) -> None:
+    device = _device(coord, "D2-01-01")
+    coord._telegrams.handle(
+        _telegram([{"key": "channel", "value": None}, {"key": "switch", "value": "on"}])
+    )
+    assert device.channels[0].is_on is True
+
+
 def test_fast_press_release_keeps_both_events(coord, dispatch) -> None:
     device = _device(coord, "F6-02-01")
     events = []

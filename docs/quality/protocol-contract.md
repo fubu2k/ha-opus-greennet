@@ -288,7 +288,9 @@ send it. **[Code][Test]**
 Received channel indexes are accepted from 0 to 31 (`MAX_CHANNEL_ID`, the
 range of the five-bit EEP channel field). A larger index, in a channel
 selector or on a single function, is treated like a malformed selector: the
-functions are dropped and no channel is created. **[Code][Test]**
+functions are dropped and no channel is created. The same goes for a telegram
+whose selector has no value, if the device has several channels; for a device
+with one channel it means that channel. **[Code][Test]**
 
 ## 7. Device list and telegram semantics
 

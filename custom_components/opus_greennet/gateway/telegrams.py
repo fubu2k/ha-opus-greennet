@@ -12,6 +12,7 @@ from homeassistant.util import dt as dt_util
 from .. import protocol
 from ..const import (
     KEY_ANGLE,
+    KEY_CHANNEL,
     KEY_POSITION,
     KEY_QUERY,
     KEY_REPOSITIONING,
@@ -149,11 +150,17 @@ class TelegramReader:
             self._report_telegram(telegram)
         raw_functions = telegram.get("functions")
         single = as_object(raw_functions)
+        known = self._inventory.devices.get(device_id)
+        several = known is not None and known.channel_count > 1
         functions: list[WireFunction] = [
             function
             for function in ([single] if single else object_items(raw_functions))
             if isinstance(function.get("key"), str)
-            and function.get("value") is not None
+            and (
+                function.get("value") is not None
+                # Without a readable channel nothing tells which output is meant.
+                or (function["key"] == KEY_CHANNEL and several)
+            )
         ]
         if is_outbound and self._sent.is_waiting(device_id):
             self._note_foreign_command(device_id, functions, received_at)
