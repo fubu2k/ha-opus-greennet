@@ -63,6 +63,7 @@ BELOW_THE_PARTS = {
     "radio_path",
     "reception_days",
     "usage",
+    "stores",
     "wire",
 }
 MAX_CLASS_LINES = 800
