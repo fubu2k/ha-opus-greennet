@@ -492,7 +492,10 @@ class StorageCopies:
                 )
         now = dt_util.now().replace(tzinfo=None)
         last, months = await self._manager.automatic.async_keep()
-        for group in groups.values():
+        kept = await self._manager.automatic.async_kept()
+        for (entry_id, _), group in groups.items():
+            if entry_id in kept:
+                continue
             for backup_id in expendable(group, now, last, months):
                 if backup_id in local:
                     continue

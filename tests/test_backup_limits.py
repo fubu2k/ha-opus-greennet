@@ -100,6 +100,14 @@ def test_many_ids_are_hidden_as_fast_as_one() -> None:
     assert _seconds(work) < PATIENCE
 
 
+async def test_a_file_cannot_rename_a_field_of_the_answer(hass: HomeAssistant) -> None:
+    """The page would take an undo for an ordinary backup."""
+    manager = BackupManager(hass)
+    gateways = [{"title": "Haus", "prefix": "undo"}]
+    backup_id = await manager.async_import(_file(gateways=gateways, safety={}))
+    assert (await manager.async_show(backup_id))["details"]["undo"] is True
+
+
 def test_many_gateways_do_not_hold_up_the_list(tmp_path: Path) -> None:
     """Their IDs were collected once more for each of them."""
     files = BackupStore(tmp_path / "backups")

@@ -1513,7 +1513,7 @@
     },
     "automatic_backups_kept": {
       "title": "Alte Sicherungen von {gateway} bleiben erhalten",
-      "description": "Die letzte volle Sicherung enthält {before} Geräte, das Gateway hat jetzt nur noch {now}. Damit die volle nicht verloren geht, wird zurzeit keine automatische Sicherung dieses Gateways gelöscht.\n\nDer Hinweis verschwindet, sobald das Gateway wieder so viele Geräte hat. Ist die kleinere Zahl richtig, lösche die Sicherung {backup} auf der Seite Opus GreenNet Bridge in der Seitenleiste. Danach wird wieder wie gewohnt aufgeräumt."
+      "description": "Die letzte volle Sicherung enthält {before} Geräte, das Gateway hat jetzt nur noch {now}. Damit die volle nicht verloren geht, wird zurzeit keine automatische Sicherung dieses Gateways gelöscht, weder hier noch auf dem Netzwerkspeicher.\n\nDer Hinweis verschwindet, sobald das Gateway wieder so viele Geräte hat. Ist die kleinere Zahl richtig, lösche die Sicherung {backup} auf der Seite Opus GreenNet Bridge in der Seitenleiste. Danach wird wieder wie gewohnt aufgeräumt."
     },
     "long_gateway_entity_ids": {
       "title": "Entitäts-IDs des Gateways enthalten seine ganze EURID",

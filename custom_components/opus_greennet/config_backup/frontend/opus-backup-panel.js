@@ -1979,7 +1979,7 @@ class OpusBackupPanel extends HTMLElement {
           this._button(t("Close"), again, { plain: pending })));
       }
     } else if (backup.encryption && !this._password) {
-      return [this._openCard(undo && t("The page made this backup right before a restore. Undo sets back what the restore changed. The check first shows you what that is."))];
+      return [this._openCard(undo && !foreign && t("The page made this backup right before a restore. Undo sets back what the restore changed. The check first shows you what that is."))];
     } else {
       const start = (command, data) => () => this._run(() => this._ws(command,
         { backup_id: backup.id, ...this._withPassword(backup), ...data }));

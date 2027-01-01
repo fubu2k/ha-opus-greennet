@@ -141,7 +141,7 @@ for a backup made while the gateway did not list some values it had before. Anot
 follows once it lists them again.
 If a backup holds far fewer devices than an earlier one (at least three and a quarter of
 all are missing, e.g. because the gateway is set up anew), no automatic backup of this
-gateway is deleted any more. A notice under
+gateway is deleted any more, neither here nor on the network storage. A notice under
 **Settings > System > Repairs** names the fullest backup. Tidying up goes on once the gateway
 has as many devices again, or after you deleted that backup.
 Each deletion is in the log of the backup and in the log of Home Assistant. Backups
@@ -201,6 +201,10 @@ you delete them there. Deleting a backup on the page leaves its copy.
 
 After a change of the password the copies get the new one too. If Home Assistant itself is
 later set back to a state from before that change, the copies keep the newer password.
+Where Home Assistant has no note of a copy, for example because the storage was added again
+under another name, it cannot tell which password is the newer one. The page then names the
+file and counts it as not copied. If the password here is the right one, delete the file on
+the storage; it is then copied again.
 
 **Bring back from there** lists the backups that are only on the storage and copies one
 back under its old name. It works on a fresh installation as well: set up the storage,
@@ -211,6 +215,8 @@ has its note of the checksum.
 Known limits:
 
 - A copy that is only on the storage keeps its old password when you change the password.
+  So does a backup here that cannot be read at that moment; the page counts it among those
+  that keep another password.
 - Whoever can write to the storage can delete the copies, or give an old backup the name
   of a newer one. If the date in the name is off by more than a day, the page says so when
   you open the backup, also for one that counts as uploaded. They cannot read a backup or make one that passes as yours.

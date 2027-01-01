@@ -829,12 +829,14 @@ async def test_a_copy_with_a_newer_password_is_still_ours(
     first, second = [await _gateway_backup(ready) for _ in range(2)]
     before = {i: ready.store.read(i) for i in (first, second)}
     notes = json.loads(json.dumps(ready.copies._data))
-    await ready.async_executor(ready.store.relock_all, PASSWORD, NEW_PASSWORD)
-    ready.copies.async_soon()
+    key = await ready.keys.async_get()
+    assert key is not None
+    await ready.async_key_change(PASSWORD, NEW_PASSWORD)
     await _copied(ready)
     assert (nas.folder / f"{first}.ogwp").read_bytes() != before[first]
 
     ready.copies._data = notes
+    await ready.keys.async_set(key)
     ready.store.path(first).write_bytes(before[first])
     ready.store.delete(second)
     await ready.copies.async_fetch(second)
@@ -845,8 +847,7 @@ async def test_a_copy_with_a_newer_password_is_still_ours(
     assert copy != before[first] and parse_gateway_backup(copy, NEW_PASSWORD)
     assert parse_gateway_backup(ready.store.read(second), NEW_PASSWORD)
     # A later change of the password reaches it again.
-    await ready.async_executor(ready.store.relock_all, PASSWORD, "noch-ein-kennwort")
-    ready.copies.async_soon()
+    await ready.async_key_change(PASSWORD, "noch-ein-kennwort")
     await _copied(ready)
     assert (nas.folder / f"{first}.ogwp").read_bytes() == ready.store.read(first)
 
@@ -1037,6 +1038,29 @@ async def test_old_automatic_copies_go_and_nothing_else(
     assert (await _copied(ready))["error"] is None
     left = [f"{i}.ogwp" for i in (*ids[2:], by_hand)]
     assert sorted(nas.files) == sorted([*left, foreign])
+
+
+async def test_copies_of_a_gateway_that_lost_many_devices_stay(
+    ready: BackupManager,  # noqa: F811
+    nas: _Nas,
+) -> None:
+    """The fullest backup may only be left on the storage."""
+    await _limits(ready, 1, 0)
+    ids = [await _automatic(ready, day, month=1) for day in range(1, 4)]
+    ready.copies.async_soon()
+    await _copied(ready)
+    known = (await ready.automatic._async_load())["gateways"]["entry"]
+    known["fullest"] = {"backup_id": ids[2], "devices": 9, "short": True}
+    for backup_id in ids[:2]:
+        ready.store.delete(backup_id)
+    ready.copies.async_soon()
+    await _copied(ready)
+    assert len(nas.files) == 3
+
+    known["fullest"]["short"] = False
+    ready.copies.async_soon()
+    await _copied(ready)
+    assert len(nas.files) == 1
 
 
 async def test_a_copy_that_was_exchanged_is_not_removed(
@@ -1325,3 +1349,22 @@ def test_file_names_of_encrypted_backups() -> None:
     assert not made("gateway-20260101-000000-abcd.ohap")
     assert not made("ha-20260101-000000-abcd.json")
     assert not made("notes.txt")
+
+
+async def test_an_old_password_on_a_storage_without_notes_is_told(
+    ready: BackupManager, nas: _Nas
+) -> None:
+    """Nothing tells which of the two passwords is the newer one."""
+    backup_id = await _gateway_backup(ready)
+    ready.copies._data["copies"].clear()
+    await ready.async_executor(ready.store.relock_all, PASSWORD, NEW_PASSWORD)
+    ready.copies.async_soon()
+    info = await _copied(ready)
+    assert info["missing"] == 1 and "has another password" in info["error"]
+    copy = nas.folder / ready.store.path(backup_id).name
+    assert parse_gateway_backup(copy.read_bytes(), PASSWORD)
+    copy.unlink()
+    ready.copies.async_soon()
+    info = await _copied(ready)
+    assert (info["missing"], info["error"]) == (0, None)
+    assert parse_gateway_backup(copy.read_bytes(), NEW_PASSWORD)
