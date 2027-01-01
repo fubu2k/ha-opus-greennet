@@ -77,7 +77,7 @@ async def test_last_run_is_restored_until_the_next_run(
         "cover", "open_cover", {"entity_id": cover}, blocking=True
     )
     coordinator = entry.runtime_data.coordinator
-    coordinator._cover_runs[("BLIND", 0)].started_at -= 30  # noqa: SLF001
+    coordinator._cover_runs._running[("BLIND", 0)].started_at -= 30  # noqa: SLF001
     await gateway.push(telegram("BLIND", [{"key": "position", "value": 0}]))
     await wait_until(lambda: hass.states.get(ENTITY_ID).state != "46.5")
     state = hass.states.get(ENTITY_ID)

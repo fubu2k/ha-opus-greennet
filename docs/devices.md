@@ -10,10 +10,13 @@ profiles see [Supported devices](../README.md#supported-devices).
 - [Presence detectors (A5-07)](#presence-detectors-a5-07)
 - [HOPPE window handles](#hoppe-window-handles)
 - [Water sensors (F6-05-01)](#water-sensors-f6-05-01)
+- [Wind speed threshold detectors (F6-05-00)](#wind-speed-threshold-detectors-f6-05-00)
 - [Single input contacts (D5-00-01)](#single-input-contacts-d5-00-01)
 - [Sensor values](#sensor-values)
 - [Newly found devices](#newly-found-devices)
+- [Gateway rooms as areas](#gateway-rooms-as-areas)
 - [Removing or replacing a device](#removing-or-replacing-a-device)
+- [Finding an actuator](#finding-an-actuator)
 - [Actions](#actions)
 
 ## Settings entities by device type
@@ -25,7 +28,7 @@ The settings stored on actuators, as far as the gateway's parameter catalog
 **Write access.** A new entry starts with write access to device settings off:
 enabling one of these entities is not enough, and a change is refused (nothing is
 sent) until you enable write access under *Settings → Devices & services → Opus
-GreenNet Bridge → Configure*, after a warning and a confirmation. Reading the
+GreenNet Bridge → Configure → Write access to device settings*, after a warning and a confirmation. Reading the
 settings (*Read settings*, *Settings read*) always works. The same
 applies to the repeater mode, ViNET and the action
 `opus_greennet.set_device_configuration`. Entries set up before the option existed
@@ -36,7 +39,7 @@ access does not block them, and they raise no notice.
 
 | Device | Number entities | Select entities | Not offered |
 |--------|-----------------|-----------------|-------------|
-| Blinds (D2-05-02) | Vertical movement time, Rotation time, Maximum holding time | Function of rocker A and B, ViNET Router, Repeater mode | – |
+| Blinds (D2-05-02) | Vertical movement time, Rotation time, Maximum holding time; also [Travel time (Home Assistant)](#travel-time-entered-in-home-assistant), which is kept in Home Assistant and not on the blind | Function of rocker A and B, ViNET Router, Repeater mode | – |
 | Dimmers (D2-01-03) | Ramping time, Short-press time, Long-press time | Repeater mode; universal dimmer 563.076 also: Dimming principle, Function of rocker A and B | – |
 | Switches (D2-01-01) | Timer duration, Timer duration (long press), Switch-off warning, Switch-off warning signal, Illumination threshold | Operation mode, LED colour, External input function, Function of rocker A and B, ViNET Router, Repeater mode | – |
 | 2-channel switches (D2-01-11) | as D2-01-01 | as D2-01-01, plus LED channel | as D2-01-01 |
@@ -210,6 +213,12 @@ Apple Home. An action with a `transition` (any duration) uses the dimmer's own
 configured fade instead; the requested duration itself cannot be passed to the
 device.
 
+**Switching on without a brightness.** A dimmer returns to the last brightness it
+reported before it was switched off, whoever set it. A dimmer that is already on
+keeps its brightness. The value is not kept across a restart of Home Assistant or
+a reload of the integration: a dimmer that is off at that moment switches on at
+100 % the next time, unless the action names a brightness.
+
 **Dimmer times.** D2-01-03 dimmers get three number entities for the times
 stored on the dimmer, in seconds: *Ramping time* (the fade of switching on and
 off, 0 to 25.5, step 0.1), *Short-press time* and *Long-press time* (0 to 2.55,
@@ -311,7 +320,13 @@ through these entities, so try a single switch first. The ranges are those of
 the parameter catalog read from one D2-01-01 and one D2-01-11; other switch
 types get no such entities.
 
-**Device information.** The device page shows the product ID (*model ID*), the
+**Device information.** The model of a device is its product name with the EEP,
+for example *ViACT-1C, 1-Kanal Schaltaktor (D2-01-01)*. The names come from the
+gateway's product catalog (`GET /productIds`), read once when the integration starts
+and without radio traffic. They are in the language of the gateway. If the catalog or
+the product is missing, the model is the EEP alone, as before; a catalog that could not
+be read is tried again every 30 minutes. Names, IDs and entities do not change. A
+template or a blueprint that compares the model with the EEP has to be adapted. The device page also shows the product ID (*model ID*), the
 software version, the hardware version from the gateway's device list. The
 device ID is shown as the *serial number* and, in addition, as the diagnostic
 sensor **Device ID** of every device (disabled by default).
@@ -452,7 +467,12 @@ visibility.
 they move; Home Assistant keeps the last known value until the end report
 arrives. Command targets of `unknown` are ignored.
 
+In [tests with Becker D2-05-02 motors](https://github.com/kegelmeier/ha-opus-greennet/issues/187#issuecomment-7990421747),
+the motor reported `unknown` at the start. When queried during travel, it returned
+the target position before the blind had arrived.
+
 **Estimated movement.** Covers with a positive configured `verticalMovementTime`
+or a [travel time entered in Home Assistant](#travel-time-entered-in-home-assistant)
 show `opening` / `closing` while travelling instead of jumping to the target:
 
 - The estimate uses the distance from the last known position (a full travel
@@ -463,17 +483,50 @@ show `opening` / `closing` while travelling instead of jumping to the target:
 - A new target replaces the estimate. A numeric position report, Stop or a
   rejected command ends it immediately.
 - Status checks run 10 and 20 seconds after the estimate ends. Example: for a
-  25-second full travel the UI shows movement for up to 30 seconds and checks
-  the status at 40 and 50 seconds.
+  25-second full travel the UI shows movement for up to 32 seconds and checks
+  the status at 42 and 52 seconds.
 - Without feedback, the target becomes the assumed position when the estimate
-  ends. Covers without a configured travel time just show the reported state.
+  ends. Covers with neither a configured nor an entered travel
+  time show the target at once.
+- If no position report arrives within another 30 seconds (120 seconds after the
+  command without any travel time), the last reported position is
+  shown again. The integration logs a warning if that changes the position.
+  Nothing is sent again.
+
+#### Travel time entered in Home Assistant
+
+Some motors, for example Becker tubular motors, have no `verticalMovementTime`.
+For these blinds you can enter the time yourself:
+
+[Calibrate a blind](blind-times.md) on the page in the sidebar measures it and enters it for you. By hand:
+
+1. Measure a full run with a stopwatch, or see
+   [Measure the real travel time of a blind](examples.md#measure-the-real-travel-time-of-a-blind).
+   If opening and closing differ, use the longer time.
+2. On the device page, enable the number **Travel time (Home Assistant)** (disabled by
+   default) and enter the seconds (0.1 to 300). `0` means no time is entered.
+
+The next position command then shows `opening` / `closing`, and the first status
+check waits until 10 seconds after the estimated end. Without a time it runs
+after 5 seconds, which can prevent *Last run time* from recording longer runs.
+If the blind misses a command, the later check also delays position correction.
+For a full run with a travel time of 23.1 seconds, the first check runs after
+about 40 seconds (23.1 seconds of travel, 7 seconds of grace and 10 seconds
+before the check). Set the number to `0` to return to the five-second check.
+
+The time is stored in Home Assistant only. Nothing is sent to the gateway or
+the blind, so write access is not needed. A travel time reported by the gateway
+always wins; the number is then unavailable. Moves from a wall switch are not
+estimated. A status query sent during a run, for example with
+`opus_greennet.query_device_status`, can end the estimate early.
 
 **Tilt.** Tilt controls are hidden when the gateway reports `rotationTime` as `0`
 or `noRotation` (plain roller shutters). Without a valid rotation time, tilt
 support follows the EEP.
 
 **Stop** sends the profile's stop command and then checks the reported position
-and, where supported, tilt. It does not assume a new position.
+and, where supported, tilt. With a travel time, the estimated position is shown
+until the blind reports; without a report the last reported position returns.
 
 **Diagnostic controls** (D2-05-00 and D2-05-02; the time settings D2-05-02 only):
 
@@ -481,7 +534,7 @@ and, where supported, tilt. It does not assume a new position.
 |--------|--------------|
 | **Blockage** switch | For automations such as wind protection or an open door. On sends `lockingMode = block`, off sends `unblock`. A D2-05-00 `alarm` counts as blocked; the reported mode is the `locking_mode` attribute. **Disabled by default** because it stops the blind. |
 | **Reference run via top / bottom** buttons | Drive the blind to an end position first (`repositioning = firstUp` / `firstDown`) and then back to its last known position. This recalibrates the blind's position tracking. |
-| **Last run time** sensor (every blind) | Seconds from a position command (from HA, another controller or a reference run) to the blind's report at the target. Attributes: `direction` (`up`, `down`, `reference_up`, `reference_down`), start and end position (100 = open) and `full_travel` (true when the run covered the whole height). The value is the time from sending the command to the blind's end report, not the mechanical travel time: it includes radio and gateway delay and whatever the blind does before it reports, so it is longer than the configured `verticalMovementTime`. Measured on 24 D2-05-02 blinds in one installation (firmware 1.21.30): about 1.4 s are added to every run, and about 5 s more when the run ends at an end stop (fraction of the travel × stored time + 1.4 s, or + 6.4 s at an end stop). The values follow the stored time, not the physical stop: blinds whose stored time was much longer than their real travel (46.4 s for runs of 12–28 s) still reported the stored time plus about 5 s, so the blind reports by its own timer and the sensor cannot show whether the stored time is right (derived from one installation; vendor documentation not seen). Compare only runs of the same kind with each other, not with the stored time. Runs ended by Stop, without an end report or only confirmed by a status query record no time. The last value is kept across Home Assistant restarts. |
+| **Last run time** sensor (every blind) | Seconds from a position command (from HA, another controller or a reference run) to the blind's report at the target. Attributes: `direction` (`up`, `down`, `reference_up`, `reference_down`), start and end position (100 = open) and `full_travel` (true when the run covered the whole height). The value is the time from sending the command to the blind's end report, not the mechanical travel time: it includes radio and gateway delay and whatever the blind does before it reports, so it is longer than the configured `verticalMovementTime`. Measured on 24 D2-05-02 blinds in one installation (firmware 1.21.30): about 1.4 s are added to every run, and about 5 s more when the run ends at an end stop (fraction of the travel × stored time + 1.4 s, or + 6.4 s at an end stop). The values follow the stored time, not the physical stop: blinds whose stored time was much longer than their real travel (46.4 s for runs of 12–28 s) still reported the stored time plus about 5 s, so the blind reports by its own timer and the sensor cannot show whether the stored time is right (derived from one installation; vendor documentation not seen). Compare only runs of the same kind with each other, not with the stored time. Runs ended by Stop, without an end report or only confirmed by a status query record no time. Neither does a command to the position already shown (within 2 %), for example when a blind is sent back to its last position on the way, nor one sent after Stop before the blind has reported its position. Reference runs are still timed if the blind leaves its position on the way. The last value is kept across Home Assistant restarts. |
 | **Vertical movement time**, **Rotation time** and **Maximum holding time** numbers | The travel time and slat rotation time stored on the blind, in seconds (0 to 655.35, step 0.01), and the maximum holding time (0 to 65535 seconds, step 1; the longest time a run may take). D2-05-02 only. The first two are used for the estimated movement; the maximum holding time is only shown and written, it changes nothing in Home Assistant. A value smaller than the vertical movement time may end a run early; this was not tested. Written and read back as described in [Settings entities by device type](#settings-entities-by-device-type). **Disabled by default.** The write (`{"configuration": {"parameters": [{"key": ..., "value": ...}]}}`) was verified for the vertical movement time and the maximum holding time on one blind each (firmware 1.21.30): the gateway answered 200, the changed value was read back and the other parameters stayed unchanged. The rotation time was not tested on hardware, so try a single blind first. |
 
 Movement and rotation times always come from the device list (seconds). The
@@ -616,6 +669,22 @@ The leak sensor sends only when its state changes, and the gateway lists no
 state for it. Until it has reported water, the binary sensor shows *dry*
 instead of *unknown*; a gateway outage still shows *unavailable*.
 
+## Wind speed threshold detectors (F6-05-00)
+
+A *Wind alarm* binary sensor: `exceeded` appears as `on`, `below` as `off`. It
+stays `unknown` until the detector has reported, so an automation that protects
+blinds should also handle `unknown` and `unavailable` instead of reading them as
+"no wind". The integration moves no blind by itself.
+
+*Battery low* turns on when the detector reports it. The profile has no value
+for a good battery, so the sensor is `unknown` before that, and after a battery
+change it stays on until the integration is reloaded.
+
+The keys and values come from the profile the gateway describes (firmware
+1.21.30). No real detector has been tested. The gateway may list a transmitter
+module that supports several profiles under another one first; it then appears
+as that device type.
+
 ## Single input contacts (D5-00-01)
 
 A *Contact* binary sensor with the opening device class: `open` / `closed`
@@ -639,18 +708,21 @@ battery percentage is invented when the gateway publishes none.
   *Poor* below -85 dBm (a repeater, usually level 1 halfway, is recommended).
   The icon follows the rating; colours are not offered by the integration
   (a dashboard card can colour the value by these limits).
-  The signal strength is the direct radio link to the gateway, without
-  repeaters (information from an OPUS technician, reported by the user). A
-  device rated *Poor* can still be reached reliably through a repeater, so check
-  whether one already serves it before adding another. The OPUS app shows the
-  same values as Home Assistant. The OPUS config tool with a USB stick often
-  shows better values, probably because it evaluates the repeater telegrams
-  (not verified). The gateway reports no radio path: on 2026-10-31 (firmware
-  1.21.30) the device list and the event stream snapshot carried no field for a
-  repeater or a hop count. Which telegrams were repeated by which device cannot
-  be read from the gateway interface, so the integration cannot draw a network
-  plan from it. The radio coverage analysis of the config tool does show the
-  repeater level of the received telegrams (see below).
+  Once a telegram arrived directly, the rating uses the median of the direct
+  telegrams, because a repeater close to the gateway would make every device
+  behind it look good. A device rated *Poor* can still be reached reliably
+  through a repeater.
+- The **Signal strength** sensor shows the value of the last telegram, whichever
+  way it came. Its attributes keep both ways apart: the path of the last telegram
+  (*Direct* or *Through a repeater*) and, for each way, the last value, the median
+  and the time. The median covers up to 20 telegrams of the last seven days, since
+  single telegrams of one switch press differ by up to 10 dB. All of them start
+  empty when Home Assistant starts.
+  The number of repeaters comes from the status byte of every telegram
+  (`telegramInfo.status`, lower four bits; seen on firmware 1.21.30). The
+  gateway's device list carries a signal strength without it, so that value never
+  counts as direct. Which repeater passed a telegram on is not reported, so the
+  integration cannot draw a network plan.
   The radio coverage analysis of the OPUS config tool (version 3.0.5.54, USB
   stick next to the gateway, one installation, 2026-11-01) lists for every
   device the direct link (`D`) and the links through a level 1 (`L1`) and a
@@ -665,6 +737,22 @@ battery percentage is invented when the gateway publishes none.
   two devices in that installation with a repeater switched on (about -68 and
   -69 dBm). This suggests that one of them forwarded the telegrams; it is
   **not verified**, and the report does not name the forwarding device.
+- Every output of a switch, dimmer or blind has a diagnostic **Last changed by**
+  sensor. The integration works it out from the order of the telegrams, without
+  sending anything:
+  - *Button on the device*: the rocker of the actuator itself.
+  - *Home Assistant*: an action or automation of this Home Assistant.
+  - *Another controller through the gateway*: for example HomeKit or the OPUS app.
+  - *Wall switch or timer*: a wall switch linked directly to the actuator or a timer
+    inside it. The gateway does not tell these two apart.
+  - Unknown: the change happened while the connection was down and was no command of
+    Home Assistant, or only a status query found it.
+
+  Only a real change counts, not a report of the same state. A blind keeps the
+  cause for the whole run; a button that stops it counts as the last change. A run
+  that ends where it started counts as well. The attribute `changed_at` holds the time. The last value is kept over a restart of
+  Home Assistant if the output still has the same state. The order was observed on
+  switches with one and two channels, dimmers and blinds with firmware 1.21.30.
 - Every device also has a diagnostic **Last seen** sensor (enabled by
   default for new installations; an entity that was disabled before stays
   disabled until you enable it): the time of its newest report, from the telegram timestamp or the
@@ -697,6 +785,15 @@ battery percentage is invented when the gateway publishes none.
   are. The attributes are kept in memory only (empty after a reload or
   restart). That format is documented for gateway firmware 2.1.002 and newer;
   firmware 1.21.x was not checked.
+- Every device also has a diagnostic **Transmit modes** sensor (disabled by
+  default): the number of functions for which the device list has
+  `transmitModes`. Its attribute `functions` lists the switches
+  `transmit_on_connect`, `transmit_on_event` and `transmit_on_duplicate` of
+  each function, and the downloaded diagnostics show the same list. A switch
+  the gateway does not list is empty (`null`), and a device without such a list
+  stays unknown. The values come from the device list the integration reads
+  anyway; nothing is requested for them and they cannot be changed here. The
+  vendor documentation names the switches without explaining them.
 - Actuators whose device list contains a link table also have a diagnostic
   **Wall switch links** sensor (disabled by default): the number of wall
   switches the actuator listens to. The sensor appears as soon as the gateway
@@ -707,7 +804,14 @@ battery percentage is invented when the gateway publishes none.
   table without inbound entries is shown as 0; if the gateway lists no table,
   the value stays unknown instead of 0. The downloaded diagnostics list the
   same table per device (device addresses redacted); the integration never
-  writes link tables.
+  writes link tables. The [link plan](link-plan.md) shows the same links as a
+  picture.
+  After the `get_device_link_table_capacity` action (see [Actions](#actions))
+  the sensor also has the attributes `inbound_max_size`,
+  `inbound_current_length`, `outbound_max_size`, `outbound_current_length` and
+  `capacity_read_at`, and the diagnostics list the same values. They are never
+  read automatically, show the last read and are empty again after a reload or
+  restart.
 - Climate activity uses actuator feedback where available; enabling a heating
   zone does not by itself mean it is heating.
 - The setpoint range of a heating zone is the range of its gateway profile.
@@ -741,7 +845,8 @@ and never repeat it. Without an answer the outcome is reported as unknown and
 the sensor keeps what it showed. The buttons are refused (nothing is sent) while
 write access to device settings is off. The integration never sets the `baseId`
 parameter, so the gateway keeps its default for the sender address of newly
-taught-in devices. Adopting or naming a taught-in device is not part of this.
+taught-in devices. To learn in, take over and name a device in one go, use
+[Set up a new actuator](backup-page.md#setting-up-a-new-actuator).
 
 ## Newly found devices
 
@@ -751,12 +856,14 @@ yet taken over in its web interface. The gateway marks them with
 over on the gateway, the next device list adds it without a restart.
 
 Each such device appears under **Settings → System → Repairs** as *New device
-… found*. Select the notice to take it over from Home Assistant: enter the name
+… found*. Enable write access under **Configure → Write access to
+device settings**. Select the notice to take it over from Home Assistant: enter the name
 the gateway stores for it (1 to 60 characters from `a-z`, `A-Z`, `0-9`, `_` and
 `-`; the name must be unique on the gateway) and select **Submit**. Home
 Assistant then sends one request, `POST /devices/{id}` with `operable: true` and
 the name, and nothing else (REST API 5.4; any other field is refused with code
-2005). The device is added from the gateway's answer.
+2005). Firmware 1.21 also gets the device ID, because it refuses a new name
+without it. The device is added from the gateway's answer.
 
 - Nothing is sent until you submit the form. Ignore the notice to leave the
   device out.
@@ -775,6 +882,8 @@ the name, and nothing else (REST API 5.4; any other field is refused with code
 
 - A device Home Assistant already has is never removed, even if the gateway
   later reports it as not operable.
+- An entry for the gateway itself (`deviceId` matching the gateway EURID) is
+  skipped and does not create a child device or a repair notice.
 - Gateways that do not report the field behave as before: every listed device
   is created.
 
@@ -789,14 +898,63 @@ device ID `30S` and the product ID `1P`) and a name of 1 to 60 characters
 
 - The label is sent once and is not stored, logged or shown again. It can carry
   the device's remote management code.
-- A label whose device ID the gateway already lists is not sent: the gateway
-  would change that device instead of adding one.
+- Before sending the label, the integration checks a fresh list from the
+  gateway, including devices awaiting adoption. It compares the eight-digit
+  device ID even when the label uses four leading padding zeros. A duplicate,
+  ambiguous ID or incomplete inventory stops the request because the gateway
+  can overwrite an existing device. Avoid adding the same device from another
+  client at the same time.
 - The gateway's refusals appear in the form: unreadable label (3200), no device
   ID (3201), no product ID (3202), unknown product (3807), name already used
   (3102). Other refusals show the status and the code.
 - If the gateway does not answer, nothing is sent again. Check the device list
   in the gateway's web interface before you try again.
 - The device appears in Home Assistant once the gateway reports it.
+
+## Gateway rooms as areas
+
+The gateway can store a room for each device (`location` in its device list).
+Open **Settings → Devices & services → Opus GreenNet Bridge → Configure** and
+choose **Gateway rooms as areas**. The dialog lists every device of
+this gateway in Home Assistant with its
+room on the gateway, its area today and the suggested area. No device is
+selected in advance, and only the ones you select are changed.
+
+- **Existing areas stay.** Devices that already have a different area are in a
+  list of their own. *Assign all devices that have no area yet* never touches
+  them.
+- **Same name:** a room uses the area with the same name or alias (upper and
+  lower case and spaces do not matter).
+- **Other name, devices already sorted:** if no area has the name of the room, but
+  its devices are already in areas (room "HWR", area "Hauswirtschaftsraum"), the
+  dialog asks which area is meant instead of creating a new one. It shows how
+  many devices are in which area and preselects one only when
+  it holds at least two and more than half of them, its name does not speak
+  against it (another floor or number, "Kinderzimmer Max" and "Kinderzimmer
+  Mia") and no other area resembles the room. Otherwise you have to choose.
+- **Similar name:** for a room such as "Wohnzimmer" and an area "Wohnzimmer EG",
+  "Kueche" and "Küche" or a typo, the dialog asks which area is meant instead of
+  creating a second one. The same applies to two similar rooms of the gateway.
+  Names with a different floor or number ("Flur EG" and "Flur OG") count as
+  different rooms. If all devices of a room are already in an area that differs
+  only by a floor or number ("Wohnzimmer" in "Wohnzimmer EG"), it is left as it
+  is. If both names contain numbers and it is unclear what they stand for
+  ("Zimmer 1" and "1. OG Zimmer"), the dialog asks.
+- A **new area** is marked with `+` and is created only when a selected device
+  needs it.
+- If a device was given another area while the dialog was open, it is skipped,
+  and the result says so.
+- Nothing is written to the gateway. The dialog reads the gateway's stored
+  device list once and sends no radio telegram. Without an
+  answer it ends and offers nothing.
+- A device you have just paired appears in the dialog once Home Assistant has
+  added it.
+- Automations, dashboards and voice commands that use an area include its
+  devices, so check them after a change. An entity with an area of its own keeps
+  it.
+
+Home Assistant's automatic area suggestion for new devices is not used, because
+it would create and assign areas without asking.
 
 ## Removing or replacing a device
 
@@ -808,9 +966,11 @@ way; remove the integration entry instead.
   the gateway at this point.
 - With write access enabled, a notice under **Settings → Repairs** then offers
   to delete the device on the gateway as well (gateway REST API 5.4,
-  `DELETE /devices/{id}`). Only after **Submit** is the request sent, once; it
-  is never repeated. The gateway deletes the device with its states and
-  configuration and tries to remove it from the link tables of its actuators.
+  `DELETE /devices/{id}`). **Deleting a host also deletes its associated
+  devices without a second prompt.** Their states, configuration and calendars
+  are permanently lost. Check the confirmation box and choose **Submit** only
+  if you intend to delete them all. The request is sent once. The gateway
+  also tries to remove the device from the link tables of its actuators.
   Ignore the notice to keep the device on the gateway; it disappears with the
   next restart.
   - A read-only device (gateway code 3804) is not deleted; the notice says so.
@@ -832,9 +992,65 @@ way; remove the integration entry instead.
   follows, because the gateway already deleted it. If the gateway lists the
   device again with the same ID, it becomes available again and the notice
   disappears.
+- A device that is still registered in Home Assistant but missing from the
+  gateway's device list when the integration starts (for example deleted on
+  the gateway while Home Assistant was off) gets the same kind of notice.
+  Nothing is removed; choose **Delete** on the device if you no longer need
+  it. The notice disappears when the gateway lists the device again.
 - When replacing a device, first remove the old one in the OPUS app, then
   delete it in Home Assistant. Automations that reference the old entities are
   not migrated.
+
+## Finding an actuator
+
+*Settings → Devices & services → Opus GreenNet Bridge → Find actuator* shows which
+actuator belongs to a name: it is switched over for about two seconds and then
+back. Only administrators can open the dialog, and it asks before every
+switching and names the actuator, because a connected device may not tolerate
+being switched off or on briefly. **Tested on hardware** (firmware 1.21.30) with a
+one-channel switch, one output of a two-channel switch and a dimmer, also with
+the dialog closed, the connection cut and Home Assistant stopped while the
+actuator was switched over.
+
+- **What can be chosen.** Switches, sockets and dimmers with a D2-01 profile,
+  each channel on its own. Not offered are blinds, heating (including the pilot
+  wire controller D2-01-0C), the gateway profiles A5-38-08 and A5-38-09, and
+  locked actuators: local control reported as off, or listed as read-only by
+  the gateway.
+- **Excluding actuators.** *Exclude actuators* in the same dialog keeps single
+  outputs out of the search; this changes nothing else. Do this before the first
+  search for everything that must not be switched even for a moment. Example: an
+  actuator with an alarm siren is an ordinary switch for the integration, so it is
+  listed like any other, and a search would sound the siren. One that the floor plan
+  knows as an [alarm system](floor-plan.md#show-an-alarm-system-or-a-siren) is always kept out. A freezer, a server
+  or a machine are further examples.
+- **The state before.** The actuator is asked for its state first. If it does
+  not answer within a few seconds, nothing is switched, even if Home Assistant
+  shows a state: that state could be outdated. Nothing is switched either if
+  somebody uses the actuator before the command goes out.
+- **Restoring.** A switch gets its on or off state back, a dimmer its
+  brightness (a dimmer that is on is switched off for the search, one that is
+  off to 100 %). Restoring goes on if the dialog is closed, the integration is
+  reloaded or Home Assistant is stopped. Unlike other commands it is repeated,
+  up to three times within about a minute, until the actuator confirms the state. If it
+  does not, a notice under *Settings → System → Repairs* names the actuator and
+  the state it had.
+  Until you dismiss it, this actuator cannot be searched again. While the
+  gateway is not reachable, no attempt is used up: the search waits up to five
+  minutes for it. After such a wait a dimmer that was on is asked first; if
+  somebody set another brightness meanwhile, it is left like that. Settings
+  reads and writes wait until the search is over and status queries during its
+  first seconds, so they do not delay the way back.
+- **Limits.** A power failure or crash of Home Assistant within these two seconds
+  leaves the actuator switched over. A command from elsewhere within these
+  seconds is overwritten by the restored state. If restoring has to be repeated,
+  a later command from Home Assistant for another state ends it; one from a wall
+  button or another system cannot be told apart from a lost telegram and is
+  overwritten. A switch with a timer starts its time again when it is switched
+  back on.
+- **Radio.** One search at a time per gateway, and a pause of five seconds after
+  each. A search normally sends three telegrams: status query, over, back.
+- **Automations** see the switching like any other and can react to it.
 
 ## Actions
 
@@ -844,13 +1060,14 @@ device (fictional example: `AABB1122`). Select a gateway with
 
 | Action | Parameters | Description |
 |--------|------------|-------------|
-| `opus_greennet.query_device_status` | `device_id`, optional `channel` (default 0), `config_entry_id` when more than one gateway is loaded | Ask an actuator for its current state. The device's reply updates the entity through the event stream. See the [status query example](examples.md#request-a-device-status-update) |
-| `opus_greennet.set_cover_position` | `device_id`, `position` (100 = open), optional `angle` (0 = slats open, 100 = closed), optional `repositioning` (`direct`, `first_up`, `first_down`), `channel`, `config_entry_id` | Move a D2-05 blind; with `angle`, position and slat angle are sent in one command. Optionally after a reference run |
+| `opus_greennet.query_device_status` | `device_id`, optional `channel` (default 0), `config_entry_id` when more than one gateway is loaded | Ask an actuator for its current state. The device's reply updates the entity through the event stream. See the [status query example](examples.md#request-a-device-status-update). A user needs the right to control an entity of the device |
+| `opus_greennet.set_cover_position` | `device_id`, `position` (100 = open), optional `angle` (0 = slats open, 100 = closed), optional `repositioning` (`direct`, `first_up`, `first_down`), `channel`, `config_entry_id` | Move a D2-05 blind; with `angle`, position and slat angle are sent in one command. Optionally after a reference run. A user needs the right to control the entity of the blind |
 | `opus_greennet.get_device_configuration` | `device_id` | Admin only. Read the configuration stored on a device (ReCom) |
 | `opus_greennet.set_device_configuration` | `device_id`, `configuration` | Admin only. Write configuration to a device (ReCom). The integration checks only that the object can be sent as JSON (string keys, finite numbers, at most 16 levels and 64 KiB) and refuses anything else before a request is queued; the content is not interpreted |
 | `opus_greennet.get_device_parameters` | `device_id` | Admin only. Read the parameters a device supports (ReCom) |
+| `opus_greennet.get_device_link_table_capacity` | `device_id` | Admin only. Read how many entries the link tables of a device can hold (`maxSize`) and how many are used (`currentLength`), for `inbound` and `outbound`. Read only when called. The REST API documents it for gateway firmware 2.1.002 or newer, and 1.21.30 answered it too; older or unknown firmware is refused without a request. The documentation does not say whether the gateway asks the device over the radio, so the request is treated like one that does |
 | `opus_greennet.get_device_link_tables` | `device_id` | Admin only. Read the link tables stored on a device (ReCom): `inbound` lists the wall switches it listens to (with rocker and central on/off flags), `outbound` the devices it reports to. The gateway's own address is shown as `gateway`. Read only: there is deliberately no action to write link tables, because a wrong table can cut a device off its wall switches |
-| `opus_greennet.get_device_measurement_corrections` | `device_id` | Admin only. Read the measurement corrections the gateway stores for a device: `factor`, `offset`, `decimalPlaces` and `unit` per measurement. Read only when called; changing them is not offered yet. Only from gateway firmware 2.1.002 on: with older firmware (1.21.30 does not know the endpoint) or an unknown version the action is refused without a request |
+| `opus_greennet.get_device_measurement_corrections` | `device_id` | Admin only. Read the measurement corrections the gateway stores for a device: `factor`, `offset`, `decimalPlaces` and `unit` per measurement. Read only when called; changing them is not offered yet. Requires reported gateway firmware 2.1.002 or newer. A WebUI 2026 login or API version 2.6.9.0 alone does not enable this action. Older or unknown firmware is refused without a request |
 | `opus_greennet.reload_entry` | optional `config_entry_id` | Admin only. Reload the integration without restarting Home Assistant |
 
 The ReCom read actions return their data directly as the action response. ReCom

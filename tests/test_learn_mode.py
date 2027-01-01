@@ -65,7 +65,7 @@ def timers(monkeypatch: pytest.MonkeyPatch) -> list[tuple[float, Callable[..., A
     """Record the end-of-learn-mode timers instead of waiting for them."""
     scheduled: list[tuple[float, Callable[..., Any]]] = []
     monkeypatch.setattr(
-        "custom_components.opus_greennet.coordinator.async_call_later",
+        "custom_components.opus_greennet.gateway.learn_mode.async_call_later",
         lambda hass, delay, action: (
             scheduled.append((float(delay), action)) or MagicMock()
         ),
@@ -92,6 +92,8 @@ def timers(monkeypatch: pytest.MonkeyPatch) -> list[tuple[float, Callable[..., A
         ("1.21.34", True),
         ("1.20.99", False),
         ("1.18.6", False),
+        ("1.21.20250731", True),
+        (f"OPUS-GW v{'9' * 5000}.1.2", False),
         ("OPUS-GW test", False),
         ("", False),
         (None, False),
@@ -304,6 +306,37 @@ async def test_a_rejected_login_is_reported_and_not_repeated(
     assert coordinator.learn_mode_ends_at is None
 
 
+async def test_a_rejected_login_makes_the_gateway_unavailable(
+    hass: HomeAssistant, gateway: FakeGateway, timers: list
+) -> None:
+    entities = await _setup(hass, gateway)
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    assert coordinator.available
+    gateway.status[PATH] = 401
+
+    with pytest.raises(HomeAssistantError):
+        await _press(hass, entities["start"])
+
+    assert not coordinator.available
+
+
+async def test_a_rejection_does_not_show_the_id_of_the_gateway(
+    hass: HomeAssistant, gateway: FakeGateway, timers: list
+) -> None:
+    entities = await _setup(hass, gateway)
+    gateway.responses[PATH] = {
+        "header": {"httpStatus": 400, "message": f"{EURID} is busy"}
+    }
+
+    with pytest.raises(HomeAssistantError) as raised:
+        await _press(hass, entities["start"])
+
+    assert raised.value.translation_key == "learn_mode_rejected"
+    reason = (raised.value.translation_placeholders or {})["reason"]
+    assert reason.endswith("is busy")
+    assert EURID not in reason
+
+
 # ── late answers ───────────────────────────────────────────────────────────
 
 
@@ -319,20 +352,22 @@ def _hold_start(gateway: FakeGateway) -> asyncio.Event:
     return release
 
 
-async def test_a_start_answer_after_the_stop_answer_does_not_show_learn_mode(
+async def test_stop_waits_until_the_start_was_answered(
     hass: HomeAssistant, gateway: FakeGateway, timers: list
 ) -> None:
-    """Start and stop run in parallel; the older answer changes nothing shown."""
+    """Both at once could reach the gateway in the wrong order and leave it on."""
     entities = await _setup(hass, gateway)
     coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
     release = _hold_start(gateway)
 
     start = asyncio.ensure_future(_press(hass, entities["start"]))
     await wait_until(lambda: len(gateway.requests_to("POST", PATH)) == 1)
-    # Stop is sent at once and answered first.
-    await _press(hass, entities["stop"])
+    stop = asyncio.ensure_future(_press(hass, entities["stop"]))
+    await asyncio.sleep(0.05)
+    assert gateway.requests_to("POST", PATH) == [{"receiveMode": "learnMode"}]
     release.set()
     await start
+    await stop
     await hass.async_block_till_done()
 
     assert gateway.requests_to("POST", PATH) == [
@@ -340,8 +375,25 @@ async def test_a_start_answer_after_the_stop_answer_does_not_show_learn_mode(
         {"receiveMode": "normalMode"},
     ]
     assert coordinator.learn_mode_ends_at is None
-    assert timers == []
     assert hass.states.get(entities["ends"]).state == STATE_UNKNOWN
+
+
+async def test_a_waiting_start_is_not_sent_after_unloading(
+    hass: HomeAssistant, gateway: FakeGateway, timers: list
+) -> None:
+    """Nobody would end the learn mode of a gateway that is gone from here."""
+    entities = await _setup(hass, gateway)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    coordinator = entry.runtime_data.coordinator
+    release = _hold_start(gateway)
+    first = asyncio.ensure_future(_press(hass, entities["start"]))
+    await wait_until(lambda: len(gateway.requests_to("POST", PATH)) == 1)
+    second = asyncio.ensure_future(coordinator.async_set_learn_mode(True))
+    await asyncio.sleep(0)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    release.set()
+    await asyncio.gather(first, second, return_exceptions=True)
+    assert len(gateway.requests_to("POST", PATH)) == 1
 
 
 async def test_an_answer_after_unloading_sets_no_timer_and_sends_no_signal(

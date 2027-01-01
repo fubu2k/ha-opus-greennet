@@ -45,7 +45,7 @@ async def test_journal_records_an_answer_with_an_unusable_status(
 ) -> None:
     coord = connected_coordinator
 
-    coord._journal_radio_request(  # noqa: SLF001
+    coord._radio_journal.record(  # noqa: SLF001
         "DEV1",
         "configuration_read",
         0,
@@ -93,15 +93,15 @@ async def test_a_read_keeps_the_guards_of_settings_it_does_not_report(
     coord = connected_coordinator
     device = coord.devices["DEV1"] = _blind()
     device.get_or_create_channel().max_holding_time = 12.0
-    coord._guard_confirmed_setting(  # noqa: SLF001
+    coord._setting_guards.protect(  # noqa: SLF001
         "DEV1", "verticalMovementTime", 25.51, 30.0
     )
     radio.response = _document(maxHoldingTime=33.0)
 
-    with patch.object(coord, "_save_setting_guards") as save:
+    with patch.object(coord._setting_guards, "_save") as save:
         await coord.async_reread_device_settings("DEV1")
 
-    assert set(coord._setting_guards["DEV1"]) == {"verticalMovementTime"}  # noqa: SLF001
+    assert set(coord._setting_guards._guards["DEV1"]) == {"verticalMovementTime"}  # noqa: SLF001
     save.assert_not_called()
 
 
@@ -112,15 +112,15 @@ async def test_a_write_that_leaves_nothing_stale_keeps_the_other_guards(
     connected_coordinator,
 ) -> None:
     coord = connected_coordinator
-    coord._guard_confirmed_setting(  # noqa: SLF001
+    coord._setting_guards.protect(  # noqa: SLF001
         "DEV1", "verticalMovementTime", 25.51, 30.0
     )
 
-    with patch.object(coord, "_save_setting_guards") as save:
+    with patch.object(coord._setting_guards, "_save") as save:
         # The value before equals the written one: nothing to protect.
-        coord._guard_confirmed_setting("DEV1", "maxHoldingTime", 29.0, 29.0)  # noqa: SLF001
+        coord._setting_guards.protect("DEV1", "maxHoldingTime", 29.0, 29.0)  # noqa: SLF001
 
-    assert set(coord._setting_guards["DEV1"]) == {"verticalMovementTime"}  # noqa: SLF001
+    assert set(coord._setting_guards._guards["DEV1"]) == {"verticalMovementTime"}  # noqa: SLF001
     save.assert_not_called()
 
 
@@ -128,13 +128,13 @@ async def test_a_device_list_entry_without_a_key_is_kept(
     connected_coordinator,
 ) -> None:
     coord = connected_coordinator
-    coord._guard_confirmed_setting(  # noqa: SLF001
+    coord._setting_guards.protect(  # noqa: SLF001
         "DEV1", "verticalMovementTime", 25.51, 30.0
     )
     nameless = {"value": 25.51}
     stale = {"key": "verticalMovementTime", "value": 25.51}
 
-    kept = coord._without_stale_settings("DEV1", [nameless, stale])  # noqa: SLF001
+    kept = coord._setting_guards.without_stale("DEV1", [nameless, stale])  # noqa: SLF001
 
     assert kept == [nameless]
 
@@ -222,7 +222,7 @@ async def test_a_query_with_an_unreadable_channel_marks_no_run(
     coord = connected_coordinator
     coord.devices["DEV1"] = _blind()
 
-    with patch.object(coord, "_mark_cover_runs_queried") as mark:
+    with patch.object(coord._cover_runs, "mark_queried") as mark:
         await coord.async_send_command(
             "DEV1",
             [{"key": "query", "value": "status"}, {"key": "channel", "value": "x"}],

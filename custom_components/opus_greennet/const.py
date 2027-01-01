@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from types import MappingProxyType
 from typing import Final
 
@@ -25,6 +26,34 @@ def log_eurid(eag_id: object) -> str:
     return f"…{text[-EURID_LOG_VISIBLE_CHARS:]}"
 
 
+def log_text(value: object) -> str:
+    """Return gateway text (device ids, names) as one printable log line.
+
+    The gateway sends these values: line breaks, escape and other control
+    characters become a space, so a value cannot start a forged log line.
+    """
+    return "".join(char if char.isprintable() else " " for char in str(value))
+
+
+_MARKDOWN: Final = re.compile(r"([!-/:-@\[-`{-~])")
+
+
+def markdown_text(value: object) -> str:
+    """Return gateway text for a dialog description, which is Markdown.
+
+    A name cannot add a link, a picture or formatting there. Titles and field
+    labels are plain text and take the name as it is.
+    """
+    return _MARKDOWN.sub(r"\\\1", log_text(value))
+
+
+def markdown_placeholders(**texts: str) -> dict[str, str]:
+    """Return each text as it is for the title, and escaped for the description."""
+    return texts | {
+        f"{key}_markdown": markdown_text(value) for key, value in texts.items()
+    }
+
+
 DEFAULT_PORT: Final = 8080
 DEFAULT_USERNAME: Final = "admin"
 
@@ -38,6 +67,9 @@ CONF_GENERATION: Final = "generation"
 # starts with False (opt-in, confirmed in the options dialog). An entry set up
 # before the option existed has none and keeps writing.
 CONF_ALLOW_SETTING_WRITES: Final = "allow_setting_writes"
+# Option: seconds of a full run per blind and channel, entered in Home Assistant
+# for blinds whose gateway configuration has no travel time.
+CONF_COVER_TRAVEL_TIMES: Final = "cover_travel_times"
 ISSUE_WRITE_ACCESS_OFF: Final = "write_access_off"
 # Repair issue for a device the gateway found but has not taken over yet
 # (``operable: false``, REST API 5.3); its fix flow takes it over (5.4).
@@ -45,6 +77,8 @@ ISSUE_NEW_DEVICE: Final = "new_device"
 # Keys of a repair issue's data.
 ISSUE_DATA_CONFIG_ENTRY_ID: Final = "config_entry_id"
 ISSUE_DATA_DEVICE_ID: Final = "device_id"
+# Outputs that "Find actuator" never switches: "<device ID>_<channel>".
+CONF_FIND_EXCLUDED: Final = "find_actuator_excluded"
 CONF_CERTIFICATE_FINGERPRINT: Final = "certificate_fingerprint"
 WEBUI_2026_PORT: Final = 443
 
@@ -125,6 +159,7 @@ EEP_MAPPINGS: Final = {
     # 4-Button Switch (F6-03-xx)
     "F6-03-01": ("event", "Rocker Switch, 4 Rocker"),
     "F6-03-02": ("event", "Rocker Switch, 4 Rocker"),
+    "F6-05-00": ("binary_sensor", "Wind Speed Threshold Detector"),
     "F6-05-02": ("binary_sensor", "OPUS RWM Smoke Detector"),
     "A5-07-01": ("binary_sensor", "OPUS SMS Presence Detector"),
     "A5-07-03": ("binary_sensor", "OPUS SMS Presence Detector"),
@@ -185,6 +220,9 @@ ERROR_CODE_EEPS: Final = frozenset({"A5-07-01", "A5-07-03"})
 # Upper end of the A5-07-03 illumination range; "overRange" lies above it.
 ILLUMINATION_MAX_LUX: Final = 1000.0
 
+# Actuators hold link tables; sensors and wall switches never list one.
+LINKABLE_ENTITY_TYPES: Final = frozenset({"switch", "light", "cover"})
+
 # Rocker switch profiles that may also be announced by actuators.
 ROCKER_EEP_PREFIXES: Final = ("F6-02-", "F6-03-")
 
@@ -239,6 +277,11 @@ KEY_VERTICAL_MOVEMENT_TIME: Final = "verticalMovementTime"
 # Longest run of a D2-05-02 blind in seconds, a configuration parameter. Not a
 # state key: a command of another controller carrying it is not applied.
 KEY_MAX_HOLDING_TIME: Final = "maxHoldingTime"
+# Blinds whose parameter catalog lists these times (read from a D2-05-02).
+BLIND_TIME_EEPS: Final = frozenset({"D2-05-02"})
+# Becker (manufacturer ID 0x06C) blinds list this profile of their own next to their
+# blind profile. Alone it proves nothing: what it carries is not documented.
+BECKER_BLIND_EEP: Final = "D1-6C-00"
 # Configuration parameters of D2-01 dimmers (seconds) and switches (seconds, lux).
 KEY_RAMPING_TIME: Final = "rampingTime"
 KEY_SHORT_PRESS: Final = "shortPress"
@@ -374,6 +417,52 @@ ROUTING_ON: Final = "on"
 # dimmers, for example the 1 channel dimmer from 2017 (004000000003), have the
 # ramping, short-press and long-press time. Compared without regard to case.
 UNIVERSAL_DIMMER_PRODUCT_IDS: Final = frozenset({"00400000001B", "00400000001E"})
+# Products an actuator of another product may be replaced with, by the old product
+# ID: the 1 channel dimmer from 2017 (563.035) is no longer made, the universal
+# dimmer (563.076) follows it. Its settings are different ones, so they are not
+# transferred.
+SUCCESSOR_PRODUCT_IDS: Final = MappingProxyType(
+    {"004000000003": UNIVERSAL_DIMMER_PRODUCT_IDS}
+)
+# The profile that switches and dims both of them.
+SUCCESSOR_EEP: Final = "D2-01-03"
+# Article numbers to reorder an actuator, by product ID; single facts looked up in
+# the OPUS config tool 3.0.5.54 (October 2026). A product that is not here has no
+# number: it is never guessed. Left out on purpose are the DIN rail modules, which
+# all have one and the same number there.
+ARTICLE_NUMBERS: Final = MappingProxyType(
+    {
+        "003400000001": "700268",
+        "004000000000": "563.030",
+        "004000000001": "563.010",
+        "004000000002": "563.020",
+        "004000000003": "563.035",
+        "004000000004": "563.031",
+        "004000000005": "563.010",
+        "004000000006": "563.020",
+        "00400000000F": "563.014",
+        "00400000001B": "563.076",
+        "00400000001E": "563.076",
+        "00400000001F": "563.031-IT",
+        "004000000028": "593.095",
+        "004010000038": "563.061",
+        "00401000003F": "563.060",
+        "004010000042": "563.097",
+        "004090000004": "563.031-IT",
+    }
+)
+# Those of them that are no longer made. Another product can still have the number.
+DISCONTINUED_PRODUCT_IDS: Final = frozenset(
+    {
+        "004000000000",
+        "004000000001",
+        "004000000002",
+        "004000000003",
+        "00400000001B",
+        "004010000042",
+        "004090000004",
+    }
+)
 
 DEVICE_OPTIONS: Final = {
     KEY_OPERATION_MODE: "operation_mode",
@@ -426,6 +515,10 @@ KEY_CHANNEL: Final = "channel"
 # bits, 0x00-0x1D are outputs (0x1E = all, 0x1F = input channel). A gateway
 # profile with a larger channel range is not used for the channel count.
 D2_01_MAX_OUTPUT_CHANNEL: Final = 0x1D
+# Highest channel index the integration stores: the largest value of the
+# five-bit EEP channel field. Every index becomes an ``EnOceanChannel``, so a
+# larger index from the gateway (faulty or forged) is dropped instead.
+MAX_CHANNEL_ID: Final = 0x1F
 KEY_LOCAL_CONTROL: Final = "localControl"
 KEY_ENERGY: Final = "energy"
 KEY_POWER: Final = "power"
@@ -579,3 +672,9 @@ KNOWN_STATE_KEYS: Final = frozenset(
         *BUTTON_KEYS,
     }
 )
+
+# Gateway answer to a state command.
+SOFT_SMART_ACK_STATUS = 201
+# The gateway stored the command as the device's target state; it answers the
+# device's next request with it (HOPPE SecureConnect unlock permission).
+TARGET_STATE_STATUS = 202

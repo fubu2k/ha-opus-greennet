@@ -30,7 +30,7 @@ DEVICE = "0507C89C"
 @pytest.fixture
 def coord() -> Iterator[OpusGreenNetCoordinator]:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), EAG_ID)
-    coordinator._gateway_available = True  # noqa: SLF001
+    coordinator._connection._available = True  # noqa: SLF001
     with patch(f"{MODULE}.async_dispatcher_send"):
         yield coordinator
 
@@ -87,19 +87,19 @@ def test_a_device_without_the_field_is_unknown() -> None:
 
 
 def test_the_device_list_sets_the_state(coord) -> None:
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(remanState="WrongSecureCode"), authoritative=True
     )
     assert coord.devices[DEVICE].reman_state == "wrong_secure_code"
 
 
 def test_a_later_list_replaces_the_state_in_the_same_object(coord) -> None:
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(remanState="NoResponse"), authoritative=True
     )
     device = coord.devices[DEVICE]
 
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(remanState="SuccessfullQueried"), authoritative=True
     )
 
@@ -110,17 +110,17 @@ def test_a_later_list_replaces_the_state_in_the_same_object(coord) -> None:
 @pytest.mark.parametrize("later", [{}, {"remanState": "SomethingNew"}])
 def test_a_list_without_a_usable_state_keeps_the_known_one(coord, later) -> None:
     """A missing field is not an instruction to forget the state."""
-    coord._apply_device_list(  # noqa: SLF001
+    coord._inventory.apply_list(  # noqa: SLF001
         _list(remanState="NoResponse"), authoritative=True
     )
 
-    coord._apply_device_list(_list(**later), authoritative=True)  # noqa: SLF001
+    coord._inventory.apply_list(_list(**later), authoritative=True)  # noqa: SLF001
 
     assert coord.devices[DEVICE].reman_state == "no_response"
 
 
 def test_a_device_without_any_state_stays_unknown(coord) -> None:
-    coord._apply_device_list(_list(), authoritative=True)  # noqa: SLF001
+    coord._inventory.apply_list(_list(), authoritative=True)  # noqa: SLF001
     assert coord.devices[DEVICE].reman_state is None
 
 

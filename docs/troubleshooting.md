@@ -10,13 +10,18 @@
 
 ## Find the failing link
 
+If a single device is affected, open the [system check](system-check.md) first:
+it names weak reception, silent actuators and missing links. If the support of the
+manufacturer or an electrician is to help, make a [support package](support-package.md)
+for them.
+
 Three independent links are involved. Find out which one fails before changing
 the configuration:
 
 | Link | Symptom | Check |
 |------|---------|-------|
 | Network to the gateway | All entities unavailable and actions report "The OPUS gateway is unavailable" | Check gateway power and address. The health endpoint is `http://<gateway>:8080/system/uptime` with API credentials. WebUI 2026 uses `https://<gateway>/api/core/system/uptime` with a login token, or `/api/core/system/info` if uptime is unsupported. |
-| Gateway credentials | The entry asks for re-authentication | User and password of the gateway API. After a gateway update to WebUI 2026: enter the user and password of its web interface (Home Assistant notices the update by itself after the gateway stayed unreachable for a few minutes, or at the next start of the integration). A *Confirm the gateway certificate* step means the gateway presents another certificate than the remembered one |
+| Gateway credentials | The entry asks for re-authentication | The gateway refused the login, and the devices are unavailable. The integration tries the login once more within a minute, in case it was a single mistake of the gateway. Refused again, it is not used any more until you enter the new one or reload the entry. User and password of the gateway API. After a gateway update to WebUI 2026: enter the user and password of its web interface (Home Assistant notices the update by itself after the gateway stayed unreachable for a few minutes, or at the next start of the integration). A *Confirm the gateway certificate* step means the gateway presents another certificate than the remembered one |
 | EnOcean radio | Entities available, but the device does not follow | Range, power and pairing of the actuator; the debug log of the follow-up status queries |
 
 A gateway outage makes the entities unavailable and cancels queued commands;
@@ -79,7 +84,8 @@ HTTPS, even before the gateway answers there.
 - A change of a device setting that is refused with "Write access to device
   settings is not enabled" was not sent. A new entry starts with write access
   off: enable it under **Settings → Devices & services → Opus GreenNet Bridge →
-  Configure** (after the warning). Reading settings is not affected.
+  Configure → Write access to device settings** (after the warning). Reading
+  settings is not affected.
 - Changing a setting of a device (for example the vertical movement time of a
   blind) is a write followed by a read-back. If the gateway rejects the
   **write** (for example `504`, no response from device), the message says
@@ -121,6 +127,11 @@ Useful fields:
 
 - `first_device_list_seconds` (gateway): time from opening the event stream to
   its first device list at startup.
+- `parts` (gateway): what each part of the integration holds right now, as
+  counts only: waiting radio requests, known devices, running blind
+  movements, open status checks, estimates that wait for a report. It helps
+  to tell whether a device that does not react is held up at the connection,
+  in the radio queue or at the feedback. Reading it sends nothing.
 - `versions` (gateway): `firmware`, `app` and `api` version from the gateway's
   `/system/info` (also written to the log at startup as
   `OPUS gateway versions: firmware=… app=… api=…`, and again when a version
@@ -162,14 +173,15 @@ Useful fields:
   - `at`: when the request ended (UTC).
   - `request`: `command` (a state command), `status_query`,
     `configuration_write`, `configuration_read` (also the read-back after a
-    write), `parameters_read`, `link_tables_read`, or `feedback`.
+    write), `parameters_read`, `link_tables_read`,
+    `link_table_capacity_read`, or `feedback`.
   - `priority`, `duration_ms` and `waited_ms` (time in the queue before the
     request was sent).
   - `values`: the keys and values that were sent. Text is shortened, nested
     values show their type.
   - `outcome`: `ok` (the gateway accepted the request), `deferred` (the gateway
     stored it for a sleeping device), `rejected` (with `gateway_status`, the
-    optional `http_status` and the gateway's text in `message`), `timeout`,
+    `gateway_code` that says why, the optional `http_status` and the gateway's text in `message`), `timeout`,
     `connection_error`, `auth_rejected`, `cancelled` (the caller gave up while
     the request was in flight, so it may still have been sent) or `error`.
   - A `feedback` entry is written when a device reported a field that one of
@@ -191,11 +203,15 @@ Useful fields:
   plus about 5 s on 20 of them, and a partial run did not change it. Two blinds
   reported 0 and one an older value.
 - Calibration tip (vertical movement time): the stored time should equal the real
-  moving time, ideally measured from the start of the movement. A value that is too
+  moving time, ideally measured from the start of the movement (the tab
+  [Calibrate a blind](blind-times.md) does that). A value that is too
   large lengthens the blind's own run, the travel estimate and the last run time,
   and may delay reactions to a wall switch.
+- `local_travel_times` (covers, per channel): seconds of a full run entered in
+  Home Assistant for a blind that reports no travel time.
 - `position_origin` (covers, per channel): `device list`, `reported`,
-  `estimated` or `assumed` (the travel estimate ended without a report).
+  `estimated`, `assumed` (the travel estimate ended without a report) or
+  `restored` (last reported position after an unconfirmed command).
 - The profile source of every D2-01 device (gateway profile or EEP table).
 
 ## Debug logging
@@ -216,6 +232,34 @@ EURID and known serial number with `<gateway-id>`. Setup warnings mask the
 configured EURID. If the gateway reports a different EURID, the error shows
 only its last four characters. Gateways before WebUI 2026 use the EURID as
 their default password.
+
+### What the page in the sidebar logs
+
+With debug logging the page writes what it does as well:
+
+| Line | Content |
+| --- | --- |
+| `OPUS page command … asked` | Which command a tab has sent, with its fields |
+| `OPUS page command … done` / `refused` / `failed` | How it ended, after how many milliseconds, the error code and what caused it |
+| `OPUS page error in the browser` | An error in the scripts of the page: tab, kind, script with line and column, browser |
+| `OPUS backup job …` | Every line of the log a backup, check or restore shows on the page |
+| `Blind times`, `Repeater trial`, `Button search`, `System check`, `Support package`, `Automatic backup` | The steps of these features, and what they are waiting for |
+| `Unexpected changes` | What the warning about changes found, which values it left out because the gateway has no newer reading, and whether it sent a notification |
+| `Health sensor` | What the sensors behind the phone message found out at each look |
+
+Whether the message reached your phone is not in this log: the trace of the automation
+shows whether it ran.
+
+To find an error, open the page first, turn on debug logging, reproduce the error and
+turn it off again. An error in the browser is logged again if it happens again after a
+minute.
+
+Of a field only its length or number of entries is logged unless its value is known to
+be harmless, so a password, a note or the text of a support package is not in there. IDs
+of gateways become `<gateway-id>`, and of an address that is no device of your gateway
+only the last four characters stay. The error of a file that could not be read is logged
+without its text, which can quote the file. The lines of backup jobs name your devices
+and rooms. Read the log before you attach it to an issue.
 
 For persistent logging add to `configuration.yaml`:
 

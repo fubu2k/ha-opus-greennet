@@ -2,9 +2,9 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'beta/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'beta/**']
   workflow_dispatch:
   schedule:
     - cron: "17 6 * * 1"
@@ -150,6 +150,21 @@ jobs:
               tests/test_coordinator_requests.py \
               tests/test_coordinator_commands.py || exit 1
           done
+
+  page-scripts:
+    runs-on: ubuntu-24.04
+    name: Page scripts (ESLint)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned checks
+        # package-lock.json pins every version and its hash; no install scripts run.
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Check the page scripts
+        run: npm run lint
 
   validate-reference:
     runs-on: ubuntu-24.04

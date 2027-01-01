@@ -96,6 +96,7 @@ class OpusGreenNetAutoLock(OpusGreenNetEntity, LockEntity):
         gateway_device_id: str,
         device: EnOceanDevice,
     ) -> None:
+        """Initialize the lock."""
         super().__init__(coordinator, eag_id, gateway_device_id, device)
         self._attr_unique_id = f"{eag_id}_{device.device_id}_autolock"
         # Answer requested in Home Assistant but not sent yet (settling).
@@ -151,10 +152,10 @@ class OpusGreenNetAutoLock(OpusGreenNetEntity, LockEntity):
         request = self._requests
         self._desired = allowed
         self.async_write_ha_state()
-        await asyncio.sleep(LOCK_SETTLE_SECONDS)
-        if request != self._requests:
-            return  # replaced by a newer request
         try:
+            await asyncio.sleep(LOCK_SETTLE_SECONDS)
+            if request != self._requests:
+                return  # replaced by a newer request
             snapshot = self._device.snapshot_channel_state(DEFAULT_CHANNEL)
             await self._coordinator.async_set_handle_unlock(
                 self._device.device_id, allowed=allowed

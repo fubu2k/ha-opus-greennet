@@ -34,6 +34,11 @@ from custom_components.opus_greennet import (
 )
 from custom_components.opus_greennet.const import EEP_MAPPINGS
 from custom_components.opus_greennet.enocean_device import EnOceanDevice
+from custom_components.opus_greennet.find_actuator import (
+    ISSUE_NOT_RESTORED,
+    FindResult,
+)
+from tests.source_files import core_modules
 
 INTEGRATION = Path(__file__).resolve().parents[1] / "custom_components/opus_greennet"
 STRINGS = json.loads((INTEGRATION / "strings.json").read_text(encoding="utf-8"))
@@ -68,7 +73,7 @@ def _key_paths(value: object, prefix: tuple[str, ...] = ()) -> set[tuple[str, ..
 def _string_arguments(function_names: set[str], keyword: str) -> set[str]:
     """Collect literal keys passed positionally or as ``keyword=`` in the code."""
     keys: set[str] = set()
-    for module in INTEGRATION.glob("*.py"):
+    for module in core_modules():
         tree = ast.parse(module.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
@@ -117,7 +122,7 @@ def test_raised_exception_keys_are_translated() -> None:
     # Entity translation keys are also passed as translation_key=; restrict to
     # keys that are not entity names.
     entity_keys = {key for platform in STRINGS["entity"].values() for key in platform}
-    exception_keys = used - entity_keys
+    exception_keys = used - entity_keys - {"room_area"}
     assert exception_keys
     assert exception_keys <= set(STRINGS["exceptions"]), exception_keys - set(
         STRINGS["exceptions"]
@@ -140,7 +145,7 @@ def test_raised_exceptions_supply_every_message_placeholder() -> None:
     }
     helper_supplies = {"device_id", "reason"}  # coordinator.request_error()
     checked: set[str] = set()
-    for module in INTEGRATION.glob("*.py"):
+    for module in core_modules():
         for node in ast.walk(ast.parse(module.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.Call):
                 continue
@@ -187,13 +192,21 @@ def _flow_keys(nodes: list[ast.AST]) -> tuple[set[str], set[str]]:
 
 def test_config_flow_errors_and_aborts_are_translated() -> None:
     tree = ast.parse((INTEGRATION / "config_flow.py").read_text(encoding="utf-8"))
-    # The subentry flow (adding a device) has its own strings, checked below.
-    subentry = [
-        node
-        for node in tree.body
-        if isinstance(node, ast.ClassDef) and node.name == "AddDeviceSubentryFlow"
-    ]
-    errors, aborts = _flow_keys([node for node in tree.body if node not in subentry])
+
+    def _class(name: str) -> list[ast.AST]:
+        return [
+            node
+            for node in tree.body
+            if isinstance(node, ast.ClassDef) and node.name == name
+        ]
+
+    # The subentry flows and the options flow have their own strings, checked below.
+    subentry = _class("AddDeviceSubentryFlow")
+    finding = _class("FindActuatorSubentryFlow")
+    options = _class("OpusGreenNetOptionsFlow")
+    errors, aborts = _flow_keys(
+        [node for node in tree.body if node not in (*subentry, *finding, *options)]
+    )
     # _abort_if_unique_id_configured() and async_update_reload_and_abort()
     # use the standard reasons.
     aborts |= {"already_configured", "reauth_successful", "reconfigure_successful"}
@@ -212,7 +225,8 @@ def test_config_flow_errors_and_aborts_are_translated() -> None:
             if isinstance(node, ast.AsyncFunctionDef)
             and node.name.startswith("async_step_")
             # These steps only route to a step with a form.
-            and node.name not in {"async_step_reauth", "async_step_zeroconf"}
+            and node.name
+            not in {"async_step_reauth", "async_step_zeroconf", "async_step_rooms"}
         }
 
     steps = _steps("OpusGreenNetConfigFlow")
@@ -220,7 +234,8 @@ def test_config_flow_errors_and_aborts_are_translated() -> None:
     # The options flow has its own strings.
     assert _steps("OpusGreenNetOptionsFlow") == set(STRINGS["options"]["step"])
     for texts in STRINGS["options"]["step"].values():
-        assert set(texts["data"]) == set(texts["data_description"])
+        # The menu has no fields.
+        assert set(texts.get("data", {})) == set(texts.get("data_description", {}))
     for step in steps:
         texts = STRINGS["config"]["step"][step]
         # A step without input fields (the certificate confirmation) has no
@@ -229,12 +244,28 @@ def test_config_flow_errors_and_aborts_are_translated() -> None:
             step
         )
 
+    assert _flow_keys(options) == (set(), set(STRINGS["options"]["abort"]))
+
     sub_errors, sub_aborts = _flow_keys(subentry)
     sub_errors |= {error for _, error in config_flow._ADD_DEVICE_ERRORS.values()}
     device = STRINGS["config_subentries"]["device"]
     assert sub_errors == set(device["error"])
     assert sub_aborts == set(device["abort"])
     assert set(device["step"]) == {"user"}
+
+    # The results of a search are the error and abort keys of its dialog.
+    results = {result.value for result in FindResult} - {FindResult.FOUND.value}
+    aborting = {FindResult.RUNNING.value, FindResult.NOT_RESTORED.value}
+    find = STRINGS["config_subentries"]["find_actuator"]
+    _, find_aborts = _flow_keys(finding)
+    assert set(find["error"]) == results - aborting
+    assert set(find["abort"]) == find_aborts | aborting
+    # "finish" only closes the dialog.
+    assert set(find["step"]) == _steps("FindActuatorSubentryFlow") - {"finish"}
+    for texts in find["step"].values():
+        assert set(texts.get("data", {})) == set(texts.get("data_description", {}))
+    for state in ("on", "off", "dimmed"):
+        assert f"{ISSUE_NOT_RESTORED}_{state}" in STRINGS["issues"]
 
 
 def test_services_yaml_matches_service_strings() -> None:

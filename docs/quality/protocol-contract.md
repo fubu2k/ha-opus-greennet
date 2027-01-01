@@ -22,19 +22,29 @@ software, logs and recorded device lists of a gateway with firmware 1.21.30
   self-signed certificate pinned by its SHA-256 fingerprint
   (`certificate_fingerprint`), user login and token. `GET /auth/setup-status`
   (no login) tells the generation apart. Source: vendor description of the
-  ConfigTool. WebUI 2026 is awaiting hardware verification. **[Ref][Code][Test]**
+  ConfigTool. **[Ref][Code][Test]**
+  - [Field report on v1.2.0](https://github.com/kegelmeier/ha-opus-greennet/issues/170#issuecomment-7823307187)
+    confirmed migration from 8080 to 443, certificate pinning, login as
+    Installateur, motion events, D2-01 switching and reconnection after a
+    reboot. The [corrected report](https://github.com/kegelmeier/ha-opus-greennet/issues/170#issuecomment-7883529423) confirms firmware 2.1.002 and API 2.6.9.0 after the WebUI update.
+    This report covers neither onboarding nor measurement corrections.
+    The [Core API](https://docs.digital-concepts.eu/api/en/basis/index.html#get-apicoredevicesidkeyoverrides)
+    documents no separate capability flag for the corrections endpoint.
+    Keep the firmware check independent of WebUI detection and API version.
   - The MyOPUS app uses `POST /auth/login` with
     `{"username", "password"}` and answers `{"token": "..."}`; the token is sent
     as `Authorization: Bearer <token>`. The device and system routes are under
     `/api/core`. [MyOPUS protocol findings](https://github.com/kegelmeier/ha-opus-greennet/issues/170)
-  - **[Assumption]** `/api/core/system/info` carries the EURID as before.
-    `/api/core/system/uptime` is inferred from the route prefix. If the gateway
+  - The [Core API](https://docs.digital-concepts.eu/api/en/basis/index.html)
+    documents `/api/core/system/info` and `/api/core/system/uptime` for firmware
+    2.1.002 and newer (§4.1). **[Ref]** If an earlier gateway
     reports that uptime is unsupported, setup continues and the health check
     uses `/api/core/system/info`. **[Code][Test]**
   - Token lifetime 30 days, extended by use (vendor text); the renewal is not
     known. The token is kept in memory only. HTTP 401 with a token: the token is
     dropped, the request is not repeated (`OpusTokenExpiredError`, a connection
-    error); the next request logs in again. HTTP 403: `OpusAuthError`. A login
+    error); the next request logs in again. HTTP 403 on a Core request raises
+    `OpusPermissionError` and keeps the token. A login
     answered 401/403: `OpusAuthError` (re-authentication). A different
     certificate: `OpusCertificateError` (an `OpusAuthError`), confirmed by the
     user in the flow before credentials are sent to it.
@@ -71,16 +81,28 @@ software, logs and recorded device lists of a gateway with firmware 1.21.30
 |-----------------|-----|-------|
 | `GET /system/info` | Config flow, setup, refresh every 30 min (with the device list; versions, `receiveCounter`, `averageDbm`) | `systemInfo.eurid` = EAG identifier; also version, serial number, base ID and the HomeKit setup code (redacted in diagnostics) **[HW]**. `systemInfo.temperatureSetpointLowerLimit` / `…UpperLimit` (numbers, left out when not set; REST API 4.1, firmware 2.1.002 or later) narrow the setpoint range of the heating zones; a refresh without a limit lifts it **[Ref][Code][Test]** |
 | `GET /system/uptime` | Setup, health check every 60 s | `systemUptimeResponse.uptime` in seconds; a decrease means a gateway restart **[HW][Code][Test]** |
-| `GET /devices` | Setup, device list refresh every 30 min | Same device objects as the stream snapshot **[HW]** |
+| `GET /devices` | Setup, device list refresh every 30 min, system check on request (without `refresh`, so no radio), opening the dialog *Gateway rooms as areas* | Same device objects as the stream snapshot **[HW]**. `location` (optional free text, REST API 5.4) is the room of a device. The dialog reads the rooms of known devices only and applies nothing else; no field or an empty value means no room there. In the other lists a missing field keeps the known room **[Ref][Code][Test]**; not yet seen on a gateway |
 | `GET /devices/stream` | Event stream | See §3 **[HW]** |
 | `GET /devices/{id}` | Late discovery of a device that sends telegrams but was missing from the list | Retried at most once per hour per device **[Code][Test]** |
 | `PUT /devices/{id}/state` | Commands, status queries | Body `{"state": {"functions": [...]}}`; answers in ~30 ms **[HW]** |
+| `GET /devices?category=Heating` | Thorough backup | Query even if the device list appears to have no zones. A failure only leaves a gap when the list could include a zone, including unknown profiles or skipped entries. See [field reports](lessons-learned.md#thorough-backup-on-firmware-12131) **[Code][Test]** |
+| `GET /devices/{id}` after failed radio reads | Thorough backup | For an actuator listed with `WrongSecureCode` and no successful parts, check the status once without radio. Only a matching device ID and another `WrongSecureCode` confirm the diagnosis. A timeout still stops further reads of that actuator **[Code][Test]** |
 | `GET/PUT /devices/{id}/configuration` | Services (ReCom) | Several seconds over the radio (8 s observed) **[HW]**. A **text value** is accepted too (`{"key": "ledColor", "value": "green"}`), changed on the device and confirmed by reading back (`ledColor` on one D2-01-01, firmware 1.21.30) |
+| `GET /devices/{id}/linkTablesMetadata` | Service (read only, on request) | `maxSize` and `currentLength` of `inbound` and `outbound` (REST API 1.0, section 5.5, firmware 2.1.002 or later) **[Ref]**. Firmware 1.21.30 answers it too, read on a switch, a dimmer and a blind **[HW]**. Other fields are ignored, a missing or invalid number keeps the known value. Section 5.5 names a radio read only for `linkTables` and says nothing for this path, so it is queued like a radio request with the ReCom timeout and never repeated. The action is refused before any request unless `systemInfo.version` names firmware 2.1.002 or newer **[Code][Test]**. Linking on the backup page asks every firmware, before adding a link: `linkTableSupported`, `maxSize`, `supportedEeps` and the keys and rockers in `parameters` of `inbound` decide what may be written; without an answer nothing is added **[Code][Test]** |
 | `GET /devices/{id}/parameters` | Service (ReCom) | **[HW]** |
-| `POST /system/receiveMode` | Buttons *Start learn mode* / *Stop learn mode*, firmware 1.21 or newer only, with write access | Body `{"receiveMode": "learnMode"}` or `"normalMode"` (no envelope, exact spelling), no `baseId`; the answer reports the mode now in force; learn mode ends after 180 s (REST API 4.1). Sent once, never repeated; only the answer to the newest request changes what is shown, and an answer arriving after unloading changes nothing **[Code][Test]**. On 1.21.30 `learnMode` and `normalMode` were each answered with HTTP 200 and the new mode, and `GET` read the same mode back; the end after 180 s was not observed **[HW]** |
 | `GET /devices/{id}/keyOverrides` | Service (read only, on request) | Object per measurement with `factor`, `offset`, `decimalPlaces`, `unit` (REST API 1.0, section 5.5, firmware 2.1.002 or later). Only these four fields with a value of the documented type are passed on; an invalid field is left out, a missing block reads as no corrections. Queued like a radio request with the ReCom timeout, because the documentation does not say whether the gateway asks the device. Firmware 1.21.30 answers HTTP 400 with code 2000 (unknown path) **[HW]**, so the action is refused before any request unless `systemInfo.version` names firmware 2.1.002 or newer (first three dotted numbers; no version, older or unknown means refused) **[Code][Test]**. `PUT` replaces the whole list and is not used **[Ref][Code][Test]** |
+| `POST /system/receiveMode` | Buttons *Start learn mode* / *Stop learn mode*, firmware 1.21 or newer only, with write access | Body `{"receiveMode": "learnMode"}` or `"normalMode"` (no envelope, exact spelling), no `baseId`; the answer reports the mode now in force; learn mode ends after 180 s (REST API 4.1). Sent once, never repeated; only the answer to the newest request changes what is shown, and an answer arriving after unloading changes nothing **[Code][Test]**. The assistant on the backup page starts it the same way, reads it with `GET` 182 s later and sends `normalMode` once if it is still on, also if write access was turned off meanwhile **[Code][Test]**. On 1.21.30 `learnMode` and `normalMode` were each answered with HTTP 200 and the new mode, and `GET` read the same mode back; the end after 180 s was not observed **[HW]** |
+| `PUT /devices/{id}/linkTables`, `POST /devices/{id}` with `friendlyId` and, before firmware 2.x, `deviceId` | Gateway restore of the backup page (administrator, write access, after a check) | Sent once, never repeated, then read back; the link table sent is the present one plus the saved links **[Code][Test]**. Linking a wall switch or sensor on the page sends the present `inbound` list plus or minus the chosen links, a new one with every function the device names, because the gateway sets a missing one to 0; `outbound` is not sent **[Code][Test]**, not yet tried on a gateway. Firmware 1.21.30 answers a name without `deviceId` in the body with status 400 (`missing device ID`) and keeps room, settings and links when it is sent **[HW]**. On one D2-01-01 with firmware 1.21.30, `PUT linkTables` replaced each list (`inbound`, `outbound`) that was sent and kept one that was left out: an entry went away only with an explicit empty list **[HW]**. The page itself never sends an empty list, because the ConfigTool avoids it for some actuators **[Code][Test]**; whether it does harm through the gateway is open **[Assumption]**. Link tables and names on 2.x **[Assumption]** |
 | `GET /devices/{id}/linkTables` | Service (ReCom, read only) | Same structure as the `linkTables` block of the device object plus `lastUpdateTime`; `outbound` names the gateway itself **[HW]** |
-| `POST /devices/{id}` | Taking over a found device (Repairs, after the user submits the form) | Body `{"device": {"operable": true, "friendlyId": "<name>"}}` and nothing else (REST API 5.4: any other field is code 2005); sent once, never repeated; the `device` object of the answer is applied like a list entry **[Ref][Code][Test]**; on firmware 1.21.x **[Assumption]** |
+| `DELETE /devices/{id}` | Separate opt-in after local removal | Warn about host deletion including all associated devices before the first confirmation. A 3804 stops the flow. Only a 3808 and a second confirmation permit `forceDelete=true` (REST API §5.4) **[Code][Test]** |
+| `POST /devices` | Add by IoT label with write access on WebUI 2026 | Send once after checking a complete device list for the normalized ID, including devices awaiting adoption (REST API §5.4) **[Code][Test]** |
+| `POST /devices/{id}` | Taking over a found device (Repairs or the assistant on the backup page, with write access and after the user chose the device and submitted the form) | Body `{"device": {"operable": true, "friendlyId": "<name>"}}` and nothing else (REST API 5.4: any other field is code 2005), before firmware 2.x also `deviceId`, which 1.21.30 requires for a name **[HW]**; sent once, never repeated; the `device` object of the answer is applied like a list entry **[Ref][Code][Test]**; on firmware 1.21.x **[Assumption]** |
+
+Some gateways list their own EURID in the device inventory. Exclude that entry
+from discovery, adoption and restore targets. For restore, compare device IDs
+case-insensitively and require a matching, well-formed EEP. A single-device
+reply must identify the requested device before planning writes or confirming
+them. A different ID must never redirect a write. **[Code][Test]**
 
 The device object of `GET /devices` and of the stream snapshot carries the same
 `linkTables` block for actuators (37 of them in the recorded list), without a
@@ -91,6 +113,10 @@ model, `protocol.link_tables`). An empty object or a missing block means
 a table with an `outbound` side and no `inbound` list is a read table with no
 wall switch (0 links). That the gateway omits an empty `inbound` list is
 inferred from the recorded list, not from documentation **[HW][Test]**. The
+block of the device list has no time of its own in the recorded list; a
+`lastUpdateTime` in it is taken over where a gateway sends one **[Code][Test]**.
+The link plan page is built from this block alone and sends no request; links
+to a configured gateway are left out of it **[Code][Test]**. The
 gateway's own address is masked (`gateway`) in the service response, and the
 diagnostics download redacts all device addresses **[Code][Test]**.
 
@@ -122,9 +148,13 @@ pretty-printed JSON documents back to back without delimiters
    `telegram.deviceId`, `friendlyId`, `timestamp`, `direction` (`from` = device
    report, `to` = command sent by the gateway), `functions` (list; per-function
    `channel` on multi-channel actuators) and `telegramInfo` (`dbm`, `rorg`,
-   `data`, `status`). **[HW]**
+   `data`, `status`). **[HW]** The lower four bits of `status` (hexadecimal
+   text) count the repeaters: 0 is direct, 1 and 2 are repeated (list of
+   telegrams on firmware 1.21.30). Any other value is treated as unknown.
+   **[HW][Code][Test]**
    **Framing (phase 3).** The client requests
-   `?delimited=newLine&output=singleLine`. `delimited=newLine` alone was
+   `?delimited=newLine&output=singleLine&duplicates=true` (`duplicates`: see
+   section 13.2). `delimited=newLine` alone was
    verified on OPUS-IQ-DOT 1.21.30 (one document per line, CRLF terminator,
    device list about 90 KB instead of 150 KB, same telegram fields; hardware
    evidence of phase 2) **[HW]**. The gateway REST API documentation (section
@@ -137,7 +167,7 @@ pretty-printed JSON documents back to back without delimiters
    parameters answers in the legacy or pretty-printed format;
    the same splitter reads both (blank lines, LF/CRLF and a last document
    without terminator are accepted). Any status other than 200 on the request
-   with the parameter (except 401/403 and 429) gets one plain request in the
+   with the parameter (except 401/403, 429 and the stream limit 409 with code 8700) gets one plain request in the
    same attempt; the plain stream is kept once it delivered a document.
    Timeouts and connection errors never switch. A gateway restart (falling uptime) offers the parameter
    again. A stream that ends inside a document raises
@@ -145,8 +175,9 @@ pretty-printed JSON documents back to back without delimiters
    one unfinished document (8 MB) plus the documents of one network chunk.
    **[Code][Test]**; behaviour on firmware other than 1.21.30 is not verified.
 3. Observed behaviour **[HW]**:
-   - status replies that do not change state are not streamed (the gateway's
-     own HomeKit status sweeps appear only as `to` "query status" telegrams);
+   - without `duplicates=true`, status replies that do not change state are not
+     streamed (the gateway's own HomeKit status sweeps then appear only as `to`
+     "query status" telegrams);
    - dimmers report an interim `dimValue: "invalid"` before the final value;
    - rocker telegrams of actuators with integrated rockers (`buttonA0`
      `pressed`/`released`) are streamed;
@@ -167,10 +198,20 @@ pretty-printed JSON documents back to back without delimiters
    and a repair notice explains the deletion. Registry entries, unique IDs and
    entity IDs stay; only **Delete** in Home Assistant removes them. A missing
    or false `deleted` changes nothing. A later device object or device list
-   for the same ID makes it available again; a 30 min list requested before
-   the deletion does not. **[Code][Test]**
+   for the same ID restores availability after applying the new readings.
+   The integration cancels queued commands on deletion and does not replay
+   pre-deletion values when the device returns. A periodic list requested
+   before the deletion cannot bring it back. **[Code][Test]**
 5. Silent streams are reopened after 15 minutes without data (aiohttp
    `sock_read`); the reopened stream resynchronises. **[Code][Test]**
+   TCP keepalive on the stream socket (60 s idle, then 3 probes 10 s apart)
+   ends a connection that is silently dropped on the way after about 90 s; it
+   is reopened like any lost stream. A proxy that accepts the connection
+   itself or a hanging gateway process still acknowledges TCP: there the
+   15 minutes apply. Where the platform lacks the options, too.
+   **[Code][Test]** In one 30 s observation on firmware 1.21.30 the gateway
+   sent nothing between documents (longest silence 14 s) **[HW]**; whether it
+   sends anything during longer silence is not known.
 
 ## 4. Availability (A1–A3 of the former contract, adapted)
 
@@ -202,6 +243,12 @@ pretty-printed JSON documents back to back without delimiters
   queue. **[Code][Test]**
 - A queued background status check is dropped before sending if feedback or a
   newer command made it unnecessary (`superseded`). **[Code][Test]**
+- A rejected repeat of an accepted blind movement preserves the original
+  status checks. Rejecting a command on another channel also leaves those
+  checks intact. **[Code][Test]**
+- A delayed status check whose timer fires while the previous check of the
+  same channel is in flight is sent after that one; it is not lost.
+  **[Code][Test]**
 - Error mapping: gateway error status → `request_rejected` (and
   `device.last_command_error`); timeout after sending → `request_timeout`
   (outcome unknown, no availability change); connection failure →
@@ -217,7 +264,7 @@ Format `{"state": {"functions": functions}}`; values are always strings.
 | Action | functions |
 |--------|-----------|
 | Switch on/off | `[{"key": "switch", "value": "on"/"off"}]` |
-| Dimmer on without brightness | `[{"key": "dimValue", "value": "100"}, ramping]` |
+| Dimmer on without brightness | `[{"key": "dimValue", "value": str(b)}, ramping]`; `b` is the current brightness when the dimmer is on, otherwise the last reported brightness above 0, `100` without one |
 | Dimmer off | `[{"key": "dimValue", "value": "0"}, ramping]` |
 | Dimmer brightness | `[{"key": "dimValue", "value": str(max(1, round(brightness_to_value((1, 100), b))))}, ramping]`; HA brightness 0 → off |
 
@@ -238,6 +285,11 @@ Channel selector: `{"key": "channel", "value": str(channel)}` is prepended when
 `channel > 0` or the device has more than one channel; climate commands never
 send it. **[Code][Test]**
 
+Received channel indexes are accepted from 0 to 31 (`MAX_CHANNEL_ID`, the
+range of the five-bit EEP channel field). A larger index, in a channel
+selector or on a single function, is treated like a malformed selector: the
+functions are dropped and no channel is created. **[Code][Test]**
+
 ## 7. Device list and telegram semantics
 
 - Device list entries: state from `states` (list of `{key, value, channel?}`),
@@ -252,8 +304,9 @@ send it. **[Code][Test]**
   end cover travel estimates on position feedback and clear
   `last_command_error` on operational feedback. **[Code][Test]**
 - `to` telegrams of other controllers are applied optimistically (state keys,
-  `channel`, `stop` only; `query` is ignored), start cover travel estimates and
-  schedule status checks after 5 and 20 s (covers: 10 and 20 s after the
+  `channel`, `stop` only; `query` is ignored), start cover travel estimates
+  (`repositioning` selects the way of a reference run; it is not stored and not
+  compared for the echo below) and schedule status checks after 5 and 20 s (covers: 10 and 20 s after the
   estimate). While this integration's own command to a device awaits its
   acknowledgement, `to` telegrams for that device are ignored; within 2 s after
   the acknowledgement, a `to` telegram with the same target state (channel,
@@ -276,9 +329,25 @@ send it. **[Code][Test]**
   **[HW][Upstream note][Code][Test]**
 - Diagnostics show per cover channel `position_origin`: `device list`,
   `reported` (device report or `device` document), `estimated` (foreign
-  command or entity estimate after an acknowledgement) or `assumed` (travel
-  estimate ended after movement time + 5 s without a report). `unknown`
+  command, entity estimate after an acknowledgement, or the interpolated
+  position after Stop), `assumed` (travel
+  estimate ended after movement time + 5 s without a report) or `restored`
+  (last reported position after a command without a report: 30 s after the
+  travel estimate, 120 s after the command without a movement time or after
+  an acknowledged Stop). `unknown`
   changes neither the position nor its origin. **[Code][Test]**
+- Unconfirmed `dimValue` estimates (from entity commands or foreign `to`
+  telegrams) expire 30 s after the command, restoring the last reported
+  brightness and on/off state and logging a warning; valid `dimValue` feedback
+  on the channel confirms the command and cancels the expiry timer, and a
+  gateway outage or device removal clears the estimate without sending
+  anything. A newer switch report takes precedence for on/off state even
+  when brightness is still unconfirmed. When commands overlap, only the
+  most recent command can revert the on/off estimate. **[Code][Test]**
+- The brightness restored by switching on (`last_reported_brightness`, per
+  channel) comes from `dimValue` feedback and the device list only. Estimates,
+  their expiry and a reported 0 leave it unchanged. It is kept in memory and not
+  across a restart of Home Assistant. **[Code][Test]**
 
 ## 8. Entity inventory and identities (A5, unchanged)
 
@@ -318,9 +387,10 @@ had registered. **[HW][Test]**
   notice **[Code][Test]**.
 - The config flow never sends credentials in clear text to a TLS service. The
   ports 443 and the port of a configured WebUI 2026 gateway are not tried over
-  plain HTTP, and any other port except the default 8080 is first asked
-  without credentials (`GET /auth/setup-status`, certificate handshake); only
-  when no WebUI 2026 gateway answers there is the plain-HTTP read made
+  plain HTTP. Manual setup checks `GET /auth/setup-status` without
+  credentials on port 443 for default port 8080, or on the custom port entered.
+  Ambiguous HTTPS replies stop the flow. Legacy entries require confirmation
+  before using an address announced over mDNS
   **[Code][Test]**.
 - A running entry of the earlier generation whose gateway fails three health
   probes in a row is asked, at most every ten minutes, whether a WebUI 2026
@@ -332,6 +402,7 @@ had registered. **[HW][Test]**
 ## 10. Services (public, unchanged)
 
 `opus_greennet.get_device_configuration` (response only),
+`opus_greennet.get_device_link_table_capacity` (response only, read only),
 `opus_greennet.set_device_configuration`, `opus_greennet.get_device_parameters`
 (response only), `opus_greennet.get_device_link_tables` (response only; the
 gateway's own EURID in the answer is replaced by `gateway`, and no write action
@@ -360,12 +431,15 @@ checked **[Code][Test]**.
   2.1.002 and later (REST documentation 5.7): the gateway sends one when a
   device is created, changed or deleted, and a deleted device carries
   `"deleted": true`. **[Ref]** Not observed on firmware 1.21.x. The
-  integration applies such a document like a device list entry (§3) and does
-  not read `deleted` yet. **[Code]**
+  integration handles `deleted: true` as a removal notice and preserves
+  the local device and its entity IDs (§3). **[Code][Test]**
 - Taking over a found device (`POST /devices/{id}` with `operable: true`): taken
   from the REST API documentation for firmware 2.1.002 or newer; whether
-  firmware 1.21.x reports found devices with `operable: false` and accepts the
-  request is open.
+  firmware 1.21.x accepts the request is open. Firmware 1.21.30 lists found
+  devices with `operable: false` and without `friendlyId`; those not taken over
+  stay in `GET /devices` after learn mode (24 minutes observed).
+  `GET /devices/{id}` answers 404 for them (code 3100) unless `?newDevice=true`
+  is added **[HW]**.
 - Text writes of `operationMode`, `functionExternalInput`, `functionRockerA/B`
   and `ledChannel`, a text write on other device types, and the answer to an
   invalid text value (only `ledColor` on one D2-01-01 was verified).
@@ -417,18 +491,29 @@ No credentials, device addresses or serial numbers belong in this document.
   default. The code reads it with the default `false`
   (`getParameterBooleanValue("duplicates", false, ...)` in `DevicesHandler`).
   **[GW]**
-- The integration does not set `duplicates`, `direction` or `levelOfDetail`
-  (only `delimited=newLine` and `output=singleLine`, section 3). Reason for
-  `duplicates`: identical button telegrams may be separate events. With the
-  gateway default `false`, repeated identical presses (`buttonB0` `pressed` and
-  `released` several times in a row) still arrive one by one in the Home
-  Assistant history of the button event entities over several days, so the
-  default does not swallow them. **[HW]** Setting `duplicates=true` is not
-  needed for this and would change what the stream delivers without a proven
-  benefit.
-- **[Assumption]** Which telegrams `duplicates=false` does suppress is not
-  known. The behaviour for repeated identical telegrams other than button
-  presses (for example sensor values) was not examined.
+- With the default `false`, firmware 1.21.31 leaves out a report that repeats
+  the known value: the answer of a resting D2-05-02 blind to a status query
+  arrived only on a parallel stream with `duplicates=true` (issues #187 and
+  #202). A report after an interim `unknown` counts as a change and arrives on
+  both. **[HW]**
+- The integration sets `duplicates=true`, so that a status query can correct
+  the state after a missed command. It does not set `direction` or
+  `levelOfDetail`. **[Code][Test]**
+- Repeated identical button presses arrive one by one with the default `false`
+  (firmware 1.21.30, button event entities over several days). **[HW]**
+  Identical button telegrams may be separate events, so the integration does
+  not filter them.
+- `duplicates=true` does not repeat button telegrams: on firmware 1.21.31 both
+  streams, read in parallel, delivered the same 130 events in the same order,
+  among them 38 `pressed` and 38 `released` of four F6-02-01 rockers (short,
+  rapid and held presses, one release received through a repeater). **[HW]**
+  Other firmware was not tested.
+- A Becker D2-05-02 motor that is moving reports `unknown` once and then
+  answers a status query with its **target**, 16 to 18 s before it arrives
+  (firmware 1.21.31, two full runs, issue #187). The answer shows that the
+  command was received, not that the blind arrived, and it ends the movement
+  estimate early. The integration's own checks run after the estimated travel;
+  without a travel time the first one runs 5 s after the command. **[HW]**
 
 ### 13.3 `transmitModes` per function
 
@@ -442,9 +527,16 @@ No credentials, device addresses or serial numbers belong in this document.
 - The profiles define these switches per function (their values are not
   readable in the gateway software). **[Assumption]** Whether and how the stream applies them, and how
   they relate to the `duplicates` parameter, is not proven.
-- The integration reads `transmitModes` only for the two RWM value slots
-  (section 7, `protocol.rwm_transmit_modes`); it does not evaluate the button
-  flags. **[Code][Test]**
+- The integration reads state from `transmitModes` only for the two RWM value
+  slots (section 7, `protocol.rwm_transmit_modes`). The switches are shown read
+  only as a diagnostic sensor and in the diagnostics download
+  (`protocol.transmit_modes`); they never influence events or state. A missing
+  switch stays unknown, and a list without switches keeps the known ones.
+  **[Code][Test]**
+- The vendor's REST documentation (firmware 2.1.002 or newer, sections 5.4 and
+  5.5) lists the same three Boolean switches in the device object without
+  explaining them. When writing, a missing switch counts as `false`; the
+  integration never writes them.
 
 ### 13.4 `deviceHealth`
 
@@ -496,11 +588,13 @@ No credentials, device addresses or serial numbers belong in this document.
   to five per minute and address, plus a limit per user. Browser sessions
   last 8 hours, app tokens 30 days; sessions can be ended one by one in the
   WebUI. **[Ref]**
-- Integration today: a login answered 401 or 403 raises `OpusAuthError`
-  (reauthentication); every other non-2xx login answer fails like any HTTP
-  error, without its own handling. A 403 on an API call is treated like a
-  rejected credential. No logout is sent. The request that met an error is
-  never repeated. **[Code][Test]**
+- Login 401/403 requires reauthentication. A 409 asks the user to finish
+  gateway setup and a 503 indicates startup. A 429 delays new login attempts
+  to the same host and port across validation and setup retries for the
+  lifetime of Home Assistant. Each client owns its own token. A Core API 403
+  reports insufficient permissions. Validation, unload and shutdown end
+  authenticated sessions with a best-effort logout. Failed commands are
+  never replayed. **[Code][Test]**
 
 ### 14.3 Roles
 
@@ -568,7 +662,7 @@ earlier firmware the same routes without the prefix are avoided as well
 | Network and radio writes of the Base API | Restart the gateway, the WLAN interface or services |
 | `PUT /api/core/devices/discover` | Starts a device search |
 
-Further documented writes (learn mode, adding, adopting or deleting a device,
-`learnIn`, measurement corrections, writing link tables) are not used either.
+Further documented writes (`learnIn`, measurement corrections) are not used either. Link
+tables are written only by the gateway restore (section 2).
 `GET /api/base/system/release/status` returns only a result code, not a
 version, so it is no basis for a firmware check. **[Ref][Code]**

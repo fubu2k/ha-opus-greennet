@@ -1,6 +1,6 @@
 {
   "config": {
-    "flow_title": "{host}",
+    "flow_title": "{name}",
     "step": {
       "user": {
         "title": "Opus GreenNet Bridge",
@@ -20,7 +20,7 @@
       },
       "reauth_confirm": {
         "title": "Connect to gateway {eag_id}",
-        "description": "Enter the address and API credentials of gateway {eag_id}. Gateways set up with an earlier version of this integration were connected through MQTT; this version connects to the gateway directly. The gateway could not be found in the local network with its default credentials, so enter its address once, or the password if you changed it. All devices and entities are kept.",
+        "description": "Reconnect to gateway {eag_id}. Your devices and entities will be kept. After upgrading to WebUI 2026, enter port 443 and the username and password you use to sign in to the web interface. The old API password is often the gateway EURID.",
         "data": {
           "host": "Host",
           "port": "Port",
@@ -36,7 +36,7 @@
       },
       "reconfigure": {
         "title": "Change the connection to gateway {eag_id}",
-        "description": "Update the address or API credentials of gateway {eag_id}.",
+        "description": "Update the address or API credentials of gateway {eag_id}. After upgrading to WebUI 2026, enter port 443 and the username and password you use to sign in to the web interface. The old API password is often the gateway EURID.",
         "data": {
           "host": "Host",
           "port": "Port",
@@ -57,25 +57,40 @@
       "certificate_new": {
         "title": "Confirm the gateway certificate",
         "description": "The gateway at {host} uses WebUI 2026 and presents a self-signed certificate that Home Assistant cannot check. It will be remembered, and later connections accept only this certificate. Nothing was sent to the gateway yet. Fingerprint (SHA-256): {fingerprint}. Continue only if this is your gateway; compare the fingerprint with the one in the gateway's web interface if you can."
+      },
+      "adopt_address": {
+        "title": "Use the new gateway address?",
+        "description": "An OPUS gateway announced itself at {host} while Home Assistant cannot reach the gateways below. If you choose one of them, Home Assistant asks the address with the stored credentials of this gateway only. Gateways before WebUI 2026 send the password unencrypted, so only choose one if you expect it at the new address.",
+        "data": {
+          "announced_gateway": "Which gateway is it?"
+        },
+        "data_description": {
+          "announced_gateway": "If you are not sure, set it up as a new one: then nothing stored is sent."
+        }
       }
     },
     "error": {
       "cannot_connect": "Failed to connect to the gateway. Check the host and port.",
+      "https_unclear": "There was no clear answer on the HTTPS port (443, or the port you entered), so no password was sent. Check that the gateway is switched on and the address is right. If a firewall is in between, allow Home Assistant to reach this port on the gateway, also for a gateway that only uses 8080.",
       "invalid_host": "Enter only the gateway's IP address or host name, without http://, port or path.",
       "host_not_local": "Enter an address in your local network (private, link-local, VPN or the network Home Assistant is in). The gateway only speaks unencrypted HTTP, so public addresses are not supported. If a host name fails, enter the gateway's IPv4 address.",
       "invalid_auth": "The gateway rejected the username or password.",
       "insufficient_role": "The gateway accepted the login, but this user's role (reported role: {role}) may not use the API. Sign in with a user that has the admin role.",
       "unsupported_gateway": "The device at this address did not answer like an OPUS gateway.",
       "setup_required": "The gateway has no user yet. Set up the user in the gateway's WebUI first, then try again.",
+      "address_not_checked": "The address could not be checked, so nothing was changed. Try again, or set it up as a new gateway.",
+      "another_gateway": "The gateway you chose is not at this address, or its password was changed. Nothing was changed. Choose again, or set it up as a new gateway.",
       "wrong_gateway": "This address belongs to a different gateway than {eag_id}.",
-      "unknown": "Unexpected error"
+      "unknown": "Unexpected error",
+      "password_required": "Enter the password for the selected gateway user."
     },
     "abort": {
       "already_configured": "This gateway is already configured. Its connection settings were updated.",
       "reauth_successful": "The gateway connection was updated.",
       "reconfigure_successful": "The gateway connection was updated.",
       "not_ipv4_address": "Only gateways with an IPv4 address are supported.",
-      "not_local_address": "The announced address is not in the local network and is ignored."
+      "not_local_address": "The announced address is not in the local network and is ignored.",
+      "address_updated": "The gateway address was updated."
     }
   },
   "config_subentries": {
@@ -108,6 +123,8 @@
         "unknown_product": "The gateway does not know the product of this label.",
         "friendly_id_taken": "Another device already uses this name. Upper and lower case do not count.",
         "add_device_rejected": "The gateway refused the device (status {status}, code {code}).",
+        "inventory_unavailable": "Could not check the gateway device list. No device was added.",
+        "permission_denied": "The gateway does not allow this user to perform this action.",
         "add_device_result_unknown": "The gateway did not answer. It may have created the device anyway: check the device list in the gateway's web interface before you try again.",
         "invalid_auth": "The gateway rejected the credentials.",
         "login_expired": "The gateway asked for a new login and did not add the device. Try again."
@@ -115,13 +132,93 @@
       "abort": {
         "device_added": "The gateway added the device {friendly_id}. It appears in Home Assistant once the gateway reports it.",
         "entry_not_loaded": "The gateway is not connected. Try again once it is.",
-        "write_access_disabled": "Adding a device writes to the gateway. Enable write access first under Configure."
+        "write_access_disabled": "Adding a device writes to the gateway. Enable write access first under Configure → Write access to device settings."
+      }
+    },
+    "find_actuator": {
+      "initiate_flow": {
+        "user": "Find actuator"
+      },
+      "entry_type": "Actuator search",
+      "step": {
+        "user": {
+          "title": "Find actuator",
+          "description": "Home Assistant switches one actuator over for about two seconds and then restores its previous state, so you can see or hear which one it is.",
+          "menu_options": {
+            "select": "Find an actuator",
+            "exclude": "Exclude actuators"
+          }
+        },
+        "select": {
+          "title": "Choose the actuator",
+          "description": "Switches, sockets and dimmers are listed. Excluded actuators and actuators with locked operation are missing here. Nothing is switched yet.",
+          "data": {
+            "actuator": "Actuator"
+          },
+          "data_description": {
+            "actuator": "The room is shown in parentheses."
+          }
+        },
+        "confirm": {
+          "title": "Switch {name}?",
+          "description": "**{name_markdown}** is switched over for about two seconds and then back.\n\n- Check first what is connected. An alarm siren would sound. A freezer, a server or a machine may not tolerate being switched off or on briefly.\n- Automations can react to the switching.\n- If the actuator does not report its current state, nothing is switched."
+        },
+        "done": {
+          "title": "Actuator switched",
+          "description": "{name_markdown} was switched over briefly and has confirmed its previous state.",
+          "menu_options": {
+            "confirm": "Switch it again",
+            "select": "Choose another actuator",
+            "finish": "Finish"
+          }
+        },
+        "exclude": {
+          "title": "Exclude actuators",
+          "description": "Excluded actuators are never switched by the search. Exclude every actuator that must not be switched even for a moment, for example one with an alarm siren, a freezer or a server. Everything else keeps working as before.",
+          "data": {
+            "excluded": "Excluded actuators"
+          },
+          "data_description": {
+            "excluded": "Tick every actuator the search must never switch."
+          }
+        }
+      },
+      "error": {
+        "find_unsupported": "This actuator is no longer available for the search. Nothing was switched.",
+        "find_locked": "The actuator is locked. Nothing was switched.",
+        "find_excluded": "The actuator is excluded from the search. Nothing was switched.",
+        "find_busy": "A search is still running or has only just ended. Wait a few seconds. Nothing was switched.",
+        "find_unavailable": "The gateway is not reachable. Nothing was switched.",
+        "find_state_unknown": "The actuator did not report its current state. Nothing was switched, because the state to restore would be unknown.",
+        "find_state_changed": "Somebody or something used the actuator just now. Nothing was switched. Try again.",
+        "find_not_sent": "The radio is busy with another request. Nothing was switched. Try again in a moment.",
+        "find_refused": "The gateway refused the command. Nothing was switched.",
+        "find_unconfirmed": "The actuator did not confirm the switching, so it may not have reacted. Its previous state is confirmed.",
+        "find_superseded": "Home Assistant sent this actuator another command while the search was restoring its previous state. That command counts, so the previous state was not restored any further.",
+        "find_changed": "The gateway was not reachable for a while. Meanwhile somebody set the actuator to another brightness. It was left like that; the previous state was not restored.",
+        "find_notice_open": "A notice under Repairs is still open for this actuator, because an earlier search could not confirm its previous state. Check the actuator and dismiss the notice first. Nothing was switched."
+      },
+      "abort": {
+        "entry_not_loaded": "The gateway is not connected. Try again once it is.",
+        "no_actuators": "There is no actuator to search for. Only switches, sockets and dimmers that are neither excluded nor locked can be searched.",
+        "find_running": "{name_markdown} has not confirmed its previous state yet. Home Assistant keeps trying for a moment. If it does not succeed, a notice appears under Repairs.",
+        "find_not_restored": "{name_markdown} did not confirm its previous state. Check the actuator; the notice under Repairs names the state it had.",
+        "exclusions_saved": "The excluded actuators were saved.",
+        "finished": "The search is finished."
       }
     }
   },
   "options": {
     "step": {
       "init": {
+        "title": "Opus GreenNet",
+        "description": "What do you want to do?",
+        "menu_options": {
+          "write_access": "Write access to device settings",
+          "rooms": "Gateway rooms as areas"
+        }
+      },
+      "write_access": {
         "title": "Write access to device settings",
         "description": "**Caution: These settings are written directly to the actuator.**\n\nIncorrect values can:\n\n- cause malfunctions or device failure\n- damage the actuator or connected equipment\n\nOnly enable write access if you understand the effects of the changes.",
         "data": {
@@ -130,7 +227,42 @@
         "data_description": {
           "allow_setting_writes": "Applies to all devices of this gateway. Reading settings is not affected."
         }
+      },
+      "room": {
+        "title": "Which area is this room?",
+        "description": "The gateway has a room named **{room}**. No area has exactly this name. Which one is meant? The choices are the areas its devices are already in, and areas with a similar name. An area is only preselected when most devices of the room are already in it.\n\nDevices of this room per area today (– = no area): {areas}\n\nA name with a + is an area that is not there yet. It is only created if you select a device for it at the end.",
+        "data": {
+          "area": "Area for this room"
+        },
+        "data_description": {
+          "area": "This only sets the suggestion. You choose the devices in the last step."
+        }
+      },
+      "room_devices": {
+        "title": "Rooms as areas",
+        "description": "Only the devices you select get a new area. Nothing is changed on the gateway. Automations, dashboards and voice commands that use an area include its devices.\n\n| Device | Gateway room | Area today | Suggestion |\n| --- | --- | --- | --- |\n{devices}\n\n✓ already matches, + new area, – none",
+        "data": {
+          "all_without_area": "Assign all devices that have no area yet",
+          "devices_without_area": "Devices without an area",
+          "devices_with_area": "Replace an existing area"
+        },
+        "data_description": {
+          "all_without_area": "Takes every suggestion of the next list. Devices that already have an area stay as they are.",
+          "devices_without_area": "Or select single devices.",
+          "devices_with_area": "These devices are in a different area today. Select only the ones you want to move."
+        }
       }
+    },
+    "error": {
+      "room_area_required": "Choose an area, a new area or leave the room out."
+    },
+    "abort": {
+      "entry_not_loaded": "The gateway is not connected. Try again when the integration is running.",
+      "rooms_without_device": "The gateway stores rooms, but only for devices that Home Assistant does not have. If you have just added a device, try again in a moment.",
+      "no_rooms": "The gateway stores no room for any of its devices, so there is nothing to suggest.",
+      "rooms_unavailable": "The rooms could not be read from the gateway. Nothing was changed. Check that it is reachable, and try again later.",
+      "rooms_unchanged": "No device was selected. Nothing was changed.",
+      "rooms_applied": "Done. Devices assigned: {assigned}. New areas: {created}. Skipped because something changed in the meantime: {skipped}."
     }
   },
   "entity": {
@@ -155,6 +287,9 @@
       },
       "water_leak": {
         "name": "Water leak"
+      },
+      "wind_alarm": {
+        "name": "Wind alarm"
       },
       "window": {
         "name": "Window"
@@ -280,7 +415,34 @@
         "name": "Power consumption"
       },
       "signal_strength": {
-        "name": "Signal strength"
+        "name": "Signal strength",
+        "state_attributes": {
+          "path": {
+            "name": "Radio path of the last telegram",
+            "state": {
+              "direct": "Direct",
+              "repeater": "Through a repeater"
+            }
+          },
+          "direct_last": {
+            "name": "Direct: last value"
+          },
+          "direct_median": {
+            "name": "Direct: median"
+          },
+          "direct_received": {
+            "name": "Direct: last received"
+          },
+          "repeater_last": {
+            "name": "Through a repeater: last value"
+          },
+          "repeater_median": {
+            "name": "Through a repeater: median"
+          },
+          "repeater_received": {
+            "name": "Through a repeater: last received"
+          }
+        }
       },
       "last_seen": {
         "name": "Last seen"
@@ -289,7 +451,27 @@
         "name": "Settings read"
       },
       "wall_switch_links": {
-        "name": "Wall switch links"
+        "name": "Wall switch links",
+        "state_attributes": {
+          "inbound_max_size": {
+            "name": "Wall switch links: maximum entries"
+          },
+          "inbound_current_length": {
+            "name": "Wall switch links: used entries"
+          },
+          "outbound_max_size": {
+            "name": "Outbound links: maximum entries"
+          },
+          "outbound_current_length": {
+            "name": "Outbound links: used entries"
+          },
+          "capacity_read_at": {
+            "name": "Capacity read"
+          }
+        }
+      },
+      "transmit_modes": {
+        "name": "Transmit modes"
       },
       "illuminance": {
         "name": "Illuminance"
@@ -315,8 +497,86 @@
           "not_requested": "Not requested"
         }
       },
+      "last_changed_by": {
+        "name": "Last changed by",
+        "state": {
+          "device_button": "Button on the device",
+          "home_assistant": "Home Assistant",
+          "other_controller": "Another controller through the gateway",
+          "wireless_or_timer": "Wall switch or timer"
+        },
+        "state_attributes": {
+          "changed_at": {
+            "name": "Changed at"
+          }
+        }
+      },
+      "last_changed_by_channel": {
+        "name": "Channel {channel} last changed by",
+        "state": {
+          "device_button": "Button on the device",
+          "home_assistant": "Home Assistant",
+          "other_controller": "Another controller through the gateway",
+          "wireless_or_timer": "Wall switch or timer"
+        },
+        "state_attributes": {
+          "changed_at": {
+            "name": "Changed at"
+          }
+        }
+      },
       "last_run_time": {
         "name": "Last run time"
+      },
+      "system_state": {
+        "name": "System state",
+        "state": {
+          "ok": "All right",
+          "attention": "Worth a look",
+          "problem": "Problem",
+          "offline": "No connection to the gateway"
+        },
+        "state_attributes": {
+          "devices": {
+            "name": "Devices that stand out"
+          },
+          "unexpected_changes": {
+            "name": "Changed unexpectedly"
+          },
+          "problems": {
+            "name": "Problems"
+          },
+          "problem_since": {
+            "name": "Last new problem"
+          },
+          "since": {
+            "name": "Last addition"
+          }
+        }
+      },
+      "backup_state": {
+        "name": "Backup state",
+        "state": {
+          "ok": "All right",
+          "not_copied": "Not copied to the network storage",
+          "missing": "No backup yet",
+          "incomplete": "Last backup incomplete",
+          "failed": "Automatic backup failed",
+          "damaged": "Last backup damaged"
+        },
+        "state_attributes": {
+          "problems": {
+            "name": "Problems"
+          }
+        }
+      },
+      "last_backup": {
+        "name": "Last backup",
+        "state_attributes": {
+          "home_assistant": {
+            "name": "Home Assistant"
+          }
+        }
       },
       "gateway_uptime": {
         "name": "Uptime"
@@ -720,6 +980,12 @@
       }
     },
     "number": {
+      "local_travel_time": {
+        "name": "Travel time (Home Assistant)"
+      },
+      "local_travel_time_channel": {
+        "name": "Channel {channel} travel time (Home Assistant)"
+      },
       "vertical_movement_time": {
         "name": "Vertical movement time"
       },
@@ -881,7 +1147,13 @@
       "message": "Device {device_id} was not discovered on the selected gateway."
     },
     "gateway_address_required": {
-      "message": "This version connects to the OPUS gateway directly instead of through MQTT. Enter the gateway's address to continue."
+      "message": "This version connects to the OPUS gateway directly instead of through MQTT. Enter or confirm the gateway's address and password to continue."
+    },
+    "command_expired": {
+      "message": "The OPUS gateway was busy for too long, so the command for device {device_id} was not sent. Try again."
+    },
+    "gateway_busy": {
+      "message": "Too many commands are waiting for the OPUS gateway, so the one for device {device_id} was not sent. Wait a moment and try again."
     },
     "gateway_unavailable": {
       "message": "The OPUS gateway is unavailable. Check its network connection and try again."
@@ -900,6 +1172,12 @@
     },
     "invalid_auth": {
       "message": "The OPUS gateway rejected the configured credentials."
+    },
+    "empty_link_table": {
+      "message": "An empty list of links is not written, because some actuators may answer wrongly after it."
+    },
+    "link_table_capacity_not_supported": {
+      "message": "The capacity of the link tables can only be read from gateway firmware 1.21.30 on."
     },
     "no_loaded_config_entry": {
       "message": "No Opus GreenNet gateway is loaded."
@@ -974,13 +1252,13 @@
       "message": "This heat area reports heating or cooling but cannot be switched from Home Assistant."
     },
     "write_access_disabled": {
-      "message": "{device_id}: Not written. Write access to device settings is not enabled. Enable it under Settings → Devices & services → Opus GreenNet → Configure."
+      "message": "{device_id}: Not written. Write access to device settings is not enabled. Enable it under Settings → Devices & services → Opus GreenNet → Configure → Write access to device settings."
     },
     "learn_mode_not_supported": {
       "message": "Learn mode is only available from gateway firmware 1.21 on."
     },
     "learn_mode_write_access_disabled": {
-      "message": "Learn mode not changed. Write access to device settings is not enabled. Enable it under Settings → Devices & services → Opus GreenNet → Configure."
+      "message": "Learn mode not changed. Write access to device settings is not enabled. Enable it under Settings → Devices & services → Opus GreenNet → Configure → Write access to device settings."
     },
     "learn_mode_rejected": {
       "message": "The gateway did not change the learn mode: {reason}"
@@ -1009,6 +1287,20 @@
         }
       },
       "name": "Get device configuration"
+    },
+    "get_device_link_table_capacity": {
+      "description": "Reads how many entries the link tables of an EnOcean device can hold and how many are used. The values also appear as attributes of the Wall switch links sensor. Read only; the request may use the radio.",
+      "fields": {
+        "config_entry_id": {
+          "description": "Gateway to use. Select one when more than one gateway is loaded.",
+          "name": "Gateway"
+        },
+        "device_id": {
+          "description": "EURID of the EnOcean device.",
+          "name": "Device ID"
+        }
+      },
+      "name": "Get link table capacity"
     },
     "get_device_link_tables": {
       "description": "Reads the link tables stored on an EnOcean device through the ReCom API: the wall switches it listens to and the devices it reports to. Read only. The gateway's own address is shown as \"gateway\".",
@@ -1149,13 +1441,25 @@
         }
       }
     },
+    "blind_times_not_restored": {
+      "title": "The travel time of blind {name} is still raised",
+      "description": "While the blind was measured, its travel time was raised for a while. The earlier values could not be put back: travel time {travel} s, maximum holding time {holding} s. Until then, positions in between are wrong.\n\nOpen **Opus GreenNet Bridge** in the sidebar, open **More tasks** on its start, choose **Calibrate a blind** and press **Put back now**. Home Assistant also tries again at its next start."
+    },
+    "repeater_trial_not_restored": {
+      "title": "The repeater of {name} is not set back yet",
+      "description": "The repeater of {name} was switched on and off for a trial. Setting it back to *{mode}* has not worked yet. Home Assistant tries again every 10 minutes.\n\nIf that does not help, check whether the device has power and whether write access to device settings is on. You can also open **Opus GreenNet Bridge** in the sidebar, open **More tasks** on its start, choose **Test a repeater** and press **Set back now**."
+    },
     "write_access_off": {
       "title": "Write access to device settings is not enabled",
-      "description": "An entity that changes a device setting of {name} is enabled, but write access is not. Changes are refused until you enable write access: open Settings → Devices & services → Opus GreenNet, choose Configure and confirm the warning.\n\nWrite access allows device configuration to be written directly to the actuator. Incorrect settings may cause malfunctions, device failure, or damage to connected equipment. The notice disappears when write access is enabled or the entity is disabled again."
+      "description": "An entity that changes a device setting of {name} is enabled, but write access is not. Changes are refused until you enable write access: open Settings → Devices & services → Opus GreenNet, choose Configure and then Write access to device settings, and confirm the warning.\n\nWrite access allows device configuration to be written directly to the actuator. Incorrect settings may cause malfunctions, device failure, or damage to connected equipment. The notice disappears when write access is enabled or the entity is disabled again."
     },
     "device_deleted_on_gateway": {
       "title": "Device deleted at the gateway: {device_name}",
-      "description": "The gateway reports that device {device_name} ({device_id}) was deleted. Its entities stay unavailable; their names, entity IDs and settings are kept.\n\nIf the device is added to the gateway again with the same ID, it becomes available again and this notice disappears. If you no longer need it, open the device in Home Assistant and choose Delete. This only removes it from Home Assistant and sends nothing to the gateway."
+      "description": "The gateway reports that device {device_name_markdown} ({device_id_markdown}) was deleted. Its entities stay unavailable; their names, entity IDs and settings are kept.\n\nIf the device is added to the gateway again with the same ID, it becomes available again and this notice disappears. If you no longer need it, open the device in Home Assistant and choose Delete. This only removes it from Home Assistant and sends nothing to the gateway."
+    },
+    "device_missing_on_gateway": {
+      "title": "Device no longer on the gateway: {device_name}",
+      "description": "The gateway no longer lists device {device_name_markdown} ({device_id_markdown}). It was probably deleted there while Home Assistant was not running. Nothing was removed: its names, entity IDs and settings are kept.\n\nIf the gateway lists the device again with the same ID, this notice disappears. If you no longer need it, open the device in Home Assistant and choose Delete. This only removes it from Home Assistant and sends nothing to the gateway."
     },
     "new_device": {
       "title": "New device {name} ({device_id}) found",
@@ -1163,7 +1467,7 @@
         "step": {
           "adopt": {
             "title": "Take over {name} ({device_id})",
-            "description": "The gateway has found the device {device_id} but has not taken it over yet, so Home Assistant does not show it. Taking it over makes it operable on the gateway, like in the gateway's web interface, and adds it to Home Assistant.\n\nEnter the name the gateway stores for the device and select Submit. The request is sent once and not repeated. To leave the device out, ignore this notice.",
+            "description": "The gateway has found the device {device_id_markdown} but has not taken it over yet, so Home Assistant does not show it. Taking it over makes it operable on the gateway, like in the gateway's web interface, and adds it to Home Assistant.\n\nEnter the name the gateway stores for the device and select Submit. The request is sent once and not repeated. To leave the device out, ignore this notice.",
             "data": {
               "friendly_id": "Name on the gateway"
             },
@@ -1176,6 +1480,8 @@
           "invalid_friendly_id": "Use 1 to 60 characters: letters a-z and A-Z, digits, _ and -."
         },
         "abort": {
+          "write_access_disabled": "Enable write access under Configure → Write access to device settings before taking over a device.",
+          "no_longer_pending": "The device is no longer awaiting adoption. Nothing was sent.",
           "adoption_failed": "The device was not taken over: {error}",
           "adoption_outcome_unknown": "The gateway did not confirm the takeover, and it may have taken place anyway: {error}\n\nCheck the device list in the gateway's web interface before submitting again. If the device was taken over, the notice disappears with the next device list.",
           "not_loaded": "The integration entry of this gateway is not loaded. Load it and try again."
@@ -1188,11 +1494,17 @@
         "step": {
           "confirm": {
             "title": "Delete {name} on the gateway",
-            "description": "{name} ({device_id}) was removed from Home Assistant. It is still stored on the gateway, so it comes back when the integration reloads.\n\nSelect Submit to delete it on the gateway as well. The gateway deletes the device with its states and configuration and tries to remove it from the link tables of its actuators. This cannot be undone: to use the device again, add it to the gateway again.\n\nIf you want to keep the device on the gateway, ignore this notice. It disappears with the next restart of Home Assistant."
+            "description": "{name_markdown} ({device_id_markdown}) was removed from Home Assistant. If you keep it on the gateway, it will return on reload.\n\nDeleting a host device also deletes all its associated devices without another prompt. Their states, configuration and calendars are permanently lost.\n\nClose this dialog to keep the devices on the gateway.",
+            "data": {
+              "confirm_delete": "Permanently delete this device and any associated devices from the gateway"
+            }
           },
           "force": {
             "title": "{name} belongs to a host device",
-            "description": "The gateway did not delete {name} ({device_id}): it is part of a host device that consists of several devices.\n\nIf you continue, the gateway also deletes the host device and all of its other devices. This cannot be undone.\n\nSelect Submit only if this is intended. Otherwise close this dialog; nothing more is sent."
+            "description": "The gateway did not delete {name_markdown} ({device_id_markdown}): it is part of a host device that consists of several devices.\n\nIf you continue, the gateway also deletes the host device and all of its other devices. This cannot be undone.\n\nSelect Submit only if this is intended. Otherwise close this dialog; nothing more is sent.",
+            "data": {
+              "confirm_delete": "Permanently delete the host and all its associated devices"
+            }
           }
         },
         "abort": {
@@ -1201,16 +1513,67 @@
           "device_read_only": "The gateway did not delete the device because it is read-only. Delete it in the gateway's web interface if this is intended.",
           "removal_failed": "The gateway did not delete the device: {error}",
           "removal_outcome_unknown": "It is unknown whether the gateway deleted the device: {error}\n\nCheck the device list in the gateway's web interface before trying again."
+        },
+        "error": {
+          "confirmation_required": "Confirm deletion or close the dialog to keep the devices."
         }
       }
+    },
+    "actuator_not_restored_on": {
+      "title": "Check {name}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name} may still be switched over",
+            "description": "\"Find actuator\" switched {name_markdown} over briefly and then sent the previous state again, but the actuator did not confirm it.\n\nBefore the search it was **on**. Check the actuator and set that state yourself if necessary. Then select Submit to dismiss this message; this sends nothing."
+          }
+        }
+      }
+    },
+    "actuator_not_restored_off": {
+      "title": "Check {name}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name} may still be switched over",
+            "description": "\"Find actuator\" switched {name_markdown} over briefly and then sent the previous state again, but the actuator did not confirm it.\n\nBefore the search it was **off**. Check the actuator and set that state yourself if necessary. Then select Submit to dismiss this message; this sends nothing."
+          }
+        }
+      }
+    },
+    "actuator_not_restored_dimmed": {
+      "title": "Check {name}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name} may still be switched over",
+            "description": "\"Find actuator\" switched {name_markdown} over briefly and then sent the previous state again, but the actuator did not confirm it.\n\nBefore the search it was **on at {level} %**. Check the actuator and set that state yourself if necessary. Then select Submit to dismiss this message; this sends nothing."
+          }
+        }
+      }
+    },
+    "automatic_backup_failed": {
+      "title": "The automatic gateway backup did not work",
+      "description": "The nightly look at the gateway, or the backup after a change, failed several times or stayed incomplete. Your earlier backups are still there.\n\nOpen Opus GreenNet Bridge in the sidebar: the gateway card shows the reason. The next attempt follows the next night. The notice disappears once it works or when you switch the automatic backup off."
     }
   },
   "selector": {
+    "announced_gateway": {
+      "options": {
+        "new": "Another gateway, set it up as a new one"
+      }
+    },
     "repositioning": {
       "options": {
         "direct": "Direct",
         "first_up": "First up (top end position)",
         "first_down": "First down (bottom end position)"
+      }
+    },
+    "room_area": {
+      "options": {
+        "new_area": "Create a new area with the name of the room",
+        "leave_out": "Leave this room out"
       }
     }
   }

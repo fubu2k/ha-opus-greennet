@@ -170,7 +170,7 @@ async def test_a_lookup_that_ends_after_unload_changes_nothing() -> None:
 
 async def test_a_refreshed_gateway_information_is_signalled() -> None:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), EAG_ID)
-    coordinator._gateway_available = True  # noqa: SLF001
+    coordinator._connection._available = True  # noqa: SLF001
     coordinator.client.async_get = AsyncMock(
         return_value={"systemInfo": {"eurid": EAG_ID, "version": "FW 3"}}
     )
@@ -195,7 +195,7 @@ async def test_the_periodic_refresh_reads_information_address_and_devices() -> N
     with (
         patch.object(coordinator, "_async_refresh_system_info", step("info")),
         patch.object(coordinator, "_async_refresh_gateway_address", step("address")),
-        patch.object(coordinator, "_async_refresh_device_list", step("devices")),
+        patch.object(coordinator._inventory, "async_refresh", step("devices")),
     ):
         await coordinator._async_periodic_refresh()  # noqa: SLF001
     assert calls == ["info", "address", "devices"]
@@ -348,16 +348,32 @@ async def test_versions_are_in_the_download_and_the_log_even_when_offline(
     assert result["gateway"]["versions"] == expected
 
     # The last known versions stay in the download while the gateway is away.
-    coordinator._set_gateway_available(False)  # noqa: SLF001
+    coordinator._connection._set_available(False)  # noqa: SLF001
     result = await async_get_config_entry_diagnostics(hass, entry)
     assert result["gateway"]["versions"] == expected
+
+
+async def test_a_version_cannot_start_a_new_line_in_the_log(
+    hass: HomeAssistant, gateway: FakeGateway, caplog: pytest.LogCaptureFixture
+) -> None:
+    gateway.system_info = {
+        "version": "2.1.002\nfirmware",
+        "appVersion": "1.5\r\napp",
+        "apiVersion": "2.7\x1b[0mapi",
+    }
+    caplog.set_level(logging.INFO, logger="custom_components.opus_greennet")
+    await setup_bridge(hass, gateway)
+    (line,) = [m for m in caplog.messages if m.startswith("OPUS gateway versions")]
+    assert line == (
+        "OPUS gateway versions: firmware=2.1.002 firmware app=1.5  app api=2.7 [0mapi"
+    )
 
 
 async def test_a_changed_version_is_logged_once_by_the_refresh(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     coordinator = OpusGreenNetCoordinator(MagicMock(), MagicMock(), EAG_ID)
-    coordinator._gateway_available = True  # noqa: SLF001
+    coordinator._connection._available = True  # noqa: SLF001
     coordinator.gateway_info = {"eurid": EAG_ID, "version": "FW 1"}
     caplog.set_level(logging.INFO, logger="custom_components.opus_greennet")
     with patch(f"{COORDINATOR}.async_dispatcher_send"):

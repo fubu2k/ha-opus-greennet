@@ -32,12 +32,15 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 
+from .alarm_outputs import async_forget_alarms
 from .api import OpusAuthError, OpusResponseError
 from .const import (
     DOMAIN,
     ISSUE_DATA_CONFIG_ENTRY_ID,
     ISSUE_DATA_DEVICE_ID,
     ISSUE_NEW_DEVICE,
+    markdown_placeholders,
+    markdown_text,
 )
 from .write_access import setting_writes_allowed
 
@@ -47,6 +50,7 @@ CONF_FRIENDLY_ID = "friendly_id"
 _FRIENDLY_ID = re.compile(r"[A-Za-z0-9_-]{1,60}")
 
 # Repair issue offering to delete a removed device on the gateway as well.
+CONF_CONFIRM_DELETE: Final = "confirm_delete"
 ISSUE_REMOVE_DEVICE: Final = "remove_device"
 ISSUE_DATA_NAME: Final = "name"
 # ``header.code`` of the refusals of ``DELETE /devices/{id}`` (REST API 5.4).
@@ -72,20 +76,26 @@ class AdoptDeviceRepairFlow(RepairsFlow):
         self, user_input: dict[str, str] | None = None
     ) -> RepairsFlowResult:
         """Ask for the name, then send the takeover once."""
+        entry = self.hass.config_entries.async_get_entry(self._config_entry_id)
+        if entry is None or entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="not_loaded")
+        if not setting_writes_allowed(entry):
+            return self.async_abort(reason="write_access_disabled")
         name = self._suggested_name()
         errors: dict[str, str] = {}
         if user_input is not None:
             name = user_input.get(CONF_FRIENDLY_ID, "")
             if _FRIENDLY_ID.fullmatch(name) is None:
                 errors[CONF_FRIENDLY_ID] = "invalid_friendly_id"
+            elif ir.async_get(self.hass).async_get_issue(DOMAIN, self.issue_id) is None:
+                return self.async_abort(reason="no_longer_pending")
             else:
-                entry = self.hass.config_entries.async_get_entry(self._config_entry_id)
-                if entry is None or entry.state is not ConfigEntryState.LOADED:
-                    return self.async_abort(reason="not_loaded")
                 try:
                     await entry.runtime_data.coordinator.async_adopt_device(
                         self._device_id, name
                     )
+                except ServiceValidationError:
+                    return self.async_abort(reason="write_access_disabled")
                 except HomeAssistantError as err:
                     # Only a refusal by the gateway proves that nothing was
                     # taken over (see ``_refused``). Everything else may have
@@ -97,7 +107,7 @@ class AdoptDeviceRepairFlow(RepairsFlow):
                             if _refused(err)
                             else "adoption_outcome_unknown"
                         ),
-                        description_placeholders={"error": str(err)},
+                        description_placeholders={"error": markdown_text(err)},
                     )
                 return self.async_create_entry(data={})
         return self.async_show_form(
@@ -111,7 +121,7 @@ class AdoptDeviceRepairFlow(RepairsFlow):
         found = ir.async_get(self.hass).async_get_issue(DOMAIN, self.issue_id)
         if found is not None and found.translation_placeholders:
             return dict(found.translation_placeholders)
-        return {"device_id": self._device_id, "name": self._device_id}
+        return markdown_placeholders(device_id=self._device_id, name=self._device_id)
 
     def _suggested_name(self) -> str:
         name = self._placeholders().get("name", "")
@@ -142,7 +152,7 @@ def async_offer_gateway_removal(
         is_fixable=True,
         severity=ir.IssueSeverity.WARNING,
         translation_key=ISSUE_REMOVE_DEVICE,
-        translation_placeholders={"device_id": device_id, "name": name},
+        translation_placeholders=markdown_placeholders(device_id=device_id, name=name),
     )
 
 
@@ -162,26 +172,31 @@ class RemoveDeviceRepairFlow(RepairsFlow):
         return await self.async_step_confirm()
 
     async def async_step_confirm(
-        self, user_input: dict[str, str] | None = None
+        self, user_input: dict[str, bool] | None = None
     ) -> RepairsFlowResult:
         """Ask once, then send the deletion once."""
-        if user_input is None:
-            return self._form("confirm")
+        if not user_input or user_input.get(CONF_CONFIRM_DELETE) is not True:
+            return self._form("confirm", missing=user_input is not None)
         return await self._async_delete(force=False)
 
     async def async_step_force(
-        self, user_input: dict[str, str] | None = None
+        self, user_input: dict[str, bool] | None = None
     ) -> RepairsFlowResult:
         """Ask again for a device of a host device, then force the deletion."""
-        if user_input is None:
-            return self._form("force")
+        if not user_input or user_input.get(CONF_CONFIRM_DELETE) is not True:
+            return self._form("force", missing=user_input is not None)
         return await self._async_delete(force=True)
 
-    def _form(self, step_id: str) -> RepairsFlowResult:
+    def _form(self, step_id: str, *, missing: bool) -> RepairsFlowResult:
         return self.async_show_form(
             step_id=step_id,
-            data_schema=vol.Schema({}),
-            description_placeholders={"device_id": self._device_id, "name": self._name},
+            data_schema=vol.Schema(
+                {vol.Required(CONF_CONFIRM_DELETE, default=False): bool}
+            ),
+            errors={CONF_CONFIRM_DELETE: "confirmation_required"} if missing else {},
+            description_placeholders=markdown_placeholders(
+                device_id=self._device_id, name=self._name
+            ),
         )
 
     async def _async_delete(self, *, force: bool) -> RepairsFlowResult:
@@ -206,8 +221,9 @@ class RemoveDeviceRepairFlow(RepairsFlow):
             # may have reached the gateway: check its device list first.
             return self.async_abort(
                 reason="removal_failed" if _refused(err) else "removal_outcome_unknown",
-                description_placeholders={"error": str(err)},
+                description_placeholders={"error": markdown_text(err)},
             )
+        async_forget_alarms(self.hass, entry, self._device_id)
         return self.async_create_entry(data={})
 
 

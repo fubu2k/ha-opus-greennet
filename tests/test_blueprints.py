@@ -11,19 +11,29 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+from collections.abc import Callable
+from datetime import timedelta
+from hashlib import md5
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
+from unittest.mock import AsyncMock, patch
 
+import probatio as vol
 import pytest
 from homeassistant.components.blueprint.models import Blueprint
 from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
-from homeassistant.core import CoreState, HomeAssistant, ServiceCall
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall, callback
 from homeassistant.helpers import condition, template, translation, trigger
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import extract_inputs, load_yaml_dict
 
 from custom_components.opus_greennet.const import BUTTON_KEYS
+from tests.ha_helpers import wait_until
 
 ROOT = Path(__file__).resolve().parents[1]
 BLUEPRINT_DIR = ROOT / "blueprints/automation/opus_greennet"
@@ -44,7 +54,10 @@ def test_the_expected_blueprints_exist() -> None:
         "button_to_light.yaml",
         "simple_sun_shading.yaml",
         "simple_sun_shading.de.yaml",
+        "health_notification.yaml",
+        "health_notification_de.yaml",
         "water_leak_warning.yaml",
+        "water_leak_warning_de.yaml",
         "window_handle_blind_up.yaml",
         "window_handle_notification.yaml",
     }
@@ -163,6 +176,35 @@ async def test_rocker_button_toggles_the_light_on_every_press(
     # The same button pressed again is its own event.
     await fire("buttonAI_pressed", "2026-11-05T10:00:03.000+00:00")
     assert len(calls) == 2
+    # Returning from a gateway outage restores the old timestamp without firing.
+    hass.states.async_set("event.hall_rocker", "unavailable")
+    await hass.async_block_till_done()
+    await fire("buttonAI_pressed", "2026-11-05T10:00:03.000+00:00")
+    assert len(calls) == 2
+
+
+async def test_rocker_button_fires_on_first_press_from_unknown(
+    hass: HomeAssistant,
+) -> None:
+    calls = _record(hass, "light", "toggle")
+    hass.states.async_set("event.hall_rocker", "unknown")
+    await _use(
+        hass,
+        "button_to_light.yaml",
+        {
+            "button_event": "event.hall_rocker",
+            "button": "buttonAI",
+            "light_target": {"entity_id": "light.hall"},
+            "light_action": "toggle",
+        },
+    )
+    hass.states.async_set(
+        "event.hall_rocker",
+        "2026-11-05T10:00:00.000+00:00",
+        {"event_type": "buttonAI_pressed"},
+    )
+    await hass.async_block_till_done()
+    assert len(calls) == 1
 
 
 async def test_rocker_button_can_switch_on_instead_of_toggling(
@@ -218,6 +260,13 @@ async def test_tilted_window_handle_sends_the_notification(
     assert len(messages) == 1
     assert messages[0].data["title"] == "Window"
 
+    # Returning to tilted after a gateway outage does not send a second alert.
+    hass.states.async_set("sensor.window_handle_position", "unavailable")
+    await hass.async_block_till_done()
+    hass.states.async_set("sensor.window_handle_position", "tilted")
+    await hass.async_block_till_done()
+    assert len(messages) == 1
+
 
 async def test_opened_window_handle_moves_only_blinds_that_are_not_fully_open(
     hass: HomeAssistant,
@@ -227,20 +276,33 @@ async def test_opened_window_handle_moves_only_blinds_that_are_not_fully_open(
     hass.states.async_set("cover.closed_blind", "closed", {"current_position": 0})
     hass.states.async_set("cover.half_blind", "open", {"current_position": 40})
     hass.states.async_set("cover.open_blind", "open", {"current_position": 100})
+    hass.states.async_set("cover.opening_blind", "opening", {"current_position": 30})
+    hass.states.async_set("cover.offline_blind", "unavailable")
     await _use(
         hass,
         "window_handle_blind_up.yaml",
         {
             "handle_sensor": "sensor.window_handle_position",
             "handle_states": ["open", "tilted"],
-            "blinds": ["cover.closed_blind", "cover.half_blind", "cover.open_blind"],
+            "blinds": [
+                "cover.closed_blind",
+                "cover.half_blind",
+                "cover.open_blind",
+                "cover.opening_blind",
+                "cover.offline_blind",
+            ],
         },
     )
 
+    # Returning from a gateway outage does not open blinds.
     hass.states.async_set("sensor.window_handle_position", "unavailable")
+    await hass.async_block_till_done()
+    hass.states.async_set("sensor.window_handle_position", "tilted")
     await hass.async_block_till_done()
     assert not opened
 
+    hass.states.async_set("sensor.window_handle_position", "closed")
+    await hass.async_block_till_done()
     hass.states.async_set("sensor.window_handle_position", "tilted")
     await hass.async_block_till_done()
     assert [call.data["entity_id"] for call in opened] == [
@@ -271,6 +333,40 @@ async def test_water_leak_warns_once_and_not_on_an_outage(
     await hass.async_block_till_done()
     assert len(messages) == 1
     assert messages[0].data["title"] == "Water leak"
+
+
+async def test_a_water_leak_switches_off_a_socket(hass: HomeAssistant) -> None:
+    """The warning takes any action, in both languages."""
+    switched = _record(hass, "switch", "turn_off")
+    hass.states.async_set("binary_sensor.basement_water_leak", "off")
+    await _use(
+        hass,
+        "water_leak_warning_de.yaml",
+        {
+            "leak_sensors": ["binary_sensor.basement_water_leak"],
+            "warning": [
+                {
+                    "action": "switch.turn_off",
+                    "target": {"entity_id": "switch.washing_machine"},
+                }
+            ],
+        },
+    )
+
+    hass.states.async_set("binary_sensor.basement_water_leak", "on")
+    await hass.async_block_till_done()
+    assert [call.data["entity_id"] for call in switched] == [["switch.washing_machine"]]
+
+
+def test_both_languages_of_the_water_leak_do_the_same() -> None:
+    def without_texts(name: str) -> Any:
+        data = load_yaml_dict(str(BLUEPRINT_DIR / name))
+        (warning,) = data["blueprint"]["input"]["warning"]["default"]
+        assert set(warning.pop("data")) == {"title", "message"}
+        return _without_texts(data)
+
+    english = without_texts("water_leak_warning.yaml")
+    assert english == without_texts("water_leak_warning_de.yaml")
 
 
 # ── simple sun shading ─────────────────────────────────────────────────────
@@ -330,6 +426,7 @@ async def _shading_setup(
     """Use the blueprint; return the list of positions the blind was sent to."""
     sent: list[int] = []
 
+    @callback
     def set_position(call: ServiceCall) -> None:
         sent.append(call.data["position"])
         hass.states.async_set(
@@ -386,6 +483,68 @@ async def test_sun_shading_keeps_shading_in_the_hysteresis_band(
     assert sent == [30]
 
 
+@pytest.fixture
+def short_wait(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the look after a start or a reload come at once, not after a minute."""
+    for path in BLUEPRINT_DIR.glob("simple_sun_shading*.yaml"):
+        text = path.read_text(encoding="utf-8")
+        assert text.count("| float, 60] | max") == 1
+        (tmp_path / path.name).write_text(
+            text.replace("| float, 60] | max", "| float, 1] | max"), encoding="utf-8"
+        )
+    monkeypatch.setattr("tests.test_blueprints.BLUEPRINT_DIR", tmp_path)
+
+
+@pytest.mark.usefixtures("short_wait")
+@pytest.mark.parametrize(
+    "name", ["simple_sun_shading.yaml", "simple_sun_shading.de.yaml"]
+)
+@pytest.mark.parametrize("starts", ["before", "meanwhile"])
+async def test_a_reload_leaves_the_blind_to_the_run_that_is_active(
+    hass: HomeAssistant, name: str, starts: str
+) -> None:
+    """Whoever opened the blind by hand meanwhile does not see it close again."""
+    sent = await _shading_setup(hass, name, 80)
+    if starts == "meanwhile":
+        hass.bus.async_fire("automation_reloaded")
+        await _settle()
+    _bright(hass, "30000")
+    await _settle()
+    assert sent == [30]
+    hass.states.async_set("cover.blind", "open", {"current_position": 100})
+    if starts == "before":
+        hass.bus.async_fire("automation_reloaded")
+    await asyncio.sleep(1.5)
+    assert sent == [30]
+
+
+@pytest.mark.usefixtures("short_wait")
+async def test_a_reload_alone_shades_when_it_is_time(hass: HomeAssistant) -> None:
+    sent = await _shading_setup(
+        hass,
+        "simple_sun_shading.yaml",
+        80,
+        start_delay={"hours": 0, "minutes": 0, "seconds": 0},
+    )
+    # Bright already while Home Assistant starts, so the trigger does not fire.
+    await hass.services.async_call(
+        "automation",
+        "turn_off",
+        {"entity_id": "all", "stop_actions": True},
+        blocking=True,
+    )
+    _bright(hass, "30000")
+    await _settle()
+    await hass.services.async_call(
+        "automation", "turn_on", {"entity_id": "all"}, blocking=True
+    )
+    await _settle()
+    assert not sent
+    hass.bus.async_fire("automation_reloaded")
+    await asyncio.sleep(1.5)
+    assert sent == [30]
+
+
 async def test_a_press_on_the_chosen_rocker_pauses_the_day(
     hass: HomeAssistant,
 ) -> None:
@@ -419,16 +578,23 @@ async def test_a_press_on_the_chosen_rocker_pauses_the_day(
     assert not sent
 
 
+@pytest.mark.parametrize(
+    ("name", "rockers", "event_type"),
+    [
+        ("simple_sun_shading.yaml", ["A"], "buttonAI_pressed"),
+        ("simple_sun_shading.de.yaml", ["A", "B"], "buttonBI_pressed"),
+    ],
+)
 async def test_a_press_during_shading_cancels_the_return_drive(
-    hass: HomeAssistant,
+    hass: HomeAssistant, name: str, rockers: list[str], event_type: str
 ) -> None:
-    sent = await _shading_setup(hass, "simple_sun_shading.yaml", 80)
+    sent = await _shading_setup(hass, name, 80, manual_rockers=rockers)
     _bright(hass, "30000")
     await _settle()
     hass.states.async_set(
         "event.rocker",
         "2026-11-14T10:01:00.000+00:00",
-        {"event_type": "buttonAI_pressed"},
+        {"event_type": event_type},
     )
     await _settle()
     _bright(hass, "100")
@@ -436,10 +602,64 @@ async def test_a_press_during_shading_cancels_the_return_drive(
     assert sent == [30]
 
 
-async def test_an_open_door_blocks_closing_until_it_is_shut(
-    hass: HomeAssistant,
+@pytest.mark.parametrize(
+    ("previous", "paused"), [("unknown", True), ("unavailable", False)]
+)
+async def test_shading_distinguishes_first_press_from_reconnect(
+    hass: HomeAssistant, previous: str, paused: bool
 ) -> None:
-    hass.states.async_set("binary_sensor.door", "on")
+    """A first press pauses shading, but a restored event must not."""
+    sent = await _shading_setup(hass, "simple_sun_shading.yaml", 80)
+    hass.states.async_set("event.rocker", previous)
+    await _settle()
+    hass.states.async_set(
+        "event.rocker",
+        "2026-11-14T10:01:00.000+00:00",
+        {"event_type": "buttonAI_pressed"},
+    )
+    await _settle()
+    _bright(hass, "30000")
+    await _settle()
+    assert sent == ([] if paused else [30])
+
+
+@pytest.mark.parametrize("contact", ["on", "unknown", "unavailable"])
+async def test_shading_requests_stop_when_contact_no_longer_reports_closed(
+    hass: HomeAssistant, contact: str
+) -> None:
+    """An interrupted drive must not send a second move when the sun fades."""
+    door = "binary_sensor.door"
+    hass.states.async_set(door, "off")
+    await _shading_setup(hass, "simple_sun_shading.yaml", 80, door_contacts=[door])
+    calls: list[tuple[str, list[str]]] = []
+
+    @callback
+    def track_drive(call: ServiceCall) -> None:
+        calls.append((call.service, call.data["entity_id"]))
+        if call.service == "set_cover_position":
+            hass.states.async_set("cover.blind", "closing", {"current_position": 60})
+        else:
+            hass.states.async_set("cover.blind", "open", {"current_position": 30})
+
+    hass.services.async_register("cover", "set_cover_position", track_drive)
+    hass.services.async_register("cover", "stop_cover", track_drive)
+    _bright(hass, "30000")
+    await wait_until(lambda: len(calls) == 1)
+    hass.states.async_set(door, contact)
+    await wait_until(lambda: len(calls) >= 2, timeout=2)
+    _bright(hass, "100")
+    await _settle()
+    assert calls == [
+        ("set_cover_position", ["cover.blind"]),
+        ("stop_cover", ["cover.blind"]),
+    ]
+
+
+@pytest.mark.parametrize("contact", ["on", "unknown", "unavailable"])
+async def test_shading_waits_for_confirmed_closed_contact(
+    hass: HomeAssistant, contact: str
+) -> None:
+    hass.states.async_set("binary_sensor.door", contact)
     sent = await _shading_setup(
         hass, "simple_sun_shading.yaml", 80, door_contacts=["binary_sensor.door"]
     )
@@ -466,3 +686,303 @@ async def test_sun_shading_neither_closes_fully_nor_raises_a_closed_blind(
     _bright(hass, "100")
     await _settle()
     assert sent == [10]
+
+
+# ── the message to the phone ───────────────────────────────────────────────
+
+SYSTEM, BACKUP = "sensor.opus_system_state", "sensor.opus_backup_state"
+PLATFORM = (
+    "homeassistant.components.device_automation.{}.async_get_device_automation_platform"
+)
+
+
+class _MobileApp:
+    """Stands in for the phone's integration, which needs packages of its own."""
+
+    ACTION_SCHEMA = cv.DEVICE_ACTION_BASE_SCHEMA.extend(
+        {
+            vol.Required("type"): "notify",
+            vol.Required("message"): cv.template,
+            vol.Optional("title"): cv.template,
+            vol.Optional("data"): cv.template_complex,
+        }
+    )
+
+    def __init__(self) -> None:
+        self.messages: list[dict[str, Any]] = []
+
+    async def async_call_action_from_config(
+        self, hass: HomeAssistant, config: Any, variables: Any, context: Any
+    ) -> None:
+        self.messages.append(
+            {
+                key: template.render_complex(config[key], variables)
+                for key in ("title", "message", "data")
+            }
+        )
+
+
+def _ago(minutes: float) -> str:
+    return (dt_util.utcnow() - timedelta(minutes=minutes)).isoformat()
+
+
+def _system(hass: HomeAssistant, state: str, since: float = 0, **names: Any) -> None:
+    """Show a system state whose latest part was added ``since`` minutes ago."""
+    attributes = {"devices": [], "problems": [], "unexpected_changes": [], **names}
+    shown = _ago(since) if state != "ok" else None
+    attributes["since"] = shown
+    attributes["problem_since"] = shown if attributes["problems"] else None
+    for kind, called in (
+        ("devices", "devices"),
+        ("problems", "problems"),
+        ("changes", "unexpected_changes"),
+    ):
+        attributes.setdefault(
+            f"{kind}_since",
+            [{"name": name, "since": shown} for name in attributes[called] if shown],
+        )
+    hass.states.async_set(SYSTEM, state, attributes)
+
+
+@pytest.fixture
+async def phone(hass: HomeAssistant) -> Any:
+    """Use the blueprint with a phone; returns what starts it and the messages."""
+    app = _MobileApp()
+    entry = ConfigEntry(
+        data={},
+        discovery_keys=MappingProxyType({}),
+        domain="mobile_app",
+        minor_version=1,
+        options={},
+        source="user",
+        subentries_data=(),
+        title="Phone",
+        unique_id=None,
+        version=1,
+    )
+    hass.config_entries._entries[entry.entry_id] = entry
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("mobile_app", "phone")}
+    )
+
+    async def use(
+        name: str = "health_notification.yaml", **inputs: Any
+    ) -> list[dict[str, Any]]:
+        await _use(
+            hass,
+            name,
+            {
+                "phone": device.id,
+                "system_state": SYSTEM,
+                "backup_state": BACKUP,
+                **inputs,
+            },
+        )
+        return app.messages
+
+    with (
+        patch(PLATFORM.format("helpers"), AsyncMock(return_value=app)),
+        patch(PLATFORM.format("action"), AsyncMock(return_value=app)),
+    ):
+        yield use
+
+
+async def _look(hass: HomeAssistant) -> None:
+    """Let the automation look, as it does every few minutes."""
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "automation",
+        "trigger",
+        {"entity_id": hass.states.async_entity_ids(["automation"])[0]}
+        | {"skip_condition": False},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+
+async def _look_at(hass: HomeAssistant, **problems: float) -> None:
+    """Show backup problems that began so many minutes ago, then look."""
+    since = {state: _ago(minutes) for state, minutes in problems.items()}
+    hass.states.async_set(BACKUP, next(iter(since), "ok"), {"problems": since})
+    await _look(hass)
+
+
+async def test_the_phone_is_told_once_about_each_thing(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    _system(hass, "ok")
+    hass.states.async_set(BACKUP, "ok", {"problems": {}})
+    messages = await phone("health_notification_de.yaml")
+
+    # Not long enough yet.
+    _system(hass, "attention", 5, devices=["Dose"])
+    await _look(hass)
+    assert not messages
+    _system(hass, "attention", 16, devices=["Dose"], unexpected_changes=["Licht"])
+    await _look(hass)
+    assert len(messages) == 1
+    assert messages[0]["title"] == "OPUS: bitte ansehen"
+    assert messages[0]["message"] == (
+        "Diese Geräte fallen auf: Dose\nUnerwartet geändert: Licht"
+    )
+    assert messages[0]["data"]["clickAction"] == "/opus-backup/start"
+
+    # Gone for a moment, a reload, a restart: nothing new was added.
+    for state in ("ok", "attention", "unavailable", "attention"):
+        if state == "unavailable":
+            hass.states.async_set(SYSTEM, state)
+        else:
+            _system(hass, state, 16, devices=["Dose"])
+        await _look(hass)
+    assert len(messages) == 1
+
+
+async def test_a_device_name_is_no_markup_on_the_phone(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    """Phones show HTML in a message as formatted text or as a link."""
+    _system(hass, "ok")
+    hass.states.async_set(BACKUP, "ok", {"problems": {}})
+    messages = await phone()
+    name = "<a href='https://example.com'>Lamp</a>"
+    _system(hass, "attention", 16, devices=[name], unexpected_changes=[name])
+    await _look(hass)
+    assert messages[0]["message"].count("Lamp") == 2
+    assert "<" not in messages[0]["message"]
+
+
+async def test_a_short_outage_is_not_reported(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    hass.states.async_set(SYSTEM, "ok")
+    hass.states.async_set(BACKUP, "ok")
+    messages = await phone()
+    hass.states.async_set(SYSTEM, "offline")
+    await _look(hass)
+    assert not messages
+    hass.states.async_set(SYSTEM, "ok")
+    await _look(hass)
+    long_ago = (dt_util.utcnow() - timedelta(minutes=16)).timestamp()
+    hass.states.async_set(SYSTEM, "offline", timestamp=long_ago)
+    await _look(hass)
+    (message,) = messages
+    assert message["message"] == ("Home Assistant has no connection to the gateway.")
+
+
+async def test_an_outage_hides_nothing_and_a_short_one_is_not_named(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    _system(hass, "ok")
+    hass.states.async_set(BACKUP, "ok", {"problems": {}})
+    messages = await phone()
+    # The device is due during an outage that is not worth a message yet.
+    _system(hass, "offline", 16, devices=["Dose"])
+    await _look(hass)
+    assert [m["message"] for m in messages] == ["These devices stand out: Dose"]
+    # Later both have lasted, a backup that has just failed has not.
+    hass.states.async_set(BACKUP, "failed", {"problems": {"failed": _ago(1)}})
+    known = hass.states.get(SYSTEM)
+    assert known is not None
+    _system(hass, "ok")
+    long_ago = (dt_util.utcnow() - timedelta(minutes=15)).timestamp()
+    hass.states.async_set(SYSTEM, "offline", known.attributes, timestamp=long_ago)
+    await _look(hass)
+    assert messages[1:] and messages[1]["message"] == (
+        "Home Assistant has no connection to the gateway.\n"
+        "These devices stand out: Dose"
+    )
+
+
+async def test_a_backup_that_failed_is_reported_with_the_text_of_its_state(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    hass.states.async_set(SYSTEM, "ok")
+    messages = await phone(gateway="House")
+    # Whoever makes no backups is not told, but is told that nothing is copied.
+    await _look_at(hass, missing=60)
+    assert not messages
+    await _look_at(hass, missing=60, not_copied=16)
+    assert [m["message"] for m in messages] == [
+        "The backups are not copied to the network storage."
+    ]
+    assert messages[0]["title"] == "House: please have a look"
+    # Another one comes and goes: the first is not new because of that.
+    await _look_at(hass, failed=1, not_copied=30)
+    await _look_at(hass, not_copied=30)
+    assert len(messages) == 1
+
+
+async def test_each_automation_has_a_message_of_its_own(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    _system(hass, "problem", 60, devices=["Dose"], problems=["Dose"])
+    messages = await phone()
+    await _look(hass)
+    (entity_id,) = hass.states.async_entity_ids(["automation"])
+    tag = messages[0]["data"]["tag"]
+    assert tag == f"opus_greennet_{md5(entity_id.encode()).hexdigest()}"
+    # Apple refuses the whole message above that.
+    assert len(tag) <= 64
+
+
+def test_the_phone_message_is_the_same_in_both_languages() -> None:
+    """The files differ in their texts only, so that a fix reaches both."""
+
+    def without_texts(name: str) -> tuple[Any, set[str]]:
+        data = load_yaml_dict(str(BLUEPRINT_DIR / name))
+        texts = data["variables"].pop("text")
+        for key in ("name", "description", "source_url"):
+            del data["blueprint"][key]
+        for field in data["blueprint"]["input"].values():
+            del field["name"], field["description"]
+        for step in (*data["conditions"], *data["actions"]):
+            del step["alias"]
+        return data, set(texts)
+
+    english = without_texts("health_notification.yaml")
+    assert english == without_texts("health_notification_de.yaml")
+
+
+def test_the_phone_message_does_not_wait_for_a_change() -> None:
+    """What became due unseen, before a start or while switched off, is found."""
+    data = load_yaml_dict(str(BLUEPRINT_DIR / "health_notification.yaml"))
+    assert data["triggers"] == [{"trigger": "time_pattern", "minutes": "/5"}]
+
+
+async def test_only_problems_if_that_is_chosen(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    _system(hass, "ok")
+    hass.states.async_set(BACKUP, "ok")
+    messages = await phone(attention=False)
+    _system(hass, "attention", 16, devices=["Dose"])
+    await _look(hass)
+    assert not messages
+    names = [f"Lampe {number}" for number in range(7)]
+    _system(
+        hass,
+        "problem",
+        16,
+        devices=[*names, "Dose"],
+        problems=names,
+        unexpected_changes=["Licht"],
+    )
+    await _look(hass)
+    (message,) = messages
+    assert message["message"] == (
+        "These devices stand out: Lampe 0, Lampe 1, Lampe 2, Lampe 3, Lampe 4 "
+        "and 2 more"
+    )
+
+
+async def test_a_new_finding_does_not_hold_up_an_older_one(
+    hass: HomeAssistant, phone: Callable[..., Any]
+) -> None:
+    """With a device that comes and goes, no message would ever be sent."""
+    _system(hass, "ok")
+    hass.states.async_set(BACKUP, "ok", {"problems": {}})
+    messages = await phone()
+    since = [{"name": "Dose", "since": _ago(16)}, {"name": "Lampe", "since": _ago(1)}]
+    _system(hass, "attention", 1, devices=["Dose", "Lampe"], devices_since=since)
+    await _look(hass)
+    assert [m["message"] for m in messages] == ["These devices stand out: Dose"]

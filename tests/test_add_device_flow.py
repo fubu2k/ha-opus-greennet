@@ -16,10 +16,11 @@ import pytest
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.opus_greennet.api import (
     GENERATION_WEBUI_2026,
+    OpusPermissionError,
     OpusTokenExpiredError,
 )
 from custom_components.opus_greennet.config_flow import OpusGreenNetConfigFlow
@@ -66,23 +67,26 @@ def _posts(gateway: FakeGateway) -> list[Any]:
 
 def _reject(gateway: FakeGateway, code: int, http_status: int = 400) -> None:
     # The gateway text repeats the label: it must not reach a log or a message.
-    gateway.responses["/devices"] = {
+    gateway.responses["POST /devices"] = {
         "header": {"httpStatus": http_status, "code": code, "message": LABEL}
     }
-    gateway.http_status["/devices"] = http_status
+    gateway.http_status["POST /devices"] = http_status
 
 
 async def test_only_a_webui_2026_gateway_offers_the_step(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
     entry = await setup_bridge(hass, gateway)
-    assert OpusGreenNetConfigFlow.async_get_supported_subentry_types(entry) == {}
+    assert OpusGreenNetConfigFlow.async_get_supported_subentry_types(entry).keys() == {
+        "find_actuator"
+    }
 
     hass.config_entries.async_update_entry(
         entry, data={**entry.data, CONF_GENERATION: GENERATION_WEBUI_2026}
     )
     assert set(OpusGreenNetConfigFlow.async_get_supported_subentry_types(entry)) == {
-        "device"
+        "device",
+        "find_actuator",
     }
 
 
@@ -254,7 +258,7 @@ async def test_a_rejection_without_code_still_names_the_status(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
     entry = await _webui_entry(hass, gateway)
-    gateway.status["/devices"] = 500
+    gateway.status["POST /devices"] = 500
 
     result = await _submit(hass, entry, LABEL, "kitchen")
 
@@ -267,7 +271,7 @@ async def test_a_lost_answer_is_not_sent_again(
 ) -> None:
     """The gateway may have created the device: the user checks, nothing repeats."""
     entry = await _webui_entry(hass, gateway)
-    gateway.drop_connection.add("/devices")
+    gateway.drop_connection.add("POST /devices")
 
     result = await _submit(hass, entry, LABEL, "kitchen")
 
@@ -289,22 +293,29 @@ async def test_rejected_credentials_end_the_step(
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "invalid_auth"}
-    assert len(_posts(gateway)) == 1
+    assert not _posts(gateway)
 
 
-@pytest.mark.parametrize("label", ["1P000B0001", "30S+1P000B0001"])
-async def test_a_label_without_device_id_is_left_to_the_gateway(
+@pytest.mark.parametrize(
+    "label",
+    [
+        "1P000B0001",
+        "30S+1P000B0001",
+        "30SFFFF0581ABCD+1P1",
+        "30S0581ABCD+30S0581ABCE+1P1",
+    ],
+)
+async def test_ambiguous_or_missing_device_id_stops_creation(
     hass: HomeAssistant, gateway: FakeGateway, label: str
 ) -> None:
-    """Only the gateway decides on the label's content (code 3201)."""
+    """Only send labels that can be checked against the inventory."""
     gateway.devices = [device_object(KNOWN_ID, "D2-01-01")]
     entry = await _webui_entry(hass, gateway)
-    _reject(gateway, 3201)
 
     result = await _submit(hass, entry, label, "kitchen")
 
     assert result["errors"] == {"iot_label": "iot_label_no_device_id"}
-    assert len(_posts(gateway)) == 1
+    assert not _posts(gateway)
 
 
 async def test_an_expired_token_asks_to_try_again(
@@ -336,7 +347,9 @@ async def test_the_coordinator_refuses_without_write_access(
     )
 
     with pytest.raises(ServiceValidationError) as raised:
-        await entry.runtime_data.coordinator.async_add_device(LABEL, "kitchen")
+        await entry.runtime_data.coordinator.async_add_device(
+            LABEL, "kitchen", KNOWN_ID
+        )
 
     assert raised.value.translation_key == "write_access_disabled"
     assert LABEL not in str(raised.value.translation_placeholders)
@@ -351,10 +364,96 @@ async def test_an_unreadable_acceptance_is_an_unknown_result(
 ) -> None:
     """HTTP 2xx without a readable status: the device may exist, nothing repeats."""
     entry = await _webui_entry(hass, gateway)
-    gateway.responses["/devices"] = answer
+    gateway.responses["POST /devices"] = answer
 
     result = await _submit(hass, entry, LABEL, "kitchen")
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "add_device_result_unknown"}
     assert len(_posts(gateway)) == 1
+
+
+@pytest.mark.parametrize(("padding", "operable"), [("0000", True), ("", False)])
+async def test_gateway_inventory_includes_new_and_pending_devices(
+    hass, gateway, padding, operable
+):
+    entry = await _webui_entry(hass, gateway)
+    # The stream has not yet reported this device to Home Assistant.
+    gateway.devices = [device_object("fefca41c", "D2-01-01", operable=operable)]
+    result = await _submit(
+        hass, entry, f"30S{padding}FEFCA41C+1P004000002001", "Office"
+    )
+    assert result["errors"] == {"iot_label": "device_already_known"}
+    assert not _posts(gateway)
+
+
+@pytest.mark.parametrize("answer", [{}, {"devices": [{}]}, {"devices": [None]}])
+async def test_incomplete_inventory_stops_creation(hass, gateway, answer):
+    entry = await _webui_entry(hass, gateway)
+    gateway.responses["GET /devices"] = {"header": {"httpStatus": 200}, **answer}
+    result = await _submit(hass, entry, LABEL, "Office")
+    assert result["errors"] == {"base": "inventory_unavailable"}
+    assert not _posts(gateway)
+
+
+async def test_failed_inventory_read_stops_creation(hass, gateway):
+    entry = await _webui_entry(hass, gateway)
+    gateway.status["GET /devices"] = 503
+    result = await _submit(hass, entry, LABEL, "Office")
+    assert result["errors"] == {"base": "inventory_unavailable"}
+    assert not _posts(gateway)
+
+
+async def test_role_cannot_read_inventory(hass, gateway, monkeypatch):
+    entry = await _webui_entry(hass, gateway)
+
+    async def forbidden(path):
+        raise OpusPermissionError("forbidden")
+
+    monkeypatch.setattr(entry.runtime_data.coordinator.client, "async_get", forbidden)
+    result = await _submit(hass, entry, LABEL, "Office")
+    assert result["errors"] == {"base": "permission_denied"}
+    assert not _posts(gateway)
+
+
+async def test_consent_revoked_during_inventory_read(hass, gateway):
+    entry = await _webui_entry(hass, gateway)
+
+    async def revoke(method, path, body):
+        if method == "GET" and path == "/devices":
+            hass.config_entries.async_update_entry(
+                entry, options={CONF_ALLOW_SETTING_WRITES: False}
+            )
+
+    gateway.on_request = revoke
+    result = await _submit(hass, entry, LABEL, "Office")
+    assert result["reason"] == "write_access_disabled"
+    assert not _posts(gateway)
+
+
+async def test_entry_unloaded_during_inventory_read_stops_creation(hass, gateway):
+    """Unloading the entry while GET /devices is in flight must never POST /devices."""
+    entry = await _webui_entry(hass, gateway)
+
+    async def unload_during_inventory(method, path, body):
+        if method == "GET" and path == "/devices":
+            await hass.config_entries.async_unload(entry.entry_id)
+
+    gateway.on_request = unload_during_inventory
+    result = await _submit(hass, entry, LABEL, "Office")
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "entry_not_loaded"
+    assert not _posts(gateway)
+
+
+async def test_direct_add_device_after_unload_refuses(hass, gateway):
+    """Direct coordinator.async_add_device calls refuse once unloaded."""
+    entry = await _webui_entry(hass, gateway)
+    coordinator = entry.runtime_data.coordinator
+    await hass.config_entries.async_unload(entry.entry_id)
+
+    with pytest.raises(HomeAssistantError) as raised:
+        await coordinator.async_add_device(LABEL, "Office", KNOWN_ID)
+
+    assert raised.value.translation_key == "request_cancelled"
+    assert not _posts(gateway)

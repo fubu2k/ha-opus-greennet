@@ -8,8 +8,9 @@ Assistant quality-scale rules on a per-module basis:
 * ``config-flow-test-coverage``: 100 % for ``config_flow.py``.
 
 Coverage includes branch coverage (``[tool.coverage.run] branch = true``).
-Every Python module of the integration must appear in the report, so a new
-module cannot escape the gate by never being imported.
+Every Python module directly in the integration and every part of the
+coordinator in ``gateway/`` must appear in the report, so a new module cannot
+escape the gate by never being imported.
 
 Usage::
 
@@ -29,18 +30,28 @@ MODULE_THRESHOLD = 95.0
 FULL_COVERAGE_MODULES = {"config_flow.py": 100.0}
 
 
+def gated_modules(root: Path = Path()) -> list[str]:
+    """Return the modules the gate applies to, by path below the integration."""
+    integration = root / INTEGRATION
+    return sorted(
+        path.relative_to(integration).as_posix()
+        for pattern in ("*.py", "gateway/**/*.py")
+        for path in integration.glob(pattern)
+    )
+
+
 def check(report_path: Path, root: Path = Path()) -> list[str]:
     """Return a list of gate violations for one coverage JSON report."""
     report = json.loads(report_path.read_text(encoding="utf-8"))
     files: dict[str, dict[str, dict[str, float]]] = report["files"]
+    folder = f"{INTEGRATION.as_posix()}/"
     measured = {
-        Path(name).name: data["summary"]["percent_covered"]
-        for name, data in files.items()
-        if Path(name).parent.as_posix().endswith(INTEGRATION.as_posix())
+        name.rpartition(folder)[2]: data["summary"]["percent_covered"]
+        for name, data in ((Path(key).as_posix(), files[key]) for key in files)
+        if folder in name
     }
     errors: list[str] = []
-    expected = sorted(path.name for path in (root / INTEGRATION).glob("*.py"))
-    for module in expected:
+    for module in gated_modules(root):
         if module not in measured:
             errors.append(f"{module}: missing from the coverage report")
             continue

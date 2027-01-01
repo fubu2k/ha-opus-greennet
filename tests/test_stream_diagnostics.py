@@ -136,14 +136,21 @@ async def test_failed_attempts_count_but_are_no_connects() -> None:
 
     async def sleep(_delay: float) -> None:
         if attempts >= 3:
-            coord._unloaded = True  # noqa: SLF001
+            coord._connection._closed = True  # noqa: SLF001
 
     with (
-        patch(f"{MODULE}.async_dispatcher_send"),
-        patch(f"{MODULE}.asyncio.sleep", sleep),
-        patch(f"{MODULE}.random.random", return_value=0.0),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.async_dispatcher_send"
+        ),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.asyncio.sleep", sleep
+        ),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.random.random",
+            return_value=0.0,
+        ),
     ):
-        await coord._async_run_stream(coord._stream_generation)  # noqa: SLF001
+        await coord._connection._async_run_stream(coord._connection._stream_generation)  # noqa: SLF001
 
     assert coord.stream_attempts == 3
     assert coord.stream_connects == 1
@@ -154,7 +161,7 @@ async def test_queue_depth_counts_waiting_radio_requests() -> None:
     coord = OpusGreenNetCoordinator(MagicMock(), MagicMock(), "AABB0011")
     coord.client.stream_framing = "line"
     queue = PriorityLock()
-    coord._radio_queue = queue  # noqa: SLF001
+    coord._radio._queue = queue  # noqa: SLF001
     await queue.acquire()
     waiter = asyncio.create_task(queue.acquire())
     await asyncio.sleep(0)

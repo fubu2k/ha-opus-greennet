@@ -12,10 +12,10 @@ Bridge**). How each device type behaves is described in
 
 ## Blueprints
 
-Five blueprints cover common automations. Import one with the button, then
+These blueprints cover common automations. Import one with the button, then
 create an automation from it under **Settings → Automations & scenes →
-Blueprints**. The pickers list only the matching Opus GreenNet entities, so no
-entity IDs have to be typed. A blueprint is a copy: later changes in this
+Blueprints**. Use the pickers to choose entities. Sun shading also works with
+compatible devices from other integrations. A blueprint is a copy: later changes in this
 repository reach you through **Re-import blueprint** in Home Assistant, not
 through the Marketplace.
 
@@ -25,8 +25,11 @@ through the Marketplace.
 | Window handle opened or tilted, send a notification | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fwindow_handle_notification.yaml) |
 | Window handle opened or tilted, blinds move up | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fwindow_handle_blind_up.yaml) |
 | Water leak, warn | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fwater_leak_warning.yaml) |
-| Sun shading for one blind (English) | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fsimple_sun_shading.yaml) |
-| Sonnenschutz für einen Rollladen (Deutsch) | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fsimple_sun_shading.de.yaml) |
+| Water leak, warn (German) | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fwater_leak_warning_de.yaml) |
+| Sun shading for one blind (English) | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fbeta%2F1.4.0b2%2Fblueprints%2Fautomation%2Fopus_greennet%2Fsimple_sun_shading.yaml) |
+| Sonnenschutz für einen Rollladen (Deutsch) | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fbeta%2F1.4.0b2%2Fblueprints%2Fautomation%2Fopus_greennet%2Fsimple_sun_shading.de.yaml) |
+| Something is wrong, tell the phone | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fhealth_notification.yaml) |
+| Something is wrong, tell the phone (German) | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fkegelmeier%2Fha-opus-greennet%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fopus_greennet%2Fhealth_notification_de.yaml) |
 
 - **Rocker button controls a light.** Toggles, switches on or off lights when
   the chosen button is pressed. Every press counts, also the same button twice
@@ -41,18 +44,34 @@ through the Marketplace.
   (never below 10 %, 30 % by default) while the chosen conditions all hold:
   time window, sun direction and height (taken from Home Assistant's
   `sun.sun`), outside temperature and outside brightness. At least one
-  condition must be on. An open door contact only stops further closing. A
+  condition must be on. Every selected door or window contact must report closed.
+  If a contact opens or becomes unknown or unavailable during automatic
+  closing, the automation requests a stop and skips the return trip.
+  The request cannot guarantee a physical stop or prevent a lockout. A
   press on the chosen rocker pauses the automation until the end of the day:
   no drive at midnight, no return drive, no recovery drive. After the
   conditions end, the blind goes back to its start position only if the
-  blueprint closed it and nobody moved it since. A blind that another
+  blueprint closed it and it is still at the shading position. A blind that another
   automation has already closed is never raised. A helper of type *Date* keeps
-  the pause across restarts. Only presses on the wall switch count as manual
-  operation, not moves from an app or dashboard. Any cover, sensor and rocker
-  can be chosen, not only Opus GreenNet ones.
+  the pause across restarts. Check which rocker the wall switch or actuator
+  button reports. A is the default. If the event type is `buttonBI_pressed`,
+  select B. Select both only if both operate the blind. Dashboard and app
+  moves do not trigger the pause.
 - **Water leak, warn.** Runs your warning actions when a leak sensor reports
   water and can repeat them every few minutes until the sensor reports dry. A
-  gateway outage (*unavailable*) does not count as dry.
+  gateway outage (*unavailable*) does not count as dry. The actions can also
+  switch off a socket, see [Alert on a water leak](#alert-on-a-water-leak).
+  There is one blueprint in English and one in German.
+- **Something is wrong, tell the phone.** Choose the phone and the sensors
+  *System state* and *Backup state* of the gateway; without them Home Assistant does
+  not save the automation and says *Missing input*. There is one blueprint in English
+  and one in German. The phone gets a message when the gateway cannot be reached, devices stand out,
+  something was changed unexpectedly or a backup did not work. Nothing is sent for
+  what is over within 15 minutes (adjustable) or was ticked off on the page. With
+  several gateways, make one automation for each and enter its name for the title. Each
+  thing is reported once, also after a restart; if more is added, the message
+  names all of it. A tap opens the page, which only administrators can see. See
+  [Sensors for automations](system-check.md#sensors-for-automations).
 
 The notification and warning inputs take any actions, for example the notify
 action of your phone, a siren or lights. The files are in
@@ -77,6 +96,10 @@ automation:
     triggers:
       - trigger: state
         entity_id: event.hallway_rocker
+        not_from: "unavailable"
+        not_to:
+          - "unavailable"
+          - "unknown"
     conditions:
       - condition: template
         value_template: >-
@@ -160,6 +183,9 @@ automation:
       - trigger: state
         entity_id: sensor.living_room_window_handle_position
         to: tilted
+        not_from:
+          - "unavailable"
+          - "unknown"
         for: "00:30:00"
     actions:
       - action: notify.notify
@@ -173,6 +199,11 @@ The leak sensor reports only when its state changes. Until it has reported
 water the binary sensor shows *off* (dry), and it shows *unavailable* during a
 gateway outage, so a loss of the gateway does not look like a dry floor.
 
+This example also switches off a socket, for example the one of a washing
+machine. Do not choose the socket of a pump that should remove the water, or of a
+freezer. It is no protection against electric shock: before you step into the
+water, switch off the circuit breaker.
+
 ```yaml
 automation:
   - alias: Water leak in the basement
@@ -185,6 +216,9 @@ automation:
         data:
           title: Water leak
           message: The basement water sensor reports a leak.
+      - action: switch.turn_off
+        target:
+          entity_id: switch.washing_machine
 ```
 
 ### Show the last run time of a blind
@@ -209,6 +243,10 @@ entities:
 ```
 
 ### Measure the real travel time of a blind
+
+The easiest way is [Calibrate a blind](blind-times.md) under **More tasks** on the start of the page in the
+sidebar, which raises a stored time that is too short before it measures. The
+script below is for those who want to do it without that page.
 
 The stored *Vertical movement time* should equal the time the blind really
 needs (see the calibration tip in [Troubleshooting](troubleshooting.md)). The

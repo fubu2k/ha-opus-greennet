@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any
+from functools import partial
 
 import probatio as vol
+from homeassistant.auth.permissions.const import CAT_ENTITIES, POLICY_CONTROL
+from homeassistant.components.cover.const import DOMAIN as COVER_DOMAIN
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import (
     CONF_HOST,
@@ -18,16 +20,21 @@ from homeassistant.const import (
 )
 from homeassistant.core import (
     Event,
+    HassJob,
     HomeAssistant,
     ServiceCall,
     ServiceResponse,
     SupportsResponse,
+    callback,
 )
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
     ConfigEntryError,
     ConfigEntryNotReady,
+    HomeAssistantError,
     ServiceValidationError,
+    Unauthorized,
+    UnknownUser,
 )
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -37,6 +44,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
+from .alarm_outputs import async_forget_alarms
 from .api import (
     GENERATION_LEGACY,
     OpusApiError,
@@ -45,6 +53,10 @@ from .api import (
     OpusGatewayClient,
     OpusPermissionError,
 )
+from .blind_times import async_blind_times, async_setup_blind_times
+from .bridge_page import async_setup_bridge_page
+from .config_backup import async_setup_backup_page
+from .config_backup.replace_home import replaced_store
 from .config_flow import entry_title, former_entry_title
 from .const import (
     CONF_CERTIFICATE_FINGERPRINT,
@@ -62,16 +74,19 @@ from .const import (
     log_eurid,
 )
 from .coordinator import (
+    COMMANDED_BY_HAND,
     GatewayMismatchError,
     OpusGreenNetCoordinator,
+    StoredSettingGuards,
     mask_gateway_identifiers,
 )
+from .device_notes import async_set_note, device_notes
 from .discovery import (
     async_detect_webui_2026,
     async_local_networks,
     async_locate_gateway,
     async_resolve_host,
-    default_connection,
+    gateway_login_state,
     is_local_address,
 )
 from .enocean_device import EnOceanDevice
@@ -80,9 +95,35 @@ from .entity import (
     async_set_legacy_port_sunset_issue,
     async_set_non_local_address_issue,
 )
+from .find_actuator import ActuatorFinder
+from .floor_plan import async_setup_floor_plan
+from .floor_plan.store import async_forget_device, async_remove_plans
+from .house import async_setup_house
+from .link_plan import async_setup_link_plan
+from .link_plan.names import async_load_names
+from .link_plan.names import store as switch_name_store
 from .protocol import firmware_major_version
+from .reception_days import async_forget_saved, reception_store
 from .repairs import async_offer_gateway_removal
+from .repeater_trial import async_repeater_trial, async_setup_repeater_trial
+from .start_page import async_setup_start_page
+from .support_package import async_setup_support_package
+from .system_check import async_setup_system_check
+from .system_check.accepted import (
+    async_load_accepted,
+    async_remove_accepted,
+    async_set_accepted,
+)
+from .travel_time import async_store_travel_times, local_travel_times
+from .usage import async_forget_saved_usage, usage_store
 from .wire import json_body_problem
+from .without_ha import async_setup_without_ha
+from .without_ha.presses import (
+    async_forget_presses,
+    async_forget_saved_presses,
+    async_remove_presses,
+    async_watch_presses,
+)
 from .write_access import async_setup_write_access_notice, setting_writes_allowed
 
 _LOGGER = logging.getLogger(__name__)
@@ -106,6 +147,7 @@ PLATFORMS: list[Platform] = [
 SERVICE_GET_DEVICE_CONFIG = "get_device_configuration"
 SERVICE_SET_DEVICE_CONFIG = "set_device_configuration"
 SERVICE_GET_DEVICE_PARAMS = "get_device_parameters"
+SERVICE_GET_DEVICE_LINK_TABLE_CAPACITY = "get_device_link_table_capacity"
 SERVICE_GET_DEVICE_LINK_TABLES = "get_device_link_tables"
 SERVICE_GET_DEVICE_KEY_OVERRIDES = "get_device_measurement_corrections"
 SERVICE_RELOAD_ENTRY = "reload_entry"
@@ -167,14 +209,34 @@ class OpusGreenNetRuntimeData:
 
     coordinator: OpusGreenNetCoordinator
     gateway_device_id: str
+    finder: ActuatorFinder
 
 
 type OpusGreenNetConfigEntry = ConfigEntry[OpusGreenNetRuntimeData]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Set up integration-wide service actions."""
+    """Set up integration-wide service actions and the page in the sidebar."""
     _register_services(hass)
+    # The tabs appear in this order.
+    for set_up in (
+        async_setup_start_page,
+        async_setup_system_check,
+        async_setup_link_plan,
+        async_setup_without_ha,
+        async_setup_floor_plan,
+        async_setup_house,
+        async_setup_backup_page,
+        async_setup_blind_times,
+        async_setup_support_package,
+        async_setup_repeater_trial,
+        async_setup_bridge_page,
+    ):
+        try:
+            await set_up(hass)
+        except Exception:
+            # The gateways matter more than the page.
+            _LOGGER.exception("A part of the page in the sidebar could not be set up")
     return True
 
 
@@ -235,32 +297,72 @@ def _validate_service_device(
     return device
 
 
+async def _async_require_control(
+    hass: HomeAssistant,
+    call: ServiceCall,
+    coordinator: OpusGreenNetCoordinator,
+    cover_unique_id: str | None = None,
+) -> None:
+    """Refuse a user who may not control the entities an action works on.
+
+    Actions that name a device bypass the check Home Assistant makes for
+    entities. Automations have no user and may do everything. Without
+    ``cover_unique_id`` any entity of the device will do.
+    """
+    if (user_id := call.context.user_id) is None:
+        return
+    if (user := await hass.auth.async_get_user(user_id)) is None:
+        raise UnknownUser(
+            context=call.context, permission=POLICY_CONTROL, user_id=user_id
+        )
+    if user.is_admin:
+        return
+    prefix = f"{coordinator.eag_id}_{call.data[ATTR_DEVICE_ID]}"
+    registry = er.async_get(hass)
+    entities = [
+        entity
+        for entity in registry.entities.values()
+        if entity.platform == DOMAIN
+        and (
+            entity.unique_id == prefix or entity.unique_id.startswith(f"{prefix}_")
+            if cover_unique_id is None
+            else entity.domain == COVER_DOMAIN and entity.unique_id == cover_unique_id
+        )
+    ]
+    if not any(
+        user.permissions.check_entity(entity.entity_id, POLICY_CONTROL)
+        for entity in entities
+    ):
+        raise Unauthorized(
+            context=call.context,
+            permission=POLICY_CONTROL,
+            user_id=user_id,
+            perm_category=CAT_ENTITIES,
+        )
+
+
 async def _async_locate_legacy_gateway(
     hass: HomeAssistant, entry: OpusGreenNetConfigEntry
 ) -> None:
     """Store the address of a former MQTT entry's gateway if it can be found.
 
-    A gateway that only rejected the default credentials is stored as well, so
-    the reauthentication form shows its address and only asks for the password.
+    Only the address is stored, no credentials: the reauthentication form
+    shows it and asks for the password, so nothing is sent to an announced
+    address the user has not confirmed.
     """
     eag_id = entry.data[CONF_EAG_ID]
-    located = await async_locate_gateway(hass, eag_id)
-    if located is None:
+    host = await async_locate_gateway(hass, eag_id)
+    if host is None:
         _LOGGER.info(
             "OPUS gateway %s was not found in the local network", log_eurid(eag_id)
         )
         return
-    if located.verified:
-        _LOGGER.info("OPUS gateway %s found in the local network", log_eurid(eag_id))
-    else:
-        _LOGGER.info(
-            "OPUS gateway %s probably found in the local network; it rejected "
-            "the default credentials",
-            log_eurid(eag_id),
-        )
-    hass.config_entries.async_update_entry(
-        entry, data={**entry.data, **default_connection(located.host, eag_id)}
+    _LOGGER.info(
+        "OPUS gateway %s probably found in the local network; the address "
+        "has to be confirmed",
+        log_eurid(eag_id),
     )
+    hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HOST: host})
 
 
 async def async_migrate_entry(
@@ -293,7 +395,7 @@ async def async_setup_entry(
         # identifier. Look for the gateway in the local network first; the
         # reauthentication flow asks for the address only if it is not found.
         await _async_locate_legacy_gateway(hass, entry)
-    if CONF_HOST not in entry.data:
+    if CONF_HOST not in entry.data or CONF_PASSWORD not in entry.data:
         raise ConfigEntryAuthFailed(
             translation_domain=DOMAIN, translation_key="gateway_address_required"
         )
@@ -341,6 +443,9 @@ async def async_setup_entry(
             entry.data[CONF_PASSWORD],
             generation=generation,
             fingerprint=entry.data.get(CONF_CERTIFICATE_FINGERPRINT),
+            login_state=gateway_login_state(
+                hass, entry.data[CONF_HOST], entry.data.get(CONF_PORT, WEBUI_2026_PORT)
+            ),
         )
 
         # Every login stays on the gateway as a session for 30 days unless it
@@ -375,6 +480,9 @@ async def async_setup_entry(
         ),
         write_access_allowed=lambda: setting_writes_allowed(entry),
         config_entry_id=entry.entry_id,
+        local_travel_times=partial(local_travel_times, entry),
+        reception_days_store=reception_store(hass, entry.entry_id),
+        usage_store=usage_store(hass, entry.entry_id),
     )
 
     try:
@@ -455,16 +563,53 @@ async def async_setup_entry(
             serial_number=serial if isinstance(serial, str) and serial else None,
             sw_version=version if isinstance(version, str) else None,
         )
+        finder = ActuatorFinder(hass, entry, coordinator)
         entry.runtime_data = OpusGreenNetRuntimeData(
             coordinator=coordinator,
             gateway_device_id=gateway_device.id,
+            finder=finder,
+        )
+        # Runs before Home Assistant cancels background tasks and before the
+        # logout of a WebUI 2026 gateway: a running search switches back first.
+        entry.async_on_unload(
+            hass.async_add_shutdown_job(
+                HassJob(finder.async_shutdown, "OPUS find actuator shutdown")
+            )
+        )
+
+        @callback
+        def _save_usage_on_stop(_event: Event) -> None:
+            # Entries are not unloaded when Home Assistant stops.
+            coordinator.usage.save_later()
+
+        entry.async_on_unload(
+            hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _save_usage_on_stop)
         )
         _remove_daily_read_entities(hass, eag_id)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         async_setup_write_access_notice(hass, entry)
+        _flag_missing_devices(hass, entry, coordinator)
+        async_blind_times(hass).async_entry_loaded(entry)
     except BaseException:
         await coordinator.async_unload()
         raise
+    try:
+        await async_load_names(hass, entry)
+    except (OSError, HomeAssistantError, NotImplementedError) as err:
+        # Only the link plan and the system check say less without them.
+        _LOGGER.warning(
+            "The names of unknown wall switches could not be loaded: %s",
+            type(err).__name__,
+        )
+    try:
+        await async_load_accepted(hass, entry)
+    except (OSError, HomeAssistantError, NotImplementedError) as err:
+        # The system check then shows everything that stands out.
+        _LOGGER.warning(
+            "The accepted findings of the system check could not be loaded: %s",
+            type(err).__name__,
+        )
+    await async_watch_presses(hass, entry)
 
     _LOGGER.info("Opus GreenNet Bridge setup complete: %s", log_eurid(eag_id))
     return True
@@ -488,7 +633,31 @@ def _remove_daily_read_entities(hass: HomeAssistant, eag_id: str) -> None:
             registry.async_remove(entity_id)
 
 
-def _setting_guard_store(hass: HomeAssistant, eag_id: str) -> Store[dict[str, Any]]:
+def _flag_missing_devices(
+    hass: HomeAssistant,
+    entry: OpusGreenNetConfigEntry,
+    coordinator: OpusGreenNetCoordinator,
+) -> None:
+    """Raise a notice for every registered child the gateway no longer lists."""
+    prefix = f"{entry.data[CONF_EAG_ID]}_"
+    for device_entry in dr.async_entries_for_config_entry(
+        dr.async_get(hass), entry.entry_id
+    ):
+        for domain, identifier in device_entry.identifiers:
+            if (
+                domain == DOMAIN
+                and identifier.startswith(prefix)
+                and (device_id := identifier[len(prefix) :])
+            ):
+                coordinator.async_flag_missing_device(
+                    device_id,
+                    device_entry.name_by_user or device_entry.name or device_id,
+                )
+
+
+def _setting_guard_store(
+    hass: HomeAssistant, eag_id: str
+) -> Store[StoredSettingGuards]:
     """Return where the protection of confirmed settings of a gateway is saved."""
     return Store(
         hass, SETTING_GUARD_STORE_VERSION, f"{SETTING_GUARD_STORE_KEY}.{eag_id}"
@@ -499,6 +668,11 @@ async def async_unload_entry(
     hass: HomeAssistant, entry: OpusGreenNetConfigEntry
 ) -> bool:
     """Unload a config entry."""
+    # A running search switches the actuator back while the gateway is connected.
+    await entry.runtime_data.finder.async_shutdown()
+    # While the gateway can still be reached: stop a blind that is being
+    # measured and put its times back.
+    await async_blind_times(hass).async_end_session(entry.entry_id)
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
 
@@ -511,6 +685,15 @@ async def async_remove_entry(
 ) -> None:
     """Remove repair issues and the saved bookkeeping of the removed entry."""
     async_delete_config_entry_issues(hass, entry.entry_id)
+    await switch_name_store(hass, entry.entry_id).async_remove()
+    await reception_store(hass, entry.entry_id).async_remove()
+    await async_remove_presses(hass, entry.entry_id)
+    await usage_store(hass, entry.entry_id).async_remove()
+    await async_remove_accepted(hass, entry.entry_id)
+    await async_remove_plans(hass, entry.entry_id)
+    await async_blind_times(hass).async_entry_removed(entry.entry_id)
+    await replaced_store(hass, entry.entry_id).async_remove()
+    await async_repeater_trial(hass).async_entry_removed(entry.entry_id)
     if eag_id := entry.data.get(CONF_EAG_ID):
         await _setting_guard_store(hass, eag_id).async_remove()
 
@@ -536,13 +719,26 @@ async def async_remove_config_entry_device(
     ]
     if len(child_ids) != 1:
         return False
+    if child_ids[0].upper() == eag_id.upper():
+        # Added by an earlier version; never offer to delete the gateway itself.
+        return True
+    if local_travel_times(entry, child_ids[0]):
+        async_store_travel_times(hass, entry, child_ids[0], {})
+    if child_ids[0].upper() in device_notes(entry):
+        async_set_note(hass, entry, child_ids[0], "")
+    loaded = entry.state is ConfigEntryState.LOADED
+    coordinator = entry.runtime_data.coordinator if loaded else None
+    await async_set_accepted(hass, entry.entry_id, child_ids[0], [], coordinator)
+    await async_forget_device(hass, entry.entry_id, child_ids[0])
     # Registry-only stale devices can also be removed when this entry is unloaded.
-    if entry.state is ConfigEntryState.LOADED:
-        coordinator = entry.runtime_data.coordinator
+    if coordinator is not None:
         # Read before forgetting: forgetting clears the gateway's deletion mark.
         deleted_on_gateway = coordinator.device_deleted_on_gateway(child_ids[0])
         coordinator.async_forget_device(child_ids[0])
+        async_forget_presses(hass, entry.entry_id, child_ids[0])
         if deleted_on_gateway:
+            # Only now: a siren that comes back must not be switched like a lamp.
+            async_forget_alarms(hass, entry, child_ids[0])
             # The gateway already deleted it; there is nothing left to offer.
             return True
         # Deleting it on the gateway is only offered; it needs a confirmation.
@@ -552,6 +748,10 @@ async def async_remove_config_entry_device(
             child_ids[0],
             device_entry.name_by_user or device_entry.name or child_ids[0],
         )
+    else:
+        await async_forget_saved(hass, entry.entry_id, child_ids[0])
+        await async_forget_saved_usage(hass, entry.entry_id, child_ids[0])
+        await async_forget_saved_presses(hass, entry.entry_id, child_ids[0])
     return True
 
 
@@ -581,13 +781,23 @@ def _register_services(hass: HomeAssistant) -> None:
                 translation_key="invalid_configuration",
                 translation_placeholders={"device_id": device_id, "reason": problem},
             )
-        await coordinator.async_set_device_configuration(device_id, configuration)
+        # One after the other with entities and a restore of the backup page.
+        async with coordinator.setting_turn(device_id):
+            await coordinator.async_set_device_configuration(device_id, configuration)
 
     async def handle_get_device_parameters(call: ServiceCall) -> ServiceResponse:
         coordinator = _coordinator_for_call(hass, call)
         device_id = call.data[ATTR_DEVICE_ID]
         _validate_service_device(coordinator, device_id)
         return await coordinator.async_get_device_parameters(device_id)
+
+    async def handle_get_device_link_table_capacity(
+        call: ServiceCall,
+    ) -> ServiceResponse:
+        coordinator = _coordinator_for_call(hass, call)
+        device_id = call.data[ATTR_DEVICE_ID]
+        _validate_service_device(coordinator, device_id)
+        return await coordinator.async_get_device_link_table_capacity(device_id)
 
     async def handle_get_device_link_tables(call: ServiceCall) -> ServiceResponse:
         coordinator = _coordinator_for_call(hass, call)
@@ -615,6 +825,7 @@ def _register_services(hass: HomeAssistant) -> None:
                     "channel": str(channel),
                 },
             )
+        await _async_require_control(hass, call, coordinator)
         await coordinator.async_query_device_status(device_id, channel)
 
     async def handle_set_cover_position(call: ServiceCall) -> None:
@@ -643,6 +854,15 @@ def _register_services(hass: HomeAssistant) -> None:
                 translation_key="cover_angle_not_supported",
                 translation_placeholders={"device_id": device_id},
             )
+        unique_id = None
+        # A blind with a profile the cover platform does not know has only
+        # other entities, for example buttons.
+        if device.entity_type == COVER_DOMAIN:
+            unique_id = f"{coordinator.eag_id}_{device_id}"
+            if device.channel_count > 1:
+                unique_id = f"{unique_id}_ch{channel}"
+        await _async_require_control(hass, call, coordinator, unique_id)
+        COMMANDED_BY_HAND.set(call.context.user_id is not None)
         # Home Assistant position (100 = open) -> OPUS position (0 = open).
         await coordinator.async_set_cover_position(
             device_id,
@@ -684,6 +904,14 @@ def _register_services(hass: HomeAssistant) -> None:
         DOMAIN,
         SERVICE_GET_DEVICE_PARAMS,
         handle_get_device_parameters,
+        schema=SERVICE_DEVICE_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_GET_DEVICE_LINK_TABLE_CAPACITY,
+        handle_get_device_link_table_capacity,
         schema=SERVICE_DEVICE_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )

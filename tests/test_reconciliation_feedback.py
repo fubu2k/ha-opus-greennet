@@ -28,7 +28,7 @@ def timers(monkeypatch):
         return cancel
 
     monkeypatch.setattr(
-        "custom_components.opus_greennet.coordinator.async_call_later", call_later
+        "custom_components.opus_greennet.gateway.feedback.async_call_later", call_later
     )
     return scheduled
 
@@ -57,8 +57,8 @@ async def fire_timer(coordinator, timer):
     _, callback, cancel = timer
     assert not cancel.called
     callback(None)
-    if coordinator._tasks:
-        await asyncio.gather(*coordinator._tasks)
+    if coordinator._feedback._tasks:
+        await asyncio.gather(*coordinator._feedback._tasks)
 
 
 def assert_status_queries(radio, count, *, channel=0):

@@ -41,12 +41,14 @@ def dispatch() -> Iterator[MagicMock]:
 
 @pytest.fixture
 def call_later() -> Iterator[MagicMock]:
-    with patch(f"{MODULE}.async_call_later") as mock:
+    with patch(
+        "custom_components.opus_greennet.gateway.feedback.async_call_later"
+    ) as mock:
         yield mock
 
 
 def _apply(coord, data: dict, *, authoritative: bool = True) -> EnOceanDevice:
-    coord._apply_device_object(
+    coord._inventory.apply_device(
         {"deviceId": "DEV1", **data}, authoritative=authoritative
     )
     return coord.devices["DEV1"]
@@ -60,7 +62,7 @@ def _signals(dispatch: MagicMock) -> list[str]:
 
 
 def test_device_list_creates_devices_and_dispatches_discovery(coord, dispatch) -> None:
-    coord._apply_device_list(
+    coord._inventory.apply_list(
         {
             "devices": [
                 device_object(
@@ -98,7 +100,7 @@ def test_device_list_creates_devices_and_dispatches_discovery(coord, dispatch) -
 
 @pytest.mark.parametrize("devices", [None, "junk", {"deviceId": "DEV1"}])
 def test_malformed_device_list_is_ignored(coord, dispatch, devices) -> None:
-    coord._apply_device_list({"devices": devices}, authoritative=True)
+    coord._inventory.apply_list({"devices": devices}, authoritative=True)
     assert coord.devices == {}
     dispatch.assert_not_called()
 
@@ -106,6 +108,28 @@ def test_malformed_device_list_is_ignored(coord, dispatch, devices) -> None:
 def test_missing_name_falls_back_to_device_id(coord, dispatch) -> None:
     device = _apply(coord, {"friendlyId": None, "eeps": [{"eep": "D2-01-01"}]})
     assert device.friendly_id == "DEV1"
+
+
+def test_discovery_log_line_cannot_be_split_by_gateway_text(
+    coord, dispatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Gateway ids and names are logged without line breaks or controls."""
+    forged = "DEV\n2026-01-01 ERROR (MainThread) [homeassistant] forged"
+    with caplog.at_level("INFO", logger="custom_components.opus_greennet"):
+        coord._inventory.apply_device(
+            {
+                "deviceId": forged,
+                "friendlyId": "Lamp\r\u2028\x1b[31m",
+                "eeps": [{"eep": "D2-01-01"}],
+            },
+            authoritative=True,
+        )
+
+    messages = [r.getMessage() for r in caplog.records if "discovered" in r.message]
+    assert len(messages) == 1
+    assert all(char.isprintable() for char in messages[0])
+    # The device itself keeps its id: only the log line is cleaned.
+    assert forged in coord.devices
 
 
 def test_device_document_creates_unknown_device(coord, dispatch) -> None:
@@ -363,7 +387,7 @@ def test_device_list_is_not_command_feedback(coord, dispatch, call_later) -> Non
     device = _apply(coord, {"eeps": [{"eep": "D2-01-01"}]})
     device.last_command_error = "status 400: rejected"
     cancel = MagicMock()
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
     device = _apply(
         coord,
         {"eeps": [{"eep": "D2-01-01"}], "states": [{"key": "switch", "value": "on"}]},
@@ -378,8 +402,11 @@ def test_single_device_document_is_live_feedback(coord, dispatch, call_later) ->
     """A streamed ``device`` document confirms the fields it reports."""
     _apply(coord, {"eeps": [{"eep": "D2-01-11"}]})
     zero, one = MagicMock(), MagicMock()
-    coord._pending_reconciliation_queries = {("DEV1", 0): [zero], ("DEV1", 1): [one]}
-    coord._pending_reconciliation_fields = {("DEV1", 0): {"switch"}}
+    coord._feedback._pending_reconciliation_queries = {
+        ("DEV1", 0): [zero],
+        ("DEV1", 1): [one],
+    }
+    coord._feedback._pending_reconciliation_fields = {("DEV1", 0): {"switch"}}
     coord._handle_document(
         {
             "header": {"content": "device"},
@@ -397,7 +424,9 @@ def test_single_device_document_is_live_feedback(coord, dispatch, call_later) ->
 
 @pytest.mark.parametrize("device_id", [None, 7, ["DEV1"]])
 def test_device_document_without_id_is_ignored(coord, dispatch, device_id) -> None:
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [cancel := MagicMock()]
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [
+        cancel := MagicMock()
+    ]
     coord._handle_document(
         {
             "header": {"content": "device"},
@@ -489,7 +518,7 @@ def cover(coord) -> tuple[EnOceanDevice, MagicMock]:
     device.last_command_error = "previous movement failed"
     coord.devices["DEV1"] = device
     cancel = MagicMock()
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
     return device, cancel
 
 
@@ -549,7 +578,7 @@ def test_late_configuration_toggles_tilt_without_movement_effects(
 
     with patch(f"{MODULE}.async_dispatcher_send", side_effect=deliver) as dispatch:
         for rotation in (0.0, 1.5):
-            coord._apply_device_list(
+            coord._inventory.apply_list(
                 {
                     "devices": [
                         {
@@ -575,7 +604,7 @@ def test_late_configuration_toggles_tilt_without_movement_effects(
     assert entity.current_cover_tilt_position == 45
     assert entity.current_cover_position == 80
     assert coord.devices["DEV1"].last_command_error == "previous movement failed"
-    assert coord._pending_reconciliation_queries[("DEV1", 0)] == [cancel]
+    assert coord._feedback._pending_reconciliation_queries[("DEV1", 0)] == [cancel]
     assert dispatch.call_count == 2
     assert entity.async_write_ha_state.call_count == 2
     cancel.assert_not_called()
@@ -615,7 +644,7 @@ def test_refresh_updates_existing_cover_preserving_live_position(
             updated
         ),
     ) as dispatch:
-        coord._apply_device_object(
+        coord._inventory.apply_device(
             {"deviceId": "DEV1", "eeps": [{"eep": "D2-05-00"}], **state_data},
             authoritative=False,
         )
@@ -629,7 +658,7 @@ def test_refresh_updates_existing_cover_preserving_live_position(
     assert not entity.supported_features & CoverEntityFeature.SET_TILT_POSITION
     assert entity.current_cover_tilt_position is None
     assert updated.last_command_error == "previous movement failed"
-    assert coord._pending_reconciliation_queries[("DEV1", 0)] == [cancel]
+    assert coord._feedback._pending_reconciliation_queries[("DEV1", 0)] == [cancel]
     cancel.assert_not_called()
     dispatch.assert_called_once_with(coord.hass, STATE_SIGNAL, updated)
 
@@ -809,7 +838,7 @@ def test_refresh_configuration_changes_tilt_of_one_channel(
     else:
         parameters.insert(0, {"key": "channel", "value": 1})
     cancel = MagicMock()
-    coord._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
+    coord._feedback._pending_reconciliation_queries[("DEV1", 0)] = [cancel]
     with patch(f"{MODULE}.async_dispatcher_send") as dispatch:
         updated = _apply(
             coord,
@@ -875,3 +904,20 @@ async def test_rediscovery_keeps_entities_and_live_state(
     assert hass.states.async_entity_ids("cover") == [entity_id]
     coordinator = entry.runtime_data.coordinator
     assert coordinator.devices["0507C89C"].channels[0].rotation_time == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        (" ", "DEV1"),
+        ("\u200b\u202e", "DEV1"),
+        ("  Lamp \u202ellah ", "Lamp llah"),
+        ("Lampe 2 (Küche)", "Lampe 2 (Küche)"),
+        (7, "7"),
+    ],
+)
+def test_a_name_is_shown_without_what_nobody_can_see(
+    coord, dispatch, name: object, shown: str
+) -> None:
+    device = _apply(coord, {"friendlyId": name, "eeps": [{"eep": "D2-01-01"}]})
+    assert device.friendly_id == shown

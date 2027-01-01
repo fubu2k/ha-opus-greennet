@@ -36,7 +36,11 @@ from custom_components.opus_greennet.api import (
     OpusResponseError,
     OpusTimeoutError,
 )
-from custom_components.opus_greennet.const import SETTING_GUARD_STORE_KEY, log_eurid
+from custom_components.opus_greennet.const import (
+    SETTING_GUARD_STORE_KEY,
+    log_eurid,
+    log_text,
+)
 from custom_components.opus_greennet.coordinator import OpusGreenNetCoordinator
 from custom_components.opus_greennet.enocean_device import EnOceanDevice
 from tests.fake_gateway import FakeGateway, device_object
@@ -289,7 +293,12 @@ async def test_failed_platform_setup_unloads_the_coordinator(
     assert entry.state is ConfigEntryState.SETUP_ERROR
     coordinator = entry.runtime_data.coordinator
     assert not coordinator.available
-    assert not coordinator._tasks  # noqa: SLF001
+    assert not {
+        *coordinator._tasks,
+        *coordinator._inventory._tasks,
+        *coordinator._feedback._tasks,
+        *coordinator._connection._tasks,
+    }  # noqa: SLF001
     assert not coordinator._timers  # noqa: SLF001
 
 
@@ -303,7 +312,12 @@ async def test_unload_and_reload_with_the_real_gateway(
     assert entry.state is ConfigEntryState.LOADED
     assert entry.runtime_data.coordinator is not first
     assert not first.available
-    assert not first._tasks  # noqa: SLF001
+    assert not {
+        *first._tasks,
+        *first._inventory._tasks,
+        *first._feedback._tasks,
+        *first._connection._tasks,
+    }  # noqa: SLF001
     assert entry.runtime_data.coordinator.available
 
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -317,9 +331,13 @@ async def test_unload_stops_coordinator_after_platforms() -> None:
     coordinator = MagicMock()
     coordinator.async_unload = AsyncMock()
     entry = SimpleNamespace(
-        runtime_data=SimpleNamespace(coordinator=coordinator),
+        entry_id="entry",
+        runtime_data=SimpleNamespace(
+            coordinator=coordinator, finder=MagicMock(async_shutdown=AsyncMock())
+        ),
     )
     hass = MagicMock()
+    hass.data = {}
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
 
     assert await async_unload_entry(hass, entry) is True
@@ -345,7 +363,9 @@ async def test_get_service_returns_response_for_selected_device() -> None:
         entry_id="entry-id",
         domain=DOMAIN,
         state=ConfigEntryState.LOADED,
-        runtime_data=SimpleNamespace(coordinator=coordinator),
+        runtime_data=SimpleNamespace(
+            coordinator=coordinator, finder=MagicMock(async_shutdown=AsyncMock())
+        ),
     )
     hass = MagicMock()
     hass.services.has_service.return_value = False
@@ -407,8 +427,14 @@ async def test_the_saved_protection_is_restored_before_the_setup() -> None:
 async def test_failed_platform_unload_keeps_coordinator_running() -> None:
     coordinator = MagicMock()
     coordinator.async_unload = AsyncMock()
-    entry = SimpleNamespace(runtime_data=SimpleNamespace(coordinator=coordinator))
+    entry = SimpleNamespace(
+        entry_id="entry",
+        runtime_data=SimpleNamespace(
+            coordinator=coordinator, finder=MagicMock(async_shutdown=AsyncMock())
+        ),
+    )
     hass = MagicMock()
+    hass.data = {}
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=False)
 
     assert await async_unload_entry(hass, entry) is False
@@ -480,6 +506,19 @@ def _own_log_lines(
         if record.name.startswith("custom_components.opus_greennet")
         and record.levelno >= level
     ]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("AABB0011", "AABB0011"),
+        ("Kitchen light", "Kitchen light"),
+        ("a\nb\r\tc\u2028d\x1be", "a b  c d e"),
+        (123, "123"),
+    ],
+)
+def test_log_text_keeps_one_printable_line(value: object, expected: str) -> None:
+    assert log_text(value) == expected
 
 
 def test_log_eurid_keeps_only_the_last_characters() -> None:

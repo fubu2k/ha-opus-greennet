@@ -142,7 +142,7 @@ async def connected_coordinator(radio: FakeRadio):
         lambda target, name, eager_start=True: asyncio.create_task(target)
     )
     coord = OpusGreenNetCoordinator(hass, radio, EAG_ID)  # type: ignore[arg-type]
-    coord._gateway_available = True
+    coord._connection._available = True
     try:
         yield coord
     finally:
@@ -192,7 +192,7 @@ async def test_command_requires_accepted_gateway_ack(
             {"state": {"functions": [{"key": "switch", "value": "on"}]}},
         )
     ]
-    assert not connected_coordinator._radio_queue.locked()
+    assert not connected_coordinator._radio._queue.locked()
 
 
 @pytest.mark.parametrize(
@@ -215,7 +215,7 @@ async def test_rejected_or_malformed_ack_fails_action(hass, gateway, bridge, res
     assert raised.value.translation_key == "request_rejected"
     assert bridge.devices["DEV1"].last_command_error
     assert bridge.available
-    assert not bridge._radio_queue.locked()
+    assert not bridge._radio._queue.locked()
 
 
 async def test_configuration_write_requires_ack(radio, connected_coordinator):
@@ -234,8 +234,8 @@ async def test_unexpected_client_error_is_propagated_and_releases_queue(
     radio.response = RuntimeError("client failed")
     with pytest.raises(RuntimeError, match="client failed"):
         await connected_coordinator.async_turn_on("DEV1")
-    assert not connected_coordinator._radio_queue.locked()
-    assert not connected_coordinator._command_waiters
+    assert not connected_coordinator._radio._queue.locked()
+    assert not connected_coordinator._sent_commands._waiting
 
     radio.response = OK
     await connected_coordinator.async_turn_on("DEV2")
@@ -253,7 +253,7 @@ async def test_offline_commands_are_never_sent(
     radio, connected_coordinator, condition, translation_key
 ):
     if condition == "unavailable":
-        connected_coordinator._set_gateway_available(False)
+        connected_coordinator._connection._set_available(False)
     else:
         await connected_coordinator.async_unload()
     for request in (
@@ -265,7 +265,7 @@ async def test_offline_commands_are_never_sent(
             await request
         assert raised.value.translation_key == translation_key
     assert radio.sent == []
-    assert not connected_coordinator._command_waiters
+    assert not connected_coordinator._sent_commands._waiting
 
 
 @pytest.mark.parametrize(
@@ -284,7 +284,7 @@ async def test_unload_cancels_queued_request(radio, connected_coordinator, opera
             await pending
         assert raised.value.translation_key == "request_cancelled"
     assert len(radio.sent) == 1
-    assert not connected_coordinator._radio_queue.locked()
+    assert not connected_coordinator._radio._queue.locked()
 
 
 async def test_unload_cancels_request_in_flight(
@@ -292,7 +292,7 @@ async def test_unload_cancels_request_in_flight(
 ):
     scheduled = []
     monkeypatch.setattr(
-        "custom_components.opus_greennet.coordinator.async_call_later",
+        "custom_components.opus_greennet.gateway.feedback.async_call_later",
         lambda hass, delay, callback: scheduled.append(delay) or MagicMock(),
     )
     connected_coordinator.devices["DEV1"] = EnOceanDevice(
@@ -319,9 +319,7 @@ async def test_accepted_local_command_reconciles_even_without_echo(
         "DEV1", "Switch", [{"eep": "D2-01-11"}]
     )
     schedule = MagicMock()
-    monkeypatch.setattr(
-        connected_coordinator, "_schedule_reconciliation_queries", schedule
-    )
+    monkeypatch.setattr(connected_coordinator._feedback, "expect", schedule)
     await connected_coordinator.async_turn_on("DEV1", channel=1)
     schedule.assert_called_once_with("DEV1", 1, fields={"switch"})
     schedule.reset_mock()
@@ -337,12 +335,10 @@ async def test_report_before_ack_does_not_schedule_redundant_query(
     )
     radio.auto_respond = False
     schedule = MagicMock()
-    monkeypatch.setattr(
-        connected_coordinator, "_schedule_reconciliation_queries", schedule
-    )
+    monkeypatch.setattr(connected_coordinator._feedback, "expect", schedule)
     task = asyncio.create_task(connected_coordinator.async_turn_on("DEV1", channel=1))
     await radio.wait_sent(1)
-    connected_coordinator._handle_telegram(
+    connected_coordinator._telegrams.handle(
         telegram("DEV1", [{"key": "switch", "value": "on", "channel": 1}])["telegram"]
     )
     radio.respond()
@@ -372,7 +368,7 @@ async def test_global_send_queue_keeps_one_request_in_flight(
         assert radio.waiting == 1
         radio.respond()
     await asyncio.gather(*tasks)
-    assert not connected_coordinator._radio_queue.locked()
+    assert not connected_coordinator._radio._queue.locked()
 
 
 async def test_request_timeout_starts_when_sent_not_when_queued(
@@ -402,7 +398,7 @@ async def test_command_timeout_keeps_gateway_available(gateway, bridge, monkeypa
     assert gateway.requests_to("PUT", state_path("DEV2")) == [
         {"state": {"functions": [{"key": "switch", "value": "on"}]}}
     ]
-    await wait_until(lambda: not bridge._radio_queue.locked())
+    await wait_until(lambda: not bridge._radio._queue.locked())
 
 
 async def test_priority_lock_skips_already_cancelled_waiters() -> None:
@@ -410,6 +406,130 @@ async def test_priority_lock_skips_already_cancelled_waiters() -> None:
     await lock.acquire()
     stale: asyncio.Future[None] = asyncio.get_running_loop().create_future()
     stale.cancel()
-    lock._waiters.append((0, -1, stale))
+    lock._waiters.append((0, -1, False, stale))
     lock.release()
     assert lock.locked() is False
+
+
+# ── Own-command echo recording ────────────────────────────────────────────
+
+
+async def test_unsent_command_does_not_suppress_matching_foreign_command(
+    radio, connected_coordinator
+):
+    """A command cancelled before sending leaves no echo signature behind."""
+    coord = connected_coordinator
+    device = EnOceanDevice("DEV1", "Switch", [{"eep": "D2-01-01"}])
+    coord.devices["DEV1"] = device
+
+    radio.auto_respond = False
+    blocker = asyncio.create_task(coord.async_turn_on("DEV0"))
+    await radio.wait_sent(1)
+    queued = asyncio.create_task(coord.async_turn_on("DEV1"))
+    await settle()
+    queued.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await queued
+    radio.respond()
+    await blocker
+
+    assert "DEV1" not in coord._sent_commands._echoes
+    coord._telegrams.handle(
+        telegram("DEV1", [{"key": "switch", "value": "on"}], direction="to")["telegram"]
+    )
+    assert device.channels[0].is_on is True
+
+
+async def test_status_queries_do_not_accumulate_in_sent_commands(
+    radio, connected_coordinator
+):
+    """Queries carry no target state and must not append empty echo entries."""
+    coord = connected_coordinator
+    coord.devices["DEV1"] = EnOceanDevice("DEV1", "Switch", [{"eep": "D2-01-01"}])
+
+    for _ in range(5):
+        await coord.async_query_device_status("DEV1")
+
+    assert coord._sent_commands._echoes == {}
+
+
+async def test_sent_commands_prune_expired_entries_on_append(
+    radio, connected_coordinator, monkeypatch
+):
+    """Repeated commands without echo lookups never grow _sent_commands unboundedly."""
+    coord = connected_coordinator
+    coord.devices["DEV1"] = EnOceanDevice("DEV1", "Switch", [{"eep": "D2-01-01"}])
+    now = 100.0
+    monkeypatch.setattr(
+        "custom_components.opus_greennet.gateway.commands.monotonic", lambda: now
+    )
+
+    for _ in range(5):
+        await coord.async_turn_on("DEV1")
+        now += 10.0
+
+    assert len(coord._sent_commands._echoes["DEV1"]) == 1
+
+
+async def test_timed_out_command_still_records_echo_signature(
+    gateway, bridge, monkeypatch
+):
+    """A command that timed out after send start still suppresses its own echo."""
+    short_timeout(monkeypatch, bridge, 0.05)
+    gateway.delays[state_path("DEV1")] = 0.3
+    device = bridge.devices["DEV1"]
+    device.get_or_create_channel(0).is_on = False
+
+    with pytest.raises(HomeAssistantError) as raised:
+        await bridge.async_turn_on("DEV1")
+    assert raised.value.translation_key == "request_timeout"
+    assert "DEV1" in bridge._sent_commands._echoes
+
+    bridge._telegrams.handle(
+        telegram("DEV1", [{"key": "switch", "value": "on"}], direction="to")["telegram"]
+    )
+    assert device.channels[0].is_on is False
+    await wait_until(lambda: not bridge._radio._queue.locked())
+
+
+async def test_queued_command_does_not_suppress_foreign_outbound_telegram(
+    radio, connected_coordinator, monkeypatch
+):
+    """Foreign ``to`` telegrams still apply while our command waits in the queue."""
+    coord = connected_coordinator
+    device = EnOceanDevice("DEV1", "Switch", [{"eep": "D2-01-01"}])
+    coord.devices["DEV1"] = device
+    schedule = MagicMock()
+    monkeypatch.setattr(coord._feedback, "expect", schedule)
+
+    radio.auto_respond = False
+    blocker = asyncio.create_task(coord.async_turn_on("DEV0"))
+    await radio.wait_sent(1)
+    queued = asyncio.create_task(coord.async_turn_off("DEV1"))
+    await settle()
+
+    # DEV1's command is queued behind DEV0, not yet in flight.
+    assert "DEV1" not in coord._sent_commands._waiting
+    coord._telegrams.handle(
+        telegram("DEV1", [{"key": "switch", "value": "on"}], direction="to")["telegram"]
+    )
+    assert device.channels[0].is_on is True
+    schedule.assert_called_once_with("DEV1", 0, fields={"switch"})
+    schedule.reset_mock()
+
+    # Once DEV0 finishes, DEV1's own command enters flight and suppresses its echo.
+    radio.respond()
+    await blocker
+    await radio.wait_sent(2)
+    assert "DEV1" in coord._sent_commands._waiting
+    coord._telegrams.handle(
+        telegram("DEV1", [{"key": "switch", "value": "off"}], direction="to")[
+            "telegram"
+        ]
+    )
+    assert device.channels[0].is_on is True
+    schedule.assert_not_called()
+
+    radio.respond()
+    await queued
+    assert "DEV1" not in coord._sent_commands._waiting

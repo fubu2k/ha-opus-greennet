@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from custom_components.opus_greennet.const import DOMAIN
@@ -24,7 +25,7 @@ COVER = "0507C89C"
 @pytest.fixture(autouse=True)
 def fast_retries():
     with patch(
-        "custom_components.opus_greennet.coordinator.STREAM_BACKOFF_MAX",
+        "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_MAX",
         0.02,
     ):
         yield
@@ -40,9 +41,9 @@ def _coordinator(entry: ConfigEntry) -> OpusGreenNetCoordinator:
 
 async def _probe(coordinator: OpusGreenNetCoordinator) -> None:
     """Run one health probe as the minute timer does."""
-    coordinator._async_health_tick(dt_util.utcnow())  # noqa: SLF001
-    assert coordinator._probe_task is not None  # noqa: SLF001
-    await coordinator._probe_task  # noqa: SLF001
+    coordinator._connection._async_health_tick(dt_util.utcnow())  # noqa: SLF001
+    assert coordinator._connection._probe_task is not None  # noqa: SLF001
+    await coordinator._connection._probe_task  # noqa: SLF001
 
 
 async def test_setup_reads_identity_uptime_and_devices(
@@ -136,7 +137,12 @@ async def test_stream_auth_failure_starts_reauth_once(
     assert [flow["context"]["source"] for flow in flows] == ["reauth"]
     # No further stream attempts with rejected credentials.
     attempts = len(gateway.requests_to("GET", "/devices/stream"))
-    await _probe(_coordinator(entry))
+    checks = len(gateway.requests_to("GET", "/system/uptime"))
+    for _ in range(3):
+        _coordinator(entry)._connection._async_health_tick(dt_util.utcnow())
+        await asyncio.sleep(0.05)
+    # The login is tried once more.
+    assert len(gateway.requests_to("GET", "/system/uptime")) == checks + 1
     assert len(gateway.requests_to("GET", "/devices/stream")) == attempts
     assert len(hass.config_entries.flow.async_progress_by_handler(DOMAIN)) == 1
 
@@ -149,6 +155,8 @@ async def test_health_probe_failure_restarts_stream(
     coordinator = _coordinator(entry)
     gateway.status["/system/uptime"] = 500
     streams = len(gateway.requests_to("GET", "/devices/stream"))
+    await _probe(coordinator)
+    assert coordinator.available
     await _probe(coordinator)
     assert not coordinator.available
     # The stream was replaced; the new one makes the gateway available again.
@@ -169,7 +177,7 @@ async def test_health_probe_restores_availability(
     gateway.devices = [_switch()]
     entry = await setup_bridge(hass, gateway)
     coordinator = _coordinator(entry)
-    coordinator._set_gateway_available(False)  # noqa: SLF001
+    coordinator._connection._set_available(False)  # noqa: SLF001
     await _probe(coordinator)
     assert coordinator.available
 
@@ -198,6 +206,56 @@ async def test_health_probe_auth_failure_starts_reauth(
     assert not _coordinator(entry).available
     flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert [flow["context"]["source"] for flow in flows] == ["reauth"]
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_one_refused_request_does_not_take_the_devices_away(
+    hass: HomeAssistant, gateway: FakeGateway, status: int
+) -> None:
+    gateway.devices = [_switch()]
+    entry = await setup_bridge(hass, gateway)
+    coordinator = _coordinator(entry)
+    gateway.status[f"/devices/{SWITCH}/parameters"] = status
+    with pytest.raises(HomeAssistantError):
+        await coordinator.async_get_device_parameters(SWITCH)
+    assert not coordinator.available
+
+    await _probe(coordinator)
+    assert coordinator.available
+    await coordinator.async_turn_on(SWITCH)
+
+
+async def test_the_health_checks_run_again_after_the_new_login(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    def checks() -> int:
+        return len(gateway.requests_to("GET", "/system/uptime"))
+
+    async def tick() -> None:
+        _coordinator(entry)._connection._async_health_tick(dt_util.utcnow())
+        await asyncio.sleep(0.05)
+
+    gateway.devices = [_switch()]
+    entry = await setup_bridge(hass, gateway)
+    gateway.accept_auth = False
+    before = checks()
+    for _ in range(4):
+        await tick()
+    # The refused one and its second try.
+    assert checks() == before + 2
+
+    gateway.accept_auth = True
+    (flow,) = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    await hass.config_entries.flow.async_configure(flow["flow_id"])
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], gateway.config
+    )
+    assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    await wait_until(lambda: _coordinator(entry).available)
+    before = checks()
+    await tick()
+    assert checks() == before + 1
 
 
 async def test_periodic_device_list_refresh_updates_metadata_only(
@@ -248,11 +306,11 @@ async def test_device_list_refresh_failures_are_ignored(
     coordinator = _coordinator(entry)
     gateway.status["/devices"] = 500
     with caplog.at_level(logging.DEBUG):
-        await coordinator._async_refresh_device_list()  # noqa: SLF001
+        await coordinator._inventory.async_refresh()  # noqa: SLF001
     assert "Could not refresh the OPUS device list" in caplog.text
-    coordinator._set_gateway_available(False)  # noqa: SLF001
+    coordinator._connection._set_available(False)  # noqa: SLF001
     requests = len(gateway.requests)
-    await coordinator._async_refresh_device_list()  # noqa: SLF001
+    await coordinator._inventory.async_refresh()  # noqa: SLF001
     assert len(gateway.requests) == requests
 
 
@@ -277,7 +335,8 @@ async def test_unknown_device_is_looked_up_once(
         device_object("LATE0001", "D2-01-01", states=[{"key": "switch", "value": "on"}])
     ]
     with patch(
-        "custom_components.opus_greennet.coordinator.UNKNOWN_DEVICE_RETRY_SECONDS", 0
+        "custom_components.opus_greennet.gateway.inventory.UNKNOWN_DEVICE_RETRY_SECONDS",
+        0,
     ):
         await gateway.push(report)
         await hass.async_block_till_done()
@@ -319,7 +378,7 @@ async def test_unexpected_error_reconnects_the_stream(
     coordinator = _coordinator(entry)
     streams = len(gateway.requests_to("GET", "/devices/stream"))
     with patch.object(
-        coordinator, "_handle_telegram", side_effect=RuntimeError("boom")
+        coordinator._telegrams, "handle", side_effect=RuntimeError("boom")
     ):
         await gateway.push(telegram(SWITCH, [{"key": "switch", "value": "on"}]))
         await wait_until(
@@ -338,7 +397,12 @@ async def test_unload_stops_stream_and_timers(
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
     assert not coordinator.available
-    assert not coordinator._tasks  # noqa: SLF001
+    assert not {
+        *coordinator._tasks,
+        *coordinator._inventory._tasks,
+        *coordinator._feedback._tasks,
+        *coordinator._connection._tasks,
+    }  # noqa: SLF001
     # The server notices the closed connection when it writes next.
     await gateway.push(telegram(SWITCH, [{"key": "switch", "value": "on"}]))
     await wait_until(lambda: gateway.stream_count == 0)
@@ -369,9 +433,17 @@ async def test_gateway_closing_every_stream_after_snapshot_is_no_tight_loop(
     coordinator = _coordinator(entry)
     entity_id = await wait_for_entity(hass, "switch", f"AABB0011_{SWITCH}")
     with (
-        patch(f"{MODULE}.STREAM_BACKOFF_INITIAL", 0.05),
-        patch(f"{MODULE}.STREAM_BACKOFF_MAX", 0.2),
-        patch(f"{MODULE}.STREAM_BACKOFF_JITTER", 0.0),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_INITIAL",
+            0.05,
+        ),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_MAX", 0.2
+        ),
+        patch(
+            "custom_components.opus_greennet.gateway.connection.STREAM_BACKOFF_JITTER",
+            0.0,
+        ),
     ):
         gateway.close_after_snapshot = True
         await gateway.close_streams()
@@ -396,7 +468,12 @@ async def test_reload_leaves_exactly_one_stream_reader(
     await hass.async_block_till_done()
     new = _coordinator(entry)
     assert new is not old
-    assert not old._tasks  # noqa: SLF001
+    assert not {
+        *old._tasks,
+        *old._inventory._tasks,
+        *old._feedback._tasks,
+        *old._connection._tasks,
+    }  # noqa: SLF001
     # The server notices the closed connection of the old reader when it
     # writes next.
     await wait_until(lambda: gateway.stream_count >= 1)
@@ -420,12 +497,12 @@ async def test_stream_replacement_leaves_exactly_one_stream_reader(
     await wait_until(
         lambda: len(gateway.requests_to("GET", "/devices/stream")) > streams
     )
-    await wait_until(lambda: coordinator._stream_connected)  # noqa: SLF001
+    await wait_until(lambda: coordinator._connection._stream_connected)  # noqa: SLF001
     await gateway.push(telegram(SWITCH, [{"key": "switch", "value": "on"}]))
     await wait_until(lambda: gateway.stream_count == 1)
     stream_tasks = [
         task
-        for task in coordinator._tasks  # noqa: SLF001
+        for task in coordinator._connection._tasks  # noqa: SLF001
         if task.get_name().endswith(" stream")
     ]
     assert len(stream_tasks) == 1
@@ -435,9 +512,9 @@ async def test_stream_replacement_leaves_exactly_one_stream_reader(
 async def test_nightly_restart_sequence_ends_with_one_reader_and_the_new_state(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
-    """Failed probe, return of the gateway, then the shorter uptime.
+    """Two failed probes, return of the gateway, then the shorter uptime.
 
-    The reader that replaced itself after the failed probe reconnects on its
+    The reader that replaced itself after the failed probes reconnects on its
     own; the first successful probe then sees the falling uptime and replaces
     the stream once more. Afterwards exactly one reader is left, it applies the
     state the gateway has after its restart, and the gateway stays available.
@@ -449,9 +526,10 @@ async def test_nightly_restart_sequence_ends_with_one_reader_and_the_new_state(
     await gateway.wait_for_stream()
     assert coordinator.gateway_uptime == "3600"
 
-    # The gateway goes down: the probe fails and the stream is replaced.
+    # The gateway goes down: the probe fails twice and the stream is replaced.
     streams = len(gateway.requests_to("GET", "/devices/stream"))
     gateway.status["/system/uptime"] = 500
+    await _probe(coordinator)
     await _probe(coordinator)
     assert not coordinator.available
     assert coordinator.gateway_uptime == "3600"  # a failed probe keeps the value
@@ -469,7 +547,7 @@ async def test_nightly_restart_sequence_ends_with_one_reader_and_the_new_state(
     await wait_until(
         lambda: len(gateway.requests_to("GET", "/devices/stream")) > streams
     )
-    await wait_until(lambda: coordinator._stream_connected)  # noqa: SLF001
+    await wait_until(lambda: coordinator._connection._stream_connected)  # noqa: SLF001
     await wait_until(lambda: hass.states.get(entity_id).state == "on")
     assert coordinator.gateway_uptime == "20"
     assert coordinator.available
@@ -480,7 +558,7 @@ async def test_nightly_restart_sequence_ends_with_one_reader_and_the_new_state(
     await wait_until(lambda: hass.states.get(entity_id).state == "off")
     stream_tasks = [
         task
-        for task in coordinator._tasks  # noqa: SLF001
+        for task in coordinator._connection._tasks  # noqa: SLF001
         if task.get_name().endswith(" stream")
     ]
     assert len(stream_tasks) == 1
