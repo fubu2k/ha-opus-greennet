@@ -33,6 +33,17 @@ async def test_a_failed_save_is_logged_and_ends_nothing(
     assert await fresh.async_load() == {"a": 2}
 
 
+@pytest.mark.parametrize("error", [WriteError("full"), SerializationError("odd")])
+async def test_an_error_home_assistant_passes_on_is_logged(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, error: HomeAssistantError
+) -> None:
+    """The way of 2027.1, also where the tests run with a version before it."""
+    store: Store[Mapping[str, Any]] = Store(hass, 1, "opus_greennet.test")
+    with patch.object(storage.Store, "async_save", side_effect=error):
+        await store.async_save({})
+    assert f"Error writing config for opus_greennet.test: {error}" in caplog.text
+
+
 async def test_another_error_still_reaches_the_caller(hass: HomeAssistant) -> None:
     store: Store[Mapping[str, Any]] = Store(hass, 1, "opus_greennet.test")
     broken = patch.object(storage.Store, "async_save", side_effect=OSError)
