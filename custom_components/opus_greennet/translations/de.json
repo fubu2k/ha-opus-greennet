@@ -1511,6 +1511,10 @@
       "title": "Die automatische Gateway-Sicherung hat nicht geklappt",
       "description": "Der nächtliche Blick ins Gateway oder die Sicherung nach einer Änderung ist mehrmals fehlgeschlagen oder unvollständig geblieben. Deine bisherigen Sicherungen sind noch da.\n\nÖffne Opus GreenNet Bridge in der Seitenleiste: Bei der Gateway-Karte steht der Grund. Der nächste Versuch folgt in der nächsten Nacht. Der Hinweis verschwindet, sobald es klappt oder wenn du die automatische Sicherung ausschaltest."
     },
+    "automatic_backups_kept": {
+      "title": "Alte Sicherungen von {gateway} bleiben erhalten",
+      "description": "Die letzte volle Sicherung enthält {before} Geräte, das Gateway hat jetzt nur noch {now}. Damit die volle nicht verloren geht, wird zurzeit keine automatische Sicherung dieses Gateways gelöscht.\n\nDer Hinweis verschwindet, sobald das Gateway wieder so viele Geräte hat. Ist die kleinere Zahl richtig, lösche die Sicherung {backup} auf der Seite Opus GreenNet Bridge in der Seitenleiste. Danach wird wieder wie gewohnt aufgeräumt."
+    },
     "long_gateway_entity_ids": {
       "title": "Entitäts-IDs des Gateways enthalten seine ganze EURID",
       "fix_flow": {

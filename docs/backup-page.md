@@ -117,6 +117,11 @@ found, but nobody has taken over, do not count either. If it is not known
 which value is newer, or if the clock of the gateway is off by more than an hour, the page
 rather makes one backup too many.
 
+If Home Assistant was off at that time, the page looks about ten minutes after the next
+start. A backup that was made while the clock was wrong and is dated in the future does not
+count as the latest one and never takes the place of others when old ones are tidied up;
+another one follows the next night.
+
 An automatic backup holds what the gateway had stored, and no heating calendars. So also
 back up by hand, best with **Thorough backup**: before an update of the gateway or of
 Home Assistant, and before you delete a device or learn one in.
@@ -134,6 +139,11 @@ before you save them. Old ones are deleted only after a new backup was stored
 completely. Incomplete backups are counted apart, so they never replace a complete one. The same goes
 for a backup made while the gateway did not list some values it had before. Another one
 follows once it lists them again.
+If a backup holds far fewer devices than an earlier one (at least three and a quarter of
+all are missing, e.g. because the gateway is set up anew), no automatic backup of this
+gateway is deleted any more. A notice under
+**Settings > System > Repairs** names the fullest backup. Tidying up goes on once the gateway
+has as many devices again, or after you deleted that backup.
 Each deletion is in the log of the backup and in the log of Home Assistant. Backups
 you made or uploaded, those from before writing and those with something not confirmed yet
 are never deleted. Automatic backups are tagged, and their file name ends in `-auto`. After

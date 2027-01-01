@@ -1781,6 +1781,7 @@ class BackupManager:
             try:
                 await self.async_executor(self.store.delete, backup_id)
                 await self.open_parts.async_clear(backup_id)
+                await self.automatic.async_tell_kept()
                 if self.job is not None and _is_about(self.job, backup_id):
                     # What it made or found cannot be looked at or written any more.
                     self.job = None

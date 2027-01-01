@@ -11,7 +11,7 @@ GERMAN: dict[str, str] = {
     "The gateway lists no devices.": "Das Gateway nennt keine Geräte.",
     "Automatic backup: there is none yet to compare with.": "Automatische Sicherung: Es gibt noch keine zum Vergleichen.",
     "Automatic backup, because something was changed:": "Automatische Sicherung, weil sich etwas geändert hat:",
-    "Automatic backup, because the last one was incomplete.": "Automatische Sicherung, weil die letzte unvollständig war.",
+    "Automatic backup, because the last one was incomplete or the clock was wrong when it was made.": "Automatische Sicherung, weil die letzte unvollständig war oder die Uhr dabei falsch ging.",
     "  Firmware of the gateway: {old}, now {new}": "  Firmware des Gateways: {old}, jetzt {new}",
     "  New: {names}": "  Neu: {names}",
     "  Removed: {names}": "  Entfernt: {names}",

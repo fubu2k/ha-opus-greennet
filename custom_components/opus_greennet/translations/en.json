@@ -1511,6 +1511,10 @@
       "title": "The automatic gateway backup did not work",
       "description": "The nightly look at the gateway, or the backup after a change, failed several times or stayed incomplete. Your earlier backups are still there.\n\nOpen Opus GreenNet Bridge in the sidebar: the gateway card shows the reason. The next attempt follows the next night. The notice disappears once it works or when you switch the automatic backup off."
     },
+    "automatic_backups_kept": {
+      "title": "Old backups of {gateway} are kept",
+      "description": "The last full backup holds {before} devices, the gateway now has only {now}. To keep the full one, no automatic backup of this gateway is deleted at the moment.\n\nThe notice disappears once the gateway has as many devices again. If the smaller number is right, delete the backup {backup} on the page Opus GreenNet Bridge in the sidebar. Old backups are then tidied up as usual."
+    },
     "long_gateway_entity_ids": {
       "title": "Entity IDs of the gateway contain its whole EURID",
       "fix_flow": {
