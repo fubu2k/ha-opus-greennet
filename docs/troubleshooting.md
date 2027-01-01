@@ -113,9 +113,11 @@ HTTPS, even before the gateway answers there.
 diagnostics** creates a redacted report: gateway status, devices, channel
 state, last update source and the latest command error. Addresses,
 credentials, identifiers and the gateway's HomeKit setup code (also as QR
-payload) are redacted, and so is every field whose name contains *password*,
-*passwd*, *passphrase*, *secret*, *token*, *psk*, *credential*, *api key* or
-*private key*, also in gateway data the integration does not know yet. Share
+payload) are redacted. Of the gateway information and of the links of a device, only
+fields the integration knows show their value (versions, model, processes,
+counters, limits, rocker and channel); any other field keeps its name only. A
+field whose name contains *password*, *secret*, *token* or the like is redacted
+wherever it appears. Share
 only the relevant part of the report when asking for help.
 
 The same facts are visible in Home Assistant without a download: the gateway

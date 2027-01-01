@@ -45,7 +45,9 @@ without credentials whether a WebUI 2026 gateway answers (port 443 when the
 default port 8080 is entered). Setup permits the legacy HTTP connection if
 the HTTPS port refuses the connection or a custom port speaks plain HTTP.
 Timeouts, unexpected HTTPS replies, other TLS errors and unreadable
-certificates stop setup before any password is sent.
+certificates stop setup before any password is sent. A gateway that is already
+configured with HTTPS is not asked without it until you agree in a dialog of its
+own: the password would go unencrypted, and the remembered certificate is dropped.
 
 ## Updates and availability
 

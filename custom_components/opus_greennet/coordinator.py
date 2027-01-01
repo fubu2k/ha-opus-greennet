@@ -538,7 +538,7 @@ class OpusGreenNetCoordinator:
     ) -> asyncio.Task[None]:
         """Own every background operation until unload."""
         task = self.hass.async_create_background_task(
-            coroutine, f"{DOMAIN} {self.eag_id} {name}"
+            coroutine, f"{DOMAIN} {log_eurid(self.eag_id)} {name}"
         )
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -1118,9 +1118,11 @@ class OpusGreenNetCoordinator:
         return await self._pairing.async_add(iot_label, friendly_id, device_id)
 
     async def async_set_device_configuration(
-        self, device_id: str, config: WireMapping
+        self, device_id: str, config: WireMapping, *, check: bool = False
     ) -> None:
-        """Write configuration to a device and wait for the acknowledgement."""
+        """Write a configuration; ``check`` asks the device before what it takes."""
+        if check:
+            await self._settings.async_check_device_configuration(device_id, config)
         await self._settings.async_set_device_configuration(device_id, config)
 
     @property

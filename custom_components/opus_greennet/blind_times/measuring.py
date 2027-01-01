@@ -54,7 +54,7 @@ from ..coordinator import (
     CommandDelivery,
 )
 from ..page_log import error_text
-from ..stores import Store
+from ..stores import Store, async_set_aside
 from ..travel_time import MAX_LOCAL_TRAVEL_SECONDS, async_store_travel_times
 from ..write_access import setting_writes_allowed
 
@@ -105,6 +105,27 @@ class Pending(TypedDict):
     # What the measuring wrote. A value that is neither this nor the original
     # was set by somebody else and stays.
     written: dict[str, list[float]]
+
+
+def _is_pending(item: object) -> bool:
+    """Return whether an item of the file says what to put back on which blind."""
+
+    def is_time(value: object) -> bool:
+        return isinstance(value, int | float) and not isinstance(value, bool)
+
+    if not isinstance(item, dict):
+        return False
+    original, written = item.get("original"), item.get("written")
+    return (
+        all(isinstance(item.get(key), str) for key in ("entry_id", "device_id", "name"))
+        and isinstance(original, dict)
+        and all(map(is_time, original.values()))
+        and isinstance(written, dict)
+        and all(
+            isinstance(values, list) and all(map(is_time, values))
+            for values in written.values()
+        )
+    )
 
 
 class Phase(StrEnum):
@@ -255,7 +276,16 @@ class BlindTimes:
 
     async def async_load(self) -> None:
         """Read what a restart left to be put back."""
-        self.pending = await self._store.async_load() or {}
+        saved: object = await self._store.async_load()
+        if saved is None:
+            return
+        found = saved if isinstance(saved, dict) else {}
+        self.pending = {key: item for key, item in found.items() if _is_pending(item)}
+        if len(self.pending) != len(found) or found is not saved:
+            # Written by somebody else, or damaged: what is left still counts.
+            await async_set_aside(self.hass, self._store)
+            if self.pending:
+                await self._store.async_save(self.pending)
 
     @property
     def measuring(self) -> bool:

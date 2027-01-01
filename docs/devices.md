@@ -669,6 +669,12 @@ The leak sensor sends only when its state changes, and the gateway lists no
 state for it. Until it has reported water, the binary sensor shows *dry*
 instead of *unknown*; a gateway outage still shows *unavailable*.
 
+A reported alarm stays over a restart of Home Assistant or a reload, also that of
+a smoke detector, until the sensor reports again. The attribute
+`from_before_restart` is `true` during that time. If the floor dried meanwhile,
+Home Assistant does not learn it: make the sensor wet and dry once, so that it
+sends. That there was no alarm is not kept, because it says nothing about now.
+
 ## Wind speed threshold detectors (F6-05-00)
 
 A *Wind alarm* binary sensor: `exceeded` appears as `on`, `below` as `off`. It
@@ -834,7 +840,9 @@ device then has:
 - **Start learn mode** (button, configuration): the gateway accepts teach-in
   telegrams of new devices. Learn mode ends by itself after 180 seconds; a
   second press starts the 180 seconds again.
-- **Stop learn mode** (button, configuration): ends learn mode at once.
+- **Stop learn mode** (button, configuration): ends learn mode at once. Only an
+  administrator or an automation can start learn mode; any user who may control
+  the button can end it.
 - **Learn mode ends** (sensor, diagnostic): when learn mode ends; Home
   Assistant shows the time left. It is set only when the gateway's answer
   reports `learnMode`, cleared when it reports `normalMode` or when the 180
@@ -1066,7 +1074,7 @@ device (fictional example: `AABB1122`). Select a gateway with
 | `opus_greennet.query_device_status` | `device_id`, optional `channel` (default 0), `config_entry_id` when more than one gateway is loaded | Ask an actuator for its current state. The device's reply updates the entity through the event stream. See the [status query example](examples.md#request-a-device-status-update). A user needs the right to control an entity of the device |
 | `opus_greennet.set_cover_position` | `device_id`, `position` (100 = open), optional `angle` (0 = slats open, 100 = closed), optional `repositioning` (`direct`, `first_up`, `first_down`), `channel`, `config_entry_id` | Move a D2-05 blind; with `angle`, position and slat angle are sent in one command. Optionally after a reference run. A user needs the right to control the entity of the blind |
 | `opus_greennet.get_device_configuration` | `device_id` | Admin only. Read the configuration stored on a device (ReCom) |
-| `opus_greennet.set_device_configuration` | `device_id`, `configuration` | Admin only. Write configuration to a device (ReCom). The integration checks only that the object can be sent as JSON (string keys, finite numbers, at most 16 levels and 64 KiB) and refuses anything else before a request is queued; the content is not interpreted |
+| `opus_greennet.set_device_configuration` | `device_id`, `configuration` | Admin only. Write configuration to a device (ReCom), as `{"configuration": {"parameters": [{"key": …, "value": …}]}}`. Before that the action reads which values the device takes, with one request over the radio. It sends nothing if the object has another form or cannot be sent as JSON, names a setting the device does not report or a value outside its limits, or if they cannot be read |
 | `opus_greennet.get_device_parameters` | `device_id` | Admin only. Read the parameters a device supports (ReCom) |
 | `opus_greennet.get_device_link_table_capacity` | `device_id` | Admin only. Read how many entries the link tables of a device can hold (`maxSize`) and how many are used (`currentLength`), for `inbound` and `outbound`. Read only when called. The REST API documents it for gateway firmware 2.1.002 or newer, and 1.21.30 answered it too; older or unknown firmware is refused without a request. The documentation does not say whether the gateway asks the device over the radio, so the request is treated like one that does |
 | `opus_greennet.get_device_link_tables` | `device_id` | Admin only. Read the link tables stored on a device (ReCom): `inbound` lists the wall switches it listens to (with rocker and central on/off flags), `outbound` the devices it reports to. The gateway's own address is shown as `gateway`. Read only: there is deliberately no action to write link tables, because a wrong table can cut a device off its wall switches |

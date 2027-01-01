@@ -13,9 +13,9 @@ import json
 
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
-from custom_components.opus_greennet.const import DOMAIN
+from custom_components.opus_greennet.const import CONF_ALLOW_SETTING_WRITES, DOMAIN
 from custom_components.opus_greennet.wire import (
     MAX_BODY_DEPTH,
     MAX_BODY_SIZE,
@@ -25,6 +25,8 @@ from tests.fake_gateway import FakeGateway
 from tests.test_service_actions import (
     CONFIGURATION_PATH,
     DEVICE_ID,
+    PARAMETERS_PATH,
+    TIMER,
     _setup_entry,
     answering_gateway,  # noqa: F401  (fixture)
 )
@@ -147,7 +149,121 @@ async def test_set_device_configuration_refuses_before_any_request(
     await hass.services.async_call(
         DOMAIN,
         "set_device_configuration",
-        {"device_id": DEVICE_ID, "configuration": {"b": 2}},
+        {"device_id": DEVICE_ID, "configuration": TIMER},
         blocking=True,
     )
-    assert answering_gateway.requests_to("PUT", CONFIGURATION_PATH) == [{"b": 2}]
+    assert answering_gateway.requests_to("PUT", CONFIGURATION_PATH) == [TIMER]
+
+
+def _configuration(*parameters: object) -> dict[str, object]:
+    return {"configuration": {"parameters": list(parameters)}}
+
+
+@pytest.mark.parametrize(
+    "configuration",
+    [
+        {},
+        {"b": 2},
+        {"configuration": []},
+        {"configuration": {}},
+        {"configuration": {"parameters": {}}},
+        _configuration(),
+        _configuration("timer"),
+        _configuration({"key": "timer"}),
+        _configuration({"key": "timer", "value": None}),
+        _configuration({"key": "timer", "value": [1]}),
+        _configuration({"key": "", "value": 1}),
+        _configuration({"key": 1, "value": 1}),
+        _configuration({"key": "timer", "value": 1}, {"key": "timer", "value": 2}),
+    ],
+)
+async def test_a_configuration_of_another_form_sends_nothing(
+    hass: HomeAssistant,
+    answering_gateway: FakeGateway,  # noqa: F811
+    configuration: dict[str, object],
+) -> None:
+    await _setup_entry(hass, answering_gateway)
+    answering_gateway.requests.clear()
+
+    with pytest.raises(ServiceValidationError) as error:
+        await _write(hass, configuration)
+
+    assert error.value.translation_key == "invalid_configuration"
+    assert not [call for call in answering_gateway.requests if DEVICE_ID in call[1]]
+
+
+@pytest.mark.parametrize(
+    ("value", "accepted"),
+    [
+        (0, True),
+        (6553.5, True),
+        (-1, False),
+        (6554, False),
+        ("5", False),
+        (True, False),
+        ("off", True),
+        (9000.0, True),
+        ("on", False),
+    ],
+)
+async def test_a_value_outside_the_limits_of_the_device_is_not_written(
+    hass: HomeAssistant,
+    answering_gateway: FakeGateway,  # noqa: F811
+    value: object,
+    accepted: bool,
+) -> None:
+    await _setup_entry(hass, answering_gateway)
+    answering_gateway.responses[PARAMETERS_PATH]["parameters"] = [
+        {
+            "key": "timer",
+            "values": [
+                {"range": {"min": 0, "max": 6553.5, "step": 0.1}},
+                {"value": "off"},
+                {"value": 9000},
+            ],
+        }
+    ]
+    configuration = _configuration({"key": "timer", "value": value})
+    if accepted:
+        await _write(hass, configuration)
+    else:
+        with pytest.raises(ServiceValidationError) as error:
+            await _write(hass, configuration)
+        assert error.value.translation_placeholders["reason"] == (
+            "the device does not take this value for timer"
+        )
+    sent = answering_gateway.requests_to("PUT", CONFIGURATION_PATH)
+    assert sent == ([configuration] if accepted else [])
+
+
+async def test_nothing_is_written_when_the_limits_cannot_be_read(
+    hass: HomeAssistant,
+    answering_gateway: FakeGateway,  # noqa: F811
+) -> None:
+    await _setup_entry(hass, answering_gateway)
+    answering_gateway.status[PARAMETERS_PATH] = 500
+    with pytest.raises(HomeAssistantError):
+        await _write(hass, TIMER)
+    assert answering_gateway.requests_to("PUT", CONFIGURATION_PATH) == []
+
+
+async def test_without_write_access_the_limits_are_not_read_either(
+    hass: HomeAssistant,
+    answering_gateway: FakeGateway,  # noqa: F811
+) -> None:
+    entry = await _setup_entry(hass, answering_gateway)
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_ALLOW_SETTING_WRITES: False}
+    )
+    with pytest.raises(HomeAssistantError):
+        await _write(hass, TIMER)
+    assert answering_gateway.requests_to("GET", PARAMETERS_PATH) == []
+
+
+async def _write(hass: HomeAssistant, configuration: dict[str, object]) -> None:
+    await hass.services.async_call(
+        DOMAIN,
+        "set_device_configuration",
+        {"device_id": DEVICE_ID, "configuration": configuration},
+        blocking=True,
+    )

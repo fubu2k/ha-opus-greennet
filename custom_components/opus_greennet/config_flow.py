@@ -98,6 +98,8 @@ CONF_ACTUATOR: Final = "actuator"
 CONF_EXCLUDED: Final = "excluded"
 CONF_IOT_LABEL: Final = "iot_label"
 CONF_FRIENDLY_ID: Final = "friendly_id"
+# The agreement to send the password without HTTPS.
+CONF_UNENCRYPTED: Final = "unencrypted"
 # Rooms of the gateway as areas (options dialog).
 CONF_ROOM_AREA: Final = "area"
 CONF_ALL_WITHOUT_AREA: Final = "all_without_area"
@@ -257,6 +259,10 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
     _certificate_changed: bool = False
     _certificate_gateway: str = ""
     _trusted_fingerprint: str | None = None
+    # Whether the user has to agree that a gateway known with HTTPS is asked
+    # without it, and the address they agreed to.
+    _unencrypted_review: bool = False
+    _unencrypted_address: tuple[str, int] | None = None
     _connection_step: str = ""
     _pending_input: dict[str, Any] | None = None
     # The role a WebUI 2026 gateway named at the login, shown with the
@@ -277,6 +283,7 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         """
         self._extra = {}
         self._certificate_review = None
+        self._unencrypted_review = False
         self._certificate_gateway = "" if known is None else known.get(CONF_EAG_ID, "")
         if not user_input[CONF_PASSWORD]:
             errors[CONF_PASSWORD] = "password_required"
@@ -321,6 +328,10 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
                 return None
             webui_port = endpoint is not None
         if not webui_port:
+            if self._gives_up_https(known, user_input):
+                # Nothing was sent yet; the password would go unencrypted.
+                self._unencrypted_review = True
+                return None
             try:
                 return await async_read_gateway_id(self.hass, user_input)
             except OpusAuthError:
@@ -342,6 +353,20 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
             errors,
             None if known is None else known.get(CONF_CERTIFICATE_FINGERPRINT),
             endpoint,
+        )
+
+    def _gives_up_https(
+        self, known: Mapping[str, Any] | None, user_input: Mapping[str, Any]
+    ) -> bool:
+        """Return whether a gateway known with HTTPS would lose it unasked."""
+        address = (user_input[CONF_HOST].strip(), user_input[CONF_PORT])
+        return (
+            known is not None
+            and (
+                known.get(CONF_GENERATION) == GENERATION_WEBUI_2026
+                or known.get(CONF_CERTIFICATE_FINGERPRINT) is not None
+            )
+            and self._unencrypted_address != address
         )
 
     async def _async_validate_webui_2026(
@@ -410,10 +435,8 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
             # its remembered certificate until the user confirms another.
             known = self._known_entry_data(user_input[CONF_HOST].strip())
             eag_id = await self._async_validate(user_input, errors, known)
-            if self._certificate_review is not None:
-                self._connection_step = "user"
-                self._pending_input = user_input
-                return await self._async_review_certificate()
+            if self._certificate_review is not None or self._unencrypted_review:
+                return await self._async_review("user", user_input)
             if eag_id is not None:
                 data = {**_connection_data(user_input), **self._extra}
                 await self.async_set_unique_id(eag_id)
@@ -428,6 +451,12 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
                         DOMAIN, eag_id
                     )
                 ) is not None:
+                    if not self._extra and self._gives_up_https(
+                        known_entry.data, user_input
+                    ):
+                        # Known under another address: only the answer told it.
+                        self._certificate_gateway = eag_id
+                        return await self._async_review("user", user_input)
                     kept = {
                         key: value
                         for key, value in known_entry.data.items()
@@ -670,10 +699,8 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             found = await self._async_validate(user_input, errors, entry_data)
-            if self._certificate_review is not None:
-                self._connection_step = step_id
-                self._pending_input = user_input
-                return await self._async_review_certificate()
+            if self._certificate_review is not None or self._unencrypted_review:
+                return await self._async_review(step_id, user_input)
             if found is not None and found != eag_id:
                 errors["base"] = "wrong_gateway"
             elif found is not None:
@@ -709,8 +736,14 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={"eag_id": eag_id, "role": self._role},
         )
 
-    async def _async_review_certificate(self) -> ConfigFlowResult:
-        """Show the step that fits the certificate waiting for the user."""
+    async def _async_review(
+        self, step_id: str, user_input: dict[str, Any]
+    ) -> ConfigFlowResult:
+        """Show the step that fits what is waiting for the user."""
+        self._connection_step = step_id
+        self._pending_input = user_input
+        if self._certificate_review is None:
+            return await self.async_step_unencrypted()
         if self._certificate_changed:
             return await self.async_step_certificate()
         return await self.async_step_certificate_new()
@@ -736,6 +769,52 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         """
         return await self._async_confirm_certificate("certificate_new", user_input)
 
+    async def async_step_unencrypted(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask before a gateway known with HTTPS is used without it.
+
+        It answers without HTTPS after a return to an earlier firmware, but also
+        when something else answers at the address.
+        """
+        assert self._pending_input is not None
+        host, port = (
+            self._pending_input[CONF_HOST].strip(),
+            self._pending_input[CONF_PORT],
+        )
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if user_input[CONF_UNENCRYPTED]:
+                self._unencrypted_address = (host, port)
+                return await self._async_continue()
+            errors[CONF_UNENCRYPTED] = "unencrypted_not_confirmed"
+        return self.async_show_form(
+            step_id="unencrypted",
+            data_schema=vol.Schema(
+                {vol.Required(CONF_UNENCRYPTED, default=False): bool}
+            ),
+            errors=errors,
+            description_placeholders={
+                "eag_id": self._certificate_gateway,
+                "host": host,
+                "port": str(port),
+            },
+        )
+
+    async def _async_continue(self) -> ConfigFlowResult:
+        """Go on with what was entered before the question."""
+        assert self._pending_input is not None
+        if self._connection_step == "user":
+            return await self.async_step_user(self._pending_input)
+        entry = (
+            self._get_reauth_entry()
+            if self._connection_step == "reauth_confirm"
+            else self._get_reconfigure_entry()
+        )
+        return await self._async_step_connection(
+            self._connection_step, entry.data, self._pending_input
+        )
+
     async def _async_confirm_certificate(
         self, step_id: str, user_input: dict[str, Any] | None
     ) -> ConfigFlowResult:
@@ -745,16 +824,7 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         assert self._pending_input is not None
         if user_input is not None:
             self._trusted_fingerprint = fingerprint
-            if self._connection_step == "user":
-                return await self.async_step_user(self._pending_input)
-            entry = (
-                self._get_reauth_entry()
-                if self._connection_step == "reauth_confirm"
-                else self._get_reconfigure_entry()
-            )
-            return await self._async_step_connection(
-                self._connection_step, entry.data, self._pending_input
-            )
+            return await self._async_continue()
         pairs = [fingerprint[i : i + 2].upper() for i in range(0, len(fingerprint), 2)]
         return self.async_show_form(
             step_id=step_id,
