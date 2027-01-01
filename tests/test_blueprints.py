@@ -363,6 +363,32 @@ async def test_a_window_closed_within_the_waiting_time_sends_nothing(
     assert not messages
 
 
+@pytest.mark.parametrize(
+    ("stays_for", "told"),
+    [({"seconds": 1}, "0:00:01 (1.0)"), ({"seconds": 0}, "0:00:00 (0.0)")],
+)
+async def test_the_message_can_name_the_waiting_time(
+    hass: HomeAssistant, stays_for: dict[str, int], told: str
+) -> None:
+    hass.states.async_set(_HANDLE, "closed")
+    messages = _record(hass, "notify", "phone")
+    text = "{{ waiting_time }} ({{ waiting_seconds }})"
+    await _use(
+        hass,
+        "window_handle_notification.yaml",
+        {
+            "handle_sensor": _HANDLE,
+            "stays_for": stays_for,
+            "notification": [{"action": "notify.phone", "data": {"message": text}}],
+        },
+    )
+    hass.states.async_set(_HANDLE, "tilted")
+    await wait_until(lambda: bool(messages))
+    assert messages[0].data["message"] == told
+    hass.states.async_set(_HANDLE, "closed")
+    await _settle()
+
+
 async def test_a_window_tilted_during_an_outage_is_noticed_after_it(
     hass: HomeAssistant,
 ) -> None:
@@ -610,6 +636,43 @@ async def test_a_leak_reported_before_the_start_is_warned_about(
     hass.states.async_set(SECOND_LEAK, "off")
     await _settle()
     assert _runs(hass) == 0
+
+
+@pytest.mark.parametrize("name", WATER_LEAK)
+async def test_a_message_of_your_own_also_works_at_the_start(
+    hass: HomeAssistant, name: str
+) -> None:
+    """What a trigger of a sensor offers is there after a start, too."""
+    messages = _record(hass, "notify", "phone")
+    notes = _record(hass, "persistent_notification", "create")
+    hass.states.async_set(
+        LEAK, "on", {"friendly_name": "Oma's cellar", "device_class": "moisture"}
+    )
+    texts = {
+        "name": "{{ trigger.to_state.attributes.friendly_name }}",
+        "kind": "{{ trigger.to_state.attributes.device_class }}",
+        "changed": "{{ trigger.to_state.last_changed | as_timestamp }}",
+        "updated": "{{ (trigger.to_state.last_updated | as_datetime).isoformat() }}",
+    }
+    await _use(
+        hass,
+        name,
+        {
+            "leak_sensors": [LEAK],
+            "warning": [{"action": "notify.phone", "data": texts}],
+        },
+        state=CoreState.starting,
+    )
+    hass.bus.async_fire("homeassistant_started")
+    await _settle()
+    assert not notes
+    (message,) = messages
+    state = hass.states.get(LEAK)
+    assert state is not None
+    assert message.data["name"] == "Oma's cellar"
+    assert message.data["kind"] == "moisture"
+    assert message.data["changed"] == pytest.approx(state.last_changed.timestamp())
+    assert message.data["updated"] == state.last_updated.isoformat()
 
 
 async def test_a_reload_does_not_repeat_a_warning_that_was_given_once(

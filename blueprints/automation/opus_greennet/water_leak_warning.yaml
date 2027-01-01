@@ -34,7 +34,8 @@ blueprint:
         your phone, a siren or lights, or to switch off a socket. Do not choose
         the socket of a pump or a freezer. The variable trigger.to_state holds
         the leak sensor; after a start of Home Assistant its name lists all
-        sensors that report a leak. If one action fails, the ones after it in
+        sensors that report a leak, and its times are text: write
+        trigger.to_state.last_changed | as_datetime to calculate with one. If one action fails, the ones after it in
         this list do not run in that round. Put a siren or a socket into the
         next field. The default creates a persistent notification.
       default:
@@ -131,10 +132,16 @@ actions:
                   {%- endif -%}
                   {%- endfor -%}
                   {%- set first = ns.left[0] if ns.left else wet[0][0] -%}
+                  {%- set names = ns.left | map('state_attr', 'friendly_name')
+                                  | reject('none') | join(', ') or first -%}
+                  {%- set changed = ((wet | selectattr(0, 'eq', first) | first)[1]
+                                     | as_datetime).isoformat() -%}
                   {{ {'id': 'start', 'entity_id': first, 'from_state': none,
-                      'to_state': {'entity_id': first, 'state': 'on',
-                                   'name': ns.left | map('state_attr', 'friendly_name')
-                                           | reject('none') | join(', ') or first}} }}
+                      'to_state': {'entity_id': first, 'state': 'on', 'name': names,
+                                   'attributes': {'friendly_name': names, 'device_class': 'moisture'},
+                                   'last_changed': changed,
+                                   'last_updated': states[first].last_updated.isoformat()
+                                                   if states[first] else changed}} }}
         - alias: Warn
           parallel:
             - alias: Siren or switch off
