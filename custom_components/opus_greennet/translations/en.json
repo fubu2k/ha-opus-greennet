@@ -84,7 +84,7 @@
       },
       "unencrypted": {
         "title": "Use the gateway without encryption?",
-        "description": "Gateway {eag_id} was connected over HTTPS until now. At {host}:{port} it answers without. This happens after a return to an earlier firmware, but also when another device answers at this address. If you continue, the user name and password go unencrypted through your network, and Home Assistant no longer checks the certificate. If the gateway has WebUI 2026, close this dialog and enter port 443 instead.",
+        "description": "Gateway {eag_id} was connected over HTTPS until now. At {host} no gateway with WebUI 2026 answered over HTTPS. This happens after a return to an earlier firmware, but also when another device answers at this address. If you continue, the user name and password go unencrypted to {host}:{port}, and Home Assistant no longer checks the certificate. If the gateway has WebUI 2026, close this dialog and enter its HTTPS port (443, unless it was changed).",
         "data": {
           "unencrypted": "Send the password unencrypted"
         },
