@@ -5,9 +5,11 @@ blueprint:
     optionally only after it has stayed there for a while ("left tilted for
     30 minutes").
 
-    The handle position sensor keeps its last value; a missing or invalid
-    position stays unknown and a gateway outage shows unavailable, so neither
-    starts the automation.
+    A missing or invalid position stays unknown and a gateway outage shows
+    unavailable, so neither starts the automation. A short outage does not
+    interrupt the waiting time. If the handle is found tilted or open after an
+    outage or a restart, the waiting time starts then. Without a waiting time,
+    only a change that is seen sends the notification.
   domain: automation
   author: Opus GreenNet Bridge
   source_url: https://github.com/fubu2k/ha-opus-greennet/blob/main/blueprints/automation/opus_greennet/window_handle_notification.yaml
@@ -59,18 +61,55 @@ blueprint:
       selector:
         action:
 
-mode: single
+# With a waiting time, the run stays until the handle moves on. It is the memory that
+# the notification was sent, so that an outage does not send it again.
+mode: parallel
+max: 10
 max_exceeded: silent
+
+variables:
+  stays_for: !input stays_for
+  waits: "{{ timedelta(**stays_for).total_seconds() > 0 }}"
 
 triggers:
   - trigger: state
     entity_id: !input handle_sensor
     to: !input handle_states
-    not_from:
-      - "unavailable"
-      - "unknown"
-    for: !input stays_for
+
+conditions:
+  - alias: A change that was seen, or the end of an outage that no run waits through
+    condition: template
+    value_template: >-
+      {{ (trigger.from_state is not none
+          and trigger.from_state.state not in ['unavailable', 'unknown'])
+         or (waits and state_attr(this.entity_id, 'current') | int(0) == 0) }}
 
 actions:
+  - alias: Wait until the handle has stayed there long enough
+    if:
+      - condition: template
+        value_template: "{{ waits }}"
+    then:
+      - wait_template: >-
+          {{ states(trigger.entity_id)
+             not in [trigger.to_state.state, 'unavailable', 'unknown'] }}
+        timeout: !input stays_for
+        continue_on_timeout: true
+      - alias: During an outage, wait for the position
+        wait_template: >-
+          {{ states(trigger.entity_id) not in ['unavailable', 'unknown'] }}
+      - if:
+          - condition: template
+            value_template: "{{ not is_state(trigger.entity_id, trigger.to_state.state) }}"
+        then:
+          - stop: The handle did not stay there long enough
   - alias: Send the notification
     sequence: !input notification
+  - alias: Stay until the handle moves on
+    if:
+      - condition: template
+        value_template: "{{ waits }}"
+    then:
+      - wait_template: >-
+          {{ states(trigger.entity_id)
+             not in [trigger.to_state.state, 'unavailable', 'unknown'] }}
