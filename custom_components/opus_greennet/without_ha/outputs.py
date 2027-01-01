@@ -19,7 +19,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
 
-from ..alarm_outputs import is_alarm
+from ..alarm_outputs import async_is_alarm_anywhere
 from ..const import (
     DOMAIN,
     KEY_FUNCTION_EXTERNAL_INPUT,
@@ -283,7 +283,7 @@ class _Entities:
             "channel": channel + 1 if several else None,
             "area": node["area"],
             "kind": node["kind"],
-            "alarm": is_alarm(self._entry, device.device_id, channel),
+            "alarm": async_is_alarm_anywhere(self._hass, device.device_id, channel),
             "automations": [],
         }
         if entity is None:

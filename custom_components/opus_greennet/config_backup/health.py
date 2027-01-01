@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.util import dt as dt_util
 
+from .store import is_ahead
+
 if TYPE_CHECKING:
     from .manager import BackupManager
 
@@ -71,6 +73,13 @@ async def async_backup_health(manager: BackupManager, entry_id: str) -> BackupHe
         for backup in await manager.async_executor(manager.store.describe_all)
         # A file does not tell its gateway. Only of automatic ones it is known.
         if made_here.get(backup["id"], (entry_id, False))[0] == entry_id
+    ]
+    # One from a time when the clock was wrong would always be the latest one.
+    now = dt_util.now().replace(tzinfo=None)
+    backups = [
+        backup
+        for backup in backups
+        if not is_ahead(datetime.fromisoformat(backup["stored_at"]), now)
     ]
     lacking = await manager.automatic.async_incomplete()
     uploads = await manager.automatic.async_uploads()
