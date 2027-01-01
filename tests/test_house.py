@@ -1909,3 +1909,11 @@ def test_names_are_shown_from_a_tablet_on_unless_switched_off() -> None:
     assert "{ on: true, off: false }[stored(NAMES_KEY)] ?? null" in script
     shown = "return this._tagged ?? this._content.clientWidth >= NAMED_WIDTH;"
     assert shown in _method("get _showsNames()")
+
+
+def test_buttons_of_a_row_never_squeeze_the_name() -> None:
+    """On a narrow phone with the large display they move below it."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    row = next(line for line in script.splitlines() if "  .homeline { " in line)
+    assert "flex-wrap: wrap;" in row
+    assert ".homeline .item { flex: 1 1 110px;" in row
