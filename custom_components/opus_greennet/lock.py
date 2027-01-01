@@ -166,13 +166,9 @@ class OpusGreenNetAutoLock(OpusGreenNetEntity, LockEntity):
             await self._async_settle()
             if request != self._requests:
                 return  # replaced by a newer request
-            snapshot = self._device.snapshot_channel_state(DEFAULT_CHANNEL)
             await self._coordinator.async_set_handle_unlock(
                 self._device.device_id, allowed=allowed
             )
-            # The gateway stores the answer at once (200/201/202), even while
-            # the handle sleeps; it takes effect at the handle's next request.
-            self._device.apply_unlock_permission_estimate(snapshot, allowed)
         finally:
             if request == self._requests:
                 self._desired = None

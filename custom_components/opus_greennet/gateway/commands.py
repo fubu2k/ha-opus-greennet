@@ -6,6 +6,7 @@ have reached the device.
 
 from __future__ import annotations
 
+import asyncio
 import itertools
 import logging
 from collections.abc import Callable, Sequence
@@ -32,6 +33,7 @@ from ..api import (
     response_status,
 )
 from ..const import (
+    DEFAULT_CHANNEL,
     KEY_ANGLE,
     KEY_CHANNEL,
     KEY_DIMMER,
@@ -197,6 +199,8 @@ class _Sending:
     others: float
     # It is the newer one of two for an output, and the older one was late.
     send_late: bool = False
+    # Called when the request goes out, not while it waits.
+    on_sending: Callable[[], None] | None = None
     # How often each of these fields had been reported right before sending.
     revisions: dict[tuple[int, str], int] = field(default_factory=dict)
     # The movements of blinds this request started, by channel.
@@ -224,6 +228,7 @@ class DeviceCommands:
         usage: UsageCounter,
         get_device: Callable[[str], EnOceanDevice | None],
         show: Callable[[EnOceanDevice], None],
+        read_unlock_answer: Callable[[str], None],
     ) -> None:
         """Initialize without a command. ``show`` tells the entities of a device."""
         self._client = client
@@ -235,6 +240,7 @@ class DeviceCommands:
         self._usage = usage
         self._get_device = get_device
         self._show = show
+        self._read_unlock_answer = read_unlock_answer
         # Number and value of the last command sent, by device and channel.
         self._last_commands: dict[tuple[str, int], tuple[int, str | None]] = {}
         # The commands that wait for the radio or are on their way, oldest first.
@@ -257,6 +263,7 @@ class DeviceCommands:
         background: bool = False,
         urgent: bool = False,
         still_needed: Callable[[], bool] | None = None,
+        on_sending: Callable[[], None] | None = None,
     ) -> CommandDelivery:
         """Send state functions to a device and wait for the acknowledgement.
 
@@ -264,7 +271,7 @@ class DeviceCommands:
         sent when no user command or interactive query is waiting. ``urgent``
         gives a query the priority of a command.
         ``still_needed`` is checked right before sending; a superseded request
-        is dropped without being sent.
+        is dropped without being sent. ``on_sending`` is called when it goes out.
         A command given by hand that waited too long behind a long request is
         dropped. One of an automation and a stop are sent late rather than never,
         unless a newer command for the same output waits by then: that one is sent
@@ -275,6 +282,7 @@ class DeviceCommands:
         deferred as well, and the stream delivers the device's report later.
         """
         sending = self._prepare(device_id, functions, still_needed)
+        sending.on_sending = on_sending
         if background:
             priority = PRIORITY_BACKGROUND
         elif sending.is_query and not urgent:
@@ -370,6 +378,8 @@ class DeviceCommands:
         sending.in_flight = True
         self._sent.request_started(device_id)
         sending.sent_at = sent_at = monotonic()
+        if sending.on_sending is not None:
+            sending.on_sending()
         if sending.is_query:
             default = protocol.channel_from_functions(functions)
             if default is not None:
@@ -640,13 +650,20 @@ class DeviceCommands:
         )
 
     async def async_set_handle_unlock(
-        self, device_id: str, *, allowed: bool
+        self,
+        device_id: str,
+        *,
+        allowed: bool,
     ) -> CommandDelivery:
         """Unlock (``allowed``) or lock (``notAllowed``) a HOPPE AutoLock handle.
 
         The handle sleeps between uses; the gateway then queues the answer
         (201, SoftSmartAck) until the handle wakes up, e.g. when its button
         is pressed.
+
+        Other reports of the handle say nothing about the stored answer. Without
+        a clear result it is unknown until the gateway was asked: an unlocked
+        handle must not look locked.
         """
         functions: list[WireFunction] = [
             {
@@ -654,7 +671,35 @@ class DeviceCommands:
                 "value": UNLOCK_ALLOWED if allowed else UNLOCK_NOT_ALLOWED,
             }
         ]
-        return await self.async_send_command(device_id, functions)
+        device = self._get_device(device_id)
+        if device is None:
+            return await self.async_send_command(device_id, functions)
+        channel = device.get_or_create_channel(DEFAULT_CHANNEL)
+        sent_with: float | None = None
+
+        def sending() -> None:
+            nonlocal sent_with
+            sent_with = channel.unlock_allowed_at
+
+        try:
+            delivery = await self.async_send_command(
+                device_id, functions, on_sending=sending
+            )
+        except (HomeAssistantError, asyncio.CancelledError) as err:
+            if sent_with is not None and not (
+                isinstance(err, HomeAssistantError) and certainly_refused(err)
+            ):
+                channel.set_unlock_allowed(None)
+                self._read_unlock_answer(device_id)
+            raise
+        # The gateway stores the answer at once (200/201/202), even while the
+        # handle sleeps; it takes effect at the handle's next request.
+        if sent_with is None or sent_with == channel.unlock_allowed_at:
+            channel.set_unlock_allowed(allowed)
+        else:
+            # It reported one meanwhile, and only it knows which was later.
+            self._read_unlock_answer(device_id)
+        return delivery
 
     async def async_set_cover_locking_mode(
         self,
