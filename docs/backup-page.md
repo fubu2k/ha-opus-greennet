@@ -209,7 +209,9 @@ later set back to a state from before that change, the copies keep the newer pas
 Where Home Assistant has no note of a copy, for example because the storage was added again
 under another name, it cannot tell which password is the newer one. The page then names the
 file and counts it as not copied. If the password here is the right one, delete the file on
-the storage; it is then copied again.
+the storage; it is then copied again. A copy also stays as it is, and the page names the
+file, if the locked key in the file here is another one than the key stored in Home
+Assistant: the file can be damaged then.
 
 **Bring back from there** lists the backups that are only on the storage and copies one
 back under its old name. It works on a fresh installation as well: set up the storage,

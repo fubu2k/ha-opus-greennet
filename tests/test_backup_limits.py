@@ -9,7 +9,7 @@ from pathlib import Path
 from threading import get_ident
 from time import process_time, sleep
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.auth.models import User
@@ -127,12 +127,6 @@ def test_many_gateways_do_not_hold_up_the_list(tmp_path: Path) -> None:
     assert listed["gateways"] == ["a"] * 200 and calls == 1
 
 
-def _read(backup: dict[str, Any]) -> None:
-    """Read a gateway backup that was decrypted already."""
-    with patch.object(store, "decrypt", lambda data, password: data):
-        store.parse_gateway_backup(json.dumps(backup).encode(), "")
-
-
 def _gateway(**values: Any) -> dict[str, Any]:
     device = {"deviceId": "05000001", "eeps": [{"eep": "D2-01-00"}]}
     return {
@@ -187,7 +181,7 @@ def test_a_gateway_backup_with_more_than_any_gateway_is_refused(
     odd: dict[str, Any],
 ) -> None:
     with pytest.raises(store.BackupFileError):
-        _read(_gateway(**odd))
+        store.check_plain("gateway", json.dumps(_gateway(**odd)).encode())
 
 
 def test_a_large_installation_stays_readable(tmp_path: Path) -> None:
@@ -199,7 +193,9 @@ def test_a_large_installation_stays_readable(tmp_path: Path) -> None:
         for n in range(1000)
     ]
     reads = {d["deviceId"]: {"linkTables": {"linkTables": table}} for d in devices}
-    _read(_gateway(devices=devices, radio_reads=reads))
+    store.check_plain(
+        "gateway", json.dumps(_gateway(devices=devices, radio_reads=reads)).encode()
+    )
     files = BackupStore(tmp_path / "backups")
     fields = {f"field_{n}": n for n in range(20)}
     files.import_file(
