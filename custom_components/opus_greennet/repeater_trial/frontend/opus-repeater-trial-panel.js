@@ -265,7 +265,7 @@ const STYLE = `
   button { cursor: pointer; min-height: var(--opus-control-height, 44px); padding: 0 24px; border: 0; border-radius: 24px; font-weight: 500; background: var(--tint); }
   button:disabled { opacity: .5; cursor: default; }
   button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
-  button.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  button.primary { background: color-mix(in srgb, var(--primary-color) 82%, #000); color: var(--text-primary-color, #fff); }
   button.plain { background: transparent; color: var(--secondary-text-color); padding: 0 12px; justify-self: start; }
   select { width: 100%; min-height: 48px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--divider-color);
     background: var(--primary-background-color); }
