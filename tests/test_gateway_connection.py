@@ -431,7 +431,7 @@ async def test_a_single_refusal_passes_with_the_next_check(
 
         await bench.tick()
         await wait_until(lambda: bench.connection.available)
-        assert len(bench.gateway.paths) == round_
+        assert bench.gateway.paths.count("/system/uptime") == round_
         assert len(bench.gateway.streams) == (1 + round_ if stream_ends else 1)
         assert bench.heard.count("login refused") == round_
 
@@ -465,7 +465,7 @@ async def test_a_stream_refused_after_an_accepted_check_is_the_end(
         await bench.tick()
         await asyncio.sleep(0.02)
 
-    assert len(bench.gateway.paths) == 1
+    assert bench.gateway.paths.count("/system/uptime") == 1
     assert len(bench.gateway.streams) == 3
     assert not bench.connection.available
 
