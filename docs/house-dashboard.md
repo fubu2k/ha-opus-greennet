@@ -78,12 +78,14 @@ button does that too, so choose only what every user of the dashboard may start.
 **In the house now** lists the devices in groups, each with how it is doing: lights, blinds, windows and doors,
 heating, sockets, TV and music, safety, electricity, garden, and wall switches. A tap on a group lists what is on
 or open in it. Groups that are not in the house are not listed. A coloured symbol says that something is on or
-open in the group, a grey one that nothing is. Red is only used for an alarm.
+open in the group, a grey one that nothing is. Red is only used for an alarm. Devices whose state nobody knows are
+counted as *not known* and named in the list; on the plan they have a dashed edge and a question mark.
 
 **All good?** is for leaving the house or going to bed. It lists only what still needs a look: an alarm, open windows,
 doors and water taps, locks that are not locked, lights, a running oven, coffee maker, TV or speaker. The lights go off
-from there with one tap. Lights of the same name are listed with their room. A window, door or lock that does not tell
-its state is listed as not known, never as shut.
+from there with one tap. Lights of the same name are listed with their room. What does not tell its
+state is listed as not known, never as off, shut or quiet: windows, doors, locks, lights and detectors. After a
+restart that can be the case until the device reports for the first time.
 Sockets, blinds and heating are not judged. Only devices on your plans are checked, or all of them if there is no plan.
 
 **What happened?** lists the last events of 24 hours from the history of Home Assistant: lights, blinds, windows, doors,
