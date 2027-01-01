@@ -50,7 +50,6 @@ from homeassistant.helpers.event import (
     async_call_later,
     async_track_time_interval,
 )
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import protocol
@@ -122,6 +121,7 @@ from .enocean_device import DeviceProfile, EnOceanDevice, RemanSession
 from .last_change import ChangeSource, ChangeTracker, same_targets
 from .radio_path import Reception
 from .reception_days import ReceptionDays, StoredDays
+from .stores import Store
 from .usage import StoredUsage, UsageCounter
 from .wire import (
     JsonObject,
