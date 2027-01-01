@@ -143,6 +143,12 @@ class GatewayConnection:
         self._probe_failures = 0
         self._generation_checked_at: float | None = None
         self._auth_failed = False
+        # A refused login is tried once more by the next health check, because a
+        # single refusal may be a mistake of the gateway. Refused again, it is not
+        # used any more until the entry is reloaded.
+        self._login_given_up = False
+        # The health check was accepted, but the stream it opened is not yet.
+        self._login_unproven = False
         self._closed = False
         self._available = False
         # Incremented whenever the gateway becomes unavailable: requests queued
@@ -297,6 +303,9 @@ class GatewayConnection:
     @callback
     def _set_available(self, available: bool) -> None:
         """Notify every entity when gateway health changes."""
+        # After a refused login only an accepted one makes it available: a stream
+        # that is still open says nothing about the next request.
+        available = available and not self._auth_failed
         if self._available == available:
             return
         self._available = available
@@ -364,7 +373,7 @@ class GatewayConnection:
         the stream (403 on WebUI 2026); that asks for no new login.
         """
         failures = 0
-        while self._is_current_stream(generation):
+        while self._is_current_stream(generation) and not self._auth_failed:
             connected_at: float | None = None
             self._stream_attempts += 1
             try:
@@ -378,6 +387,7 @@ class GatewayConnection:
                         if connected_at is None:
                             connected_at = monotonic()
                             self._stream_connected = True
+                            self._login_unproven = False
                             self._stream_limited = False
                             self._stream_connects += 1
                             self._on_connected(connected_at)
@@ -398,6 +408,8 @@ class GatewayConnection:
                 if self._is_current_stream(generation):
                     self._stream_lost()
                     if not self._resolve_first_device_list(err):
+                        if self._login_unproven:
+                            self._login_given_up = True
                         self.auth_refused()
                 return
             except OpusPermissionError as err:
@@ -475,6 +487,9 @@ class GatewayConnection:
 
     @callback
     def _async_health_tick(self, _now: datetime) -> None:
+        if self._login_given_up:
+            # The new login comes with a reload, which builds a new connection.
+            return
         if self._probe_task is None or self._probe_task.done():
             self._probe_task = self._create_task(self._async_probe(), "health probe")
 
@@ -482,8 +497,10 @@ class GatewayConnection:
         """Check that the gateway answers and detect gateway restarts.
 
         One lost answer is no outage while the stream is connected: the devices
-        become unavailable with the second one in a row.
+        become unavailable with the second one in a row. After a refused login
+        the check is its second and last try; no answer leaves that open.
         """
+        second_try = self._auth_failed
         uptime = None
         try:
             if self._probe_system_info:
@@ -497,6 +514,8 @@ class GatewayConnection:
                     await self._client.async_get("/system/uptime")
                 )
         except OpusAuthError:
+            if second_try:
+                self._login_given_up = True
             self.auth_refused()
             return
         except OpusApiError as err:
@@ -513,6 +532,9 @@ class GatewayConnection:
             return
         self._probe_failures = 0
         self._missed_probe = False
+        if second_try:
+            self._auth_failed = False
+            self._login_unproven = not self._stream_connected
         previous = self._uptime
         self._uptime = uptime
         async_dispatcher_send(
@@ -532,6 +554,9 @@ class GatewayConnection:
             self._restart_stream()
         elif self._stream_connected and not self._available:
             self._set_available(True)
+        elif second_try and (self._stream_task is None or self._stream_task.done()):
+            # It ended after the refusal.
+            self._start_stream()
 
     async def _async_check_generation(self) -> None:
         """Ask whether the unreachable gateway was updated to WebUI 2026.

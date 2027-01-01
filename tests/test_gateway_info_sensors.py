@@ -353,6 +353,22 @@ async def test_versions_are_in_the_download_and_the_log_even_when_offline(
     assert result["gateway"]["versions"] == expected
 
 
+async def test_a_version_cannot_start_a_new_line_in_the_log(
+    hass: HomeAssistant, gateway: FakeGateway, caplog: pytest.LogCaptureFixture
+) -> None:
+    gateway.system_info = {
+        "version": "2.1.002\nfirmware",
+        "appVersion": "1.5\r\napp",
+        "apiVersion": "2.7\x1b[0mapi",
+    }
+    caplog.set_level(logging.INFO, logger="custom_components.opus_greennet")
+    await setup_bridge(hass, gateway)
+    (line,) = [m for m in caplog.messages if m.startswith("OPUS gateway versions")]
+    assert line == (
+        "OPUS gateway versions: firmware=2.1.002 firmware app=1.5  app api=2.7 [0mapi"
+    )
+
+
 async def test_a_changed_version_is_logged_once_by_the_refresh(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

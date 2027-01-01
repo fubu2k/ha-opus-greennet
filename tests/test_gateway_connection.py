@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.util import dt as dt_util
 
 from custom_components.opus_greennet.api import (
     GENERATION_WEBUI_2026,
@@ -107,6 +108,12 @@ class Bench:
         self.stop = async_dispatcher_connect(
             hass, f"{SIGNAL_AVAILABILITY_UPDATE}_{EAG_ID}", told
         )
+
+    async def tick(self) -> None:
+        """Let a minute pass: a health check, if one is still made."""
+        self.connection._async_health_tick(dt_util.utcnow())
+        if self.connection._probe_task is not None:
+            await self.connection._probe_task
 
     async def check(self) -> None:
         """Run one health check to its end."""
@@ -319,6 +326,108 @@ async def test_closing_ends_the_health_checks(
     await asyncio.sleep(0.05)
 
     assert bench.gateway.paths == []
+
+
+async def test_a_refused_login_is_tried_once_more(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The new login comes with a reload, which starts the checks again."""
+    await bench.connection.async_open()
+    bench.gateway.paths.clear()
+    bench.gateway.answer = OpusAuthError("401")
+    bench.connection.auth_refused()
+    monkeypatch.setattr(module, "GATEWAY_HEALTH_INTERVAL", timedelta(seconds=0.01))
+    bench.connection.start_health_checks()
+    await wait_until(lambda: bool(bench.gateway.paths))
+    await asyncio.sleep(0.05)
+
+    assert len(bench.gateway.paths) == 1
+    assert not bench.connection.available
+    assert bench.heard.count("login refused") == 1
+
+
+async def test_an_open_stream_does_not_make_up_for_a_refused_login(
+    bench: Bench,
+) -> None:
+    await bench.connection.async_open()
+    bench.gateway.paths.clear()
+    bench.connection.auth_refused()
+    bench.gateway.streams[0].put_nowait(TELEGRAM)
+    await wait_until(lambda: TELEGRAM in bench.documents)
+    assert not bench.connection.available
+
+    # Nor is it opened again with the refused login.
+    bench.gateway.streams[0].put_nowait(None)
+    await asyncio.sleep(0.05)
+    assert bench.gateway.closed == 1
+    assert len(bench.gateway.streams) == 1
+
+
+@pytest.mark.parametrize("stream_ends", [False, True])
+async def test_a_single_refusal_passes_with_the_next_check(
+    bench: Bench, stream_ends: bool
+) -> None:
+    await bench.connection.async_open()
+    bench.gateway.paths.clear()
+    # A later single refusal gets its own second try.
+    for round_ in (1, 2):
+        bench.connection.auth_refused()
+        if stream_ends:
+            bench.gateway.streams[-1].put_nowait(None)
+            await asyncio.sleep(0.05)
+        assert not bench.connection.available
+
+        await bench.tick()
+        await wait_until(lambda: bench.connection.available)
+        assert len(bench.gateway.paths) == round_
+        assert len(bench.gateway.streams) == (1 + round_ if stream_ends else 1)
+        assert bench.heard.count("login refused") == round_
+
+
+async def test_no_answer_is_not_a_second_refusal(bench: Bench) -> None:
+    await bench.connection.async_open()
+    bench.gateway.paths.clear()
+    bench.connection.auth_refused()
+    bench.gateway.answer = OpusTimeoutError("no answer")
+    for _ in range(3):
+        await bench.tick()
+        assert not bench.connection.available
+    assert len(bench.gateway.paths) == 3
+    assert len(bench.gateway.streams) == 1
+
+    bench.gateway.answer = None
+    await bench.tick()
+    assert bench.connection.available
+
+
+async def test_a_stream_refused_after_an_accepted_check_is_the_end(
+    bench: Bench,
+) -> None:
+    """A gateway may answer the check without looking at the login."""
+    await bench.connection.async_open()
+    bench.gateway.paths.clear()
+    bench.gateway.refuse = OpusAuthError("401")
+    bench.gateway.streams[0].put_nowait(None)
+    await wait_until(lambda: "login refused" in bench.heard)
+    for _ in range(3):
+        await bench.tick()
+        await asyncio.sleep(0.02)
+
+    assert len(bench.gateway.paths) == 1
+    assert len(bench.gateway.streams) == 3
+    assert not bench.connection.available
+
+
+async def test_a_stream_that_opened_again_proves_the_login(bench: Bench) -> None:
+    await bench.connection.async_open()
+    for _ in range(2):
+        bench.gateway.refuse = OpusAuthError("401")
+        bench.gateway.streams[-1].put_nowait(None)
+        await wait_until(lambda: not bench.connection.available)
+        await asyncio.sleep(0.02)
+        bench.gateway.refuse = None
+        await bench.tick()
+        await wait_until(lambda: bench.connection.available)
 
 
 async def test_too_many_streams_are_reported_again_after_a_connection(

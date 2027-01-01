@@ -115,6 +115,10 @@ class RadioChannel:
         """Return a counter that is odd while a change of stored data is on its way."""
         return self._stored_changes
 
+    def validity(self, device_id: str) -> RequestValidity:
+        """Return what tells later whether work for a device is still wanted."""
+        return self._validity(device_id)
+
     def set_hold(self, hold: RadioHold) -> None:
         """Hold back requests that would delay a command that must follow soon.
 

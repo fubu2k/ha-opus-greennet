@@ -28,6 +28,7 @@ import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
 from datetime import datetime, timedelta
 from time import monotonic
 
@@ -55,6 +56,7 @@ from .const import (
     GATEWAY_ERROR_KEYS,
     GATEWAY_SETPOINT_LIMITS,
     log_eurid,
+    log_text,
 )
 from .discovery import async_gateway_address
 from .enocean_device import DeviceProfile, EnOceanDevice
@@ -362,7 +364,7 @@ class OpusGreenNetCoordinator:
             self._radio,
             firmware=lambda: self.gateway_info.get("version"),
             require_write_access=self._require_write_access,
-            setting_lock=self.setting_lock,
+            setting_turn=self.setting_turn,
             get_known_ids=lambda: self.devices,
             show_listed=self.async_show_listed_device,
             on_auth_refused=self._connection.auth_refused,
@@ -525,7 +527,10 @@ class OpusGreenNetCoordinator:
         """Name the gateway versions in the log (support reports include it)."""
         firmware, app, api = self._gateway_versions()
         _LOGGER.info(
-            "OPUS gateway versions: firmware=%s app=%s api=%s", firmware, app, api
+            "OPUS gateway versions: firmware=%s app=%s api=%s",
+            log_text(firmware),
+            log_text(app),
+            log_text(api),
         )
 
     def _create_task(
@@ -1138,6 +1143,10 @@ class OpusGreenNetCoordinator:
     def setting_lock(self, device_id: str) -> asyncio.Lock:
         """Return the lock that keeps two changes of a device's settings apart."""
         return self._settings.setting_lock(device_id)
+
+    def setting_turn(self, device_id: str) -> AbstractAsyncContextManager[None]:
+        """Hold that lock; raises if the device was removed while this waited."""
+        return self._settings.setting_turn(device_id)
 
     async def async_read_and_show_settings(
         self, device_id: str, written: Iterable[str] = ()

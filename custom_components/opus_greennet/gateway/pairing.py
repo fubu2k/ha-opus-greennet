@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Iterable
+from contextlib import AbstractAsyncContextManager
 
 from .. import protocol
 from ..api import (
@@ -33,7 +34,7 @@ class DevicePairing:
         *,
         firmware: Callable[[], object],
         require_write_access: Callable[[str], None],
-        setting_lock: Callable[[str], asyncio.Lock],
+        setting_turn: Callable[[str], AbstractAsyncContextManager[None]],
         get_known_ids: Callable[[], Iterable[str]],
         show_listed: Callable[[JsonObject], None],
         on_auth_refused: Callable[[], None],
@@ -42,7 +43,7 @@ class DevicePairing:
 
         ``firmware`` returns the version the gateway reports.
         ``require_write_access`` raises while device settings may not be
-        written. ``setting_lock`` returns the lock that is held while the
+        written. ``setting_turn`` returns the turn that is held while the
         settings of a device are written, ``get_known_ids`` the known devices.
         ``show_listed`` receives a device object the gateway answered with,
         ``on_auth_refused`` is called when the gateway refuses the login.
@@ -51,7 +52,7 @@ class DevicePairing:
         self._radio = radio
         self._firmware = firmware
         self._require_write_access = require_write_access
-        self._setting_lock = setting_lock
+        self._setting_turn = setting_turn
         self._get_known_ids = get_known_ids
         self._show_listed = show_listed
         self._on_auth_refused = on_auth_refused
@@ -115,7 +116,7 @@ class DevicePairing:
         if force:
             path = f"{path}?forceDelete=true"
         # Not while its settings are written, for example by a restore.
-        async with self._setting_lock(device_id):
+        async with self._setting_turn(device_id):
             await self._radio.async_request(
                 device_id,
                 lambda: self._client.async_delete(path),

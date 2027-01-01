@@ -104,18 +104,24 @@ class LearnMode:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="learn_mode_not_supported"
             )
-        if (
-            (active or not clean_up)
-            and self._write_access_allowed is not None
-            and not self._write_access_allowed()
-        ):
+        needs_write_access = active or not clean_up
+        if needs_write_access:
+            self._require_write_access()
+        async with self._lock:
+            if active and self._closed:
+                return
+            if needs_write_access:
+                # It may have been turned off while this one waited.
+                self._require_write_access()
+            await self._async_request(active)
+
+    def _require_write_access(self) -> None:
+        """Raise while device settings may not be written."""
+        if self._write_access_allowed is not None and not self._write_access_allowed():
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="learn_mode_write_access_disabled",
             )
-        async with self._lock:
-            if not active or not self._closed:
-                await self._async_request(active)
 
     async def _async_request(self, active: bool) -> None:
         """Send one request for the learn mode and show what the gateway reports."""
