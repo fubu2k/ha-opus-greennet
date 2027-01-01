@@ -40,6 +40,7 @@ custom_components/opus_greennet/
 ├── const.py              # Constants and EEP mappings
 ├── readings.py           # Read-only readings of profiles without a dedicated model (from the gateway catalog)
 ├── wire.py               # Typed JSON boundary helpers
+├── stores.py             # Store for every file in .storage: a failed save is logged, also since Home Assistant 2027.1
 ├── bridge_page/          # The page in the sidebar and its tabs; a new tab adds itself with async_add_tab
 │                         # A tab with nav=False has an address but no entry in the row of tabs
 ├── page_log.py           # Debug log of the page: put @logged or @logged_async right above every new command;
