@@ -18,7 +18,7 @@ _BROWSER = """
 class Node {
   constructor(tag = "") {
     Object.assign(this, { localName: tag, children: [], dataset: {}, listeners: {},
-      attributes: {}, className: "",
+      attributes: {}, className: "", onclick: null,
       style: { setProperty() {}, removeProperty() {} } });
     this.classList = { add: (...names) => { this.className += ` ${names.join(" ")}`; },
       contains: (name) => this.className.split(" ").includes(name),
