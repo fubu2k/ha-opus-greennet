@@ -339,7 +339,7 @@ async def test_the_regular_device_list_corrects_the_answer(
 ) -> None:
     coordinator, entity_id = await _autolock(hass, gateway)
     gateway.devices = [_listed("allowed")]
-    await coordinator._async_refresh_device_list()
+    await coordinator.async_read_device_list()
     assert hass.states.get(entity_id).state == "unlocked"
 
 
@@ -353,7 +353,7 @@ async def test_an_older_device_list_does_not_change_a_newer_answer(
             _update(coordinator.get_device(HANDLE), "unlock", "allowed")
 
     gateway.on_request = answered
-    await coordinator._async_refresh_device_list()
+    await coordinator.async_read_device_list()
     assert coordinator.get_device(HANDLE).channels[0].unlock_allowed is True
 
 

@@ -136,7 +136,7 @@ async def test_others_go_on_while_a_long_list_is_applied(
             await gateway.push(gateway.devices_document())
             await wait_until(lambda: len(coordinator.devices) == 100)
         else:
-            await coordinator._async_refresh_device_list()
+            await coordinator.async_read_device_list()
     assert len(coordinator.devices) == 100
     assert len(set(seen)) >= 5
 
@@ -171,7 +171,7 @@ async def test_reading_a_list_ends_with_the_entry(
         part._unloaded = True
 
     with patch.object(part, "_apply_device_list", side_effect=unload):
-        await part._async_refresh_device_list()
+        await part.async_read_device_list()
         assert part._apply_device_list.call_count == 1
 
 
@@ -221,7 +221,7 @@ async def test_only_so_many_found_devices_are_offered_at_once(
         assert offered() == ["05000000", "05000001", "05000002"]
         # The next one comes when one is settled.
         gateway.devices[0]["operable"] = True
-        await coordinator._async_refresh_device_list()
+        await coordinator.async_read_device_list()
     assert sorted(offered()) == ["05000001", "05000002", "05000003"]
 
 
