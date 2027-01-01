@@ -191,7 +191,7 @@ def device_name(data: WireMapping) -> str:
 def system_info(document: WireMapping) -> JsonObject:
     """Return the gateway information of an answer in the size a gateway has.
 
-    It is kept as a whole for diagnostics, and its serial
+    It is kept as a whole for diagnostics and the support package, and its serial
     number is searched in many texts. An endless serial number or text and lists
     beyond the limit are left out like fields the gateway does not send.
     """

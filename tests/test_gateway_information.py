@@ -17,6 +17,7 @@ from custom_components.opus_greennet.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.opus_greennet.protocol import system_info
+from custom_components.opus_greennet.support_package.report import _written
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge, wait_until
 
@@ -75,6 +76,22 @@ def test_an_endless_identifier_is_not_searched() -> None:
     assert text == f"<gateway-id> <gateway-id> {endless}"
     assert search.call_args_list
     assert all(len(call.args[0]) < 20 for call in search.call_args_list)
+
+
+def test_only_parts_that_fit_the_text_are_compared() -> None:
+    cuts = 0
+
+    class Secret(str):
+        __slots__ = ()
+
+        def __getitem__(self, key: Any) -> str:
+            nonlocal cuts
+            cuts += 1
+            return str.__getitem__(self, key)
+
+    secret = Secret("123456789" * 1000)
+    assert _written("ring 12345", 10, lambda text: text, [secret]) == "ring"
+    assert cuts <= 10
 
 
 async def test_identifiers_are_searched_beside_the_event_loop(
