@@ -202,7 +202,7 @@ const STYLE = `
   .views { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--divider-color); border-radius: 22px;
     background: var(--card-background-color); }
   .views button { min-height: 36px; padding: 0 18px; border: 0; border-radius: 18px; background: transparent; }
-  .views button[aria-pressed=true] { background: var(--strong); color: var(--text-primary-color, #fff);
+  .views button[aria-pressed=true] { background: color-mix(in srgb, var(--strong) 82%, #000); color: var(--text-primary-color, #fff);
     font-weight: 600; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 18px;
