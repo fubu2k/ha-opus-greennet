@@ -290,7 +290,31 @@ def test_actions_from_an_input_are_named() -> None:
     """Whoever checks a blueprint sees that its action is not fixed."""
     config = {"actions": [{"action": object()}, {"service": 5}]}
     assert used_actions(config) == {"an action from an input (!input)"}
+    for key in ("action", "service", "service_template", "perform_action", "scene"):
+        blueprint = _load_yaml(f"actions:\n  - {key}: !input step\n")
+        assert used_actions(blueprint) == {"an action from an input (!input)"}
     assert yaml_actions("action: light.turn_on") == {"light.turn_on"}
+
+
+def test_events_that_a_step_fires_are_named() -> None:
+    """They can start automations that are already there."""
+    blueprint = _load_yaml("""
+triggers:
+  - {trigger: calendar, event: start}
+  - {platform: sun, event: sunset}
+  - {trigger: event, event_type: call}
+actions:
+  - event: tag_scanned
+    event_data: {tag_id: a}
+    alias: Scan
+    enabled: true
+  - choose:
+      - sequence: {event: !input name}
+""")
+    assert used_actions(blueprint) == {
+        "fires the event tag_scanned",
+        "fires an event from an input (!input)",
+    }
 
 
 def test_repeated_objects_are_compared_once() -> None:

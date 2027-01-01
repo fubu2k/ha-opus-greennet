@@ -726,6 +726,10 @@ GERMAN: dict[str, str] = {
         "nutzt die Erweiterung {name}, die Code ausführen kann"
     ),
     "an action from an input (!input)": "eine Aktion aus einer Eingabe (!input)",
+    "fires the event {name}": "löst das Ereignis {name} aus",
+    "fires an event from an input (!input)": (
+        "löst ein Ereignis aus einer Eingabe aus (!input)"
+    ),
     "{domain}: {type} (device action)": "{domain}: {type} (Geräteaktion)",
     "an action whose name is only known when it runs": "eine Aktion, deren Name erst beim Ausführen entsteht",
     "No entries of the integration '{integration}' found.": "Keine Einträge der Integration '{integration}' gefunden.",

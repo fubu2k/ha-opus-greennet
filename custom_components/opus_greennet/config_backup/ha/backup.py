@@ -223,6 +223,21 @@ def embedded_pages(config: Any) -> set[str]:
     return found
 
 
+# All that a step which fires an event can hold.
+EVENT_STEP_KEYS = frozenset(
+    {
+        "event",
+        "event_data",
+        "event_data_template",
+        "alias",
+        "note",
+        "metadata",
+        "enabled",
+        "continue_on_error",
+    }
+)
+
+
 def used_actions(config: Any, seen: set[int] | None = None) -> set[str]:
     """Return what an automation or script does when it runs."""
     found: set[str] = set()
@@ -242,7 +257,7 @@ def used_actions(config: Any, seen: set[int] | None = None) -> set[str]:
             # Buttons of a notification also have an "action"; services have a dot.
             if "." in value or "{" in value:
                 found.add(value)
-        elif key in ("action", "service") and not isinstance(
+        elif key in (*ACTION_KEYS, "scene") and not isinstance(
             value, (str, list, dict, type(None))
         ):
             found.add(tr("an action from an input (!input)"))
@@ -251,6 +266,14 @@ def used_actions(config: Any, seen: set[int] | None = None) -> set[str]:
         elif key == "use_blueprint" and isinstance(value, dict):
             found.add(f"Blueprint {value.get('path')}")
         found |= used_actions(value, seen)
+    event = config.get("event")
+    # Triggers have an "event" too, but never without further fields of their own.
+    if event is not None and config.keys() <= EVENT_STEP_KEYS:
+        found.add(
+            tr("fires the event {name}", name=event)
+            if isinstance(event, str)
+            else tr("fires an event from an input (!input)")
+        )
     # A device action names no service; triggers and conditions look alike.
     if {"device_id", "domain", "type"} <= config.keys() and not (
         config.keys() & {"trigger", "platform", "condition"}
