@@ -636,7 +636,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const placed = [...new Set([...answer.own, ...answer.floors.flatMap((floor) => Object.keys(floor.places))])];
       this._gateways = [{ entry_id: "house", title: "", loaded: true, floors, repeaters: [], repeater_modes: {}, settable: [],
         symbols: big(answer.symbols), alarms: big(answer.alarms), heating: big(answer.heating), live: {}, devices: [] }];
-      this._linked = answer.links.map(({ from, to, ...about }) => ({ ...about, from: from && this._idOf(from), to: big(to) }));
+      this._linked = answer.links.map(({ from, to, outputs = {}, ...about }) => ({ ...about, from: from && this._idOf(from), to: big(to), outputs: big(outputs) }));
       this._outputsOf = null;
       for (const key of placed) this._know(key);
       if (this._planless) floors[0].places = Object.fromEntries(this._gateways[0].devices.map(({ id }) => [id, [0.5, 0.5]]));
