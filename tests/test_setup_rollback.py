@@ -42,6 +42,7 @@ def _background_work(gateway: FakeGateway) -> list[str]:
     [
         "async_blind_times",
         "async_load_names",
+        "async_watch_presses",
         "async_update_long_entity_ids_issue",
     ],
 )
