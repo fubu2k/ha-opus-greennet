@@ -43,7 +43,7 @@ SOURCE_PREFIX = (
     "https://github.com/kegelmeier/ha-opus-greennet/blob/main/"
     "blueprints/automation/opus_greennet/"
 )
-WATER_LEAK = ["water_leak_warning.yaml"]
+WATER_LEAK = ["water_leak_warning.yaml", "water_leak_warning_de.yaml"]
 HANDLE_POSITIONS = {"open", "closed", "tilted"}
 
 

@@ -33,6 +33,7 @@ from custom_components.opus_greennet.config_backup.fingerprint import (
     fingerprint,
     merge,
 )
+from custom_components.opus_greennet.config_backup.health import async_backup_health
 from custom_components.opus_greennet.config_backup.manager import BackupManager
 from custom_components.opus_greennet.config_backup.texts import set_language
 from custom_components.opus_greennet.const import DOMAIN
@@ -620,9 +621,15 @@ async def test_a_backup_from_a_wrong_clock_is_followed_by_another(
     future = dt_util.now() + timedelta(days=3000)
     with patch.object(dt_util, "now", return_value=future):
         await ready.automatic.async_set(True, **KEEP)
+    entry_id = ready.gateways()[0]["entry_id"]
+    health = await async_backup_health(ready, entry_id)
+    assert health.gateway is None and "missing" in health.found
 
     assert (await _night(ready))["outcome"] == "saved"
     assert "the clock was wrong" in ready.job["lines"][0]
+    health = await async_backup_health(ready, entry_id)
+    assert health.gateway is not None and health.gateway <= dt_util.now()
+    assert "missing" not in health.found
     assert (await _night(ready))["outcome"] == "unchanged"
 
 

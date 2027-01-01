@@ -538,11 +538,15 @@ class AutomaticBackup:
         """Note a backup under ``LACKING`` or ``UPLOADS``: its name does not tell."""
         data = await self._async_load()
 
-        def there() -> list[str]:
-            store = self._manager.store
-            return [noted for noted in data[key] if store.exists(noted)]
+        noted = list(data[key])
 
-        data[key] = [*await self._manager.async_executor(there), backup_id]
+        def gone() -> set[str]:
+            store = self._manager.store
+            return {backup for backup in noted if not store.exists(backup)}
+
+        # Another one can have been noted while this looked.
+        missing = await self._manager.async_executor(gone)
+        data[key] = [*(b for b in data[key] if b not in missing), backup_id]
         if not self._unreadable:
             await self._store.async_save(data)
 
