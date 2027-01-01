@@ -10,11 +10,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import hashlib
+import json
 import logging
 import re
 import secrets
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Final, NotRequired, TypedDict
 
 from homeassistant.config_entries import ConfigEntryState
@@ -24,7 +27,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator
-from ..stores import Store
+from ..stores import STORAGE_DIR, Store
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,6 +78,8 @@ SHEET_RATIO: Final = 1.3333
 EXPORT_FORMAT: Final = "opus-greennet-floor-plan"
 EXPORT_VERSION: Final = 1
 _ID_RE = re.compile("[0-9a-f]{16}")
+# What is drawn on a floor and turns with its picture.
+_DRAWN: Final = ("rooms", "signs", "openings")
 _DEVICE_RE = re.compile("[0-9A-F]{8}")
 # One change at a time, so none is lost.
 DATA_LOCK: HassKey[asyncio.Lock] = HassKey(f"{DOMAIN}_floor_plan_lock")
@@ -433,6 +438,38 @@ async def _changing(hass: HomeAssistant, entry_id: str) -> AsyncIterator[list[Fl
             raise FloorPlanError("save_failed")
 
 
+def revisions(floor: Floor) -> dict[str, str]:
+    """Return a short mark for each part of a floor that is saved as a whole.
+
+    A page sends back the marks it read. So a list that is older than the one
+    saved here is noticed, and does not replace what somebody else drew.
+    """
+    parts = {
+        "image": [floor["image"], floor["ratio"]],
+        "rooms": floor["rooms"],
+        "signs": floor.get("signs", []),
+        "openings": floor.get("openings", []),
+    }
+    return {
+        part: hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[
+            :16
+        ]
+        for part, value in parts.items()
+    }
+
+
+def _unchanged(floor: Floor, known: Mapping[str, Any] | None, *parts: str) -> None:
+    """Refuse a change that was made to something else than what is saved.
+
+    A page from before an update sends no marks.
+    """
+    if known is None:
+        return
+    now = revisions(floor)
+    if any(known.get(part) != now[part] for part in parts):
+        raise FloorPlanError("changed")
+
+
 def _floor(floors: list[Floor], floor_id: str) -> Floor:
     for floor in floors:
         if floor["id"] == floor_id:
@@ -495,34 +532,53 @@ async def async_remove_floor(hass: HomeAssistant, entry_id: str, floor_id: str) 
 
 
 async def async_set_rooms(
-    hass: HomeAssistant, entry_id: str, floor_id: str, rooms: list[Room], hidden: bool
-) -> None:
+    hass: HomeAssistant,
+    entry_id: str,
+    floor_id: str,
+    rooms: list[Room],
+    hidden: bool,
+    known: Mapping[str, Any] | None = None,
+) -> dict[str, str]:
     """Replace the drawn rooms of a floor; ``hidden`` shows them alone."""
     async with _changing(hass, entry_id) as floors:
         floor = _floor(floors, floor_id)
+        _unchanged(floor, known, "rooms")
         floor["rooms"], floor["image_hidden"] = rooms, hidden
+    return revisions(floor)
 
 
 async def async_set_signs(
-    hass: HomeAssistant, entry_id: str, floor_id: str, signs: list[Sign]
-) -> None:
+    hass: HomeAssistant,
+    entry_id: str,
+    floor_id: str,
+    signs: list[Sign],
+    known: Mapping[str, Any] | None = None,
+) -> dict[str, str]:
     """Replace the signs of a floor that wait for their devices."""
     async with _changing(hass, entry_id) as floors:
         floor = _floor(floors, floor_id)
+        _unchanged(floor, known, "signs")
         floor.pop("signs", None)
         if signs:
             floor["signs"] = signs
+    return revisions(floor)
 
 
 async def async_set_openings(
-    hass: HomeAssistant, entry_id: str, floor_id: str, openings: list[Opening]
-) -> None:
+    hass: HomeAssistant,
+    entry_id: str,
+    floor_id: str,
+    openings: list[Opening],
+    known: Mapping[str, Any] | None = None,
+) -> dict[str, str]:
     """Replace the windows and doors of a floor."""
     async with _changing(hass, entry_id) as floors:
         floor = _floor(floors, floor_id)
+        _unchanged(floor, known, "openings")
         floor.pop("openings", None)
         if openings:
             floor["openings"] = openings
+    return revisions(floor)
 
 
 async def async_place(
@@ -634,7 +690,8 @@ async def async_set_image(
     picture: tuple[str, int, int] | None,
     *,
     turned: int = 0,
-) -> Image | None:
+    known: Mapping[str, Any] | None = None,
+) -> tuple[Image | None, dict[str, str]]:
     """Give a floor a picture (data, width, height) or none; the places stay.
 
     ``turned`` says that it is the old picture turned by so many quarters
@@ -655,6 +712,8 @@ async def async_set_image(
     try:
         async with _changing(hass, entry_id) as floors:
             floor = _floor(floors, floor_id)
+            # Turned twice, for example from two pages, it would lie wrong.
+            _unchanged(floor, known, "image", *(_DRAWN if turned else ()))
             if image is not None:
                 # First the picture, so that no floor names one that is missing.
                 store = _image_store(hass, entry_id, image["id"])
@@ -679,7 +738,7 @@ async def async_set_image(
         await _async_drop_image(hass, entry_id, image)
         raise
     await _async_drop_image(hass, entry_id, old)
-    return image
+    return image, revisions(floor)
 
 
 async def async_image(hass: HomeAssistant, entry_id: str, image_id: str) -> str | None:
@@ -923,3 +982,23 @@ async def async_remove_plans(hass: HomeAssistant, entry_id: str) -> None:
         for floor in floors:
             await _async_drop_image(hass, entry_id, floor["image"])
         await _store(hass, entry_id).async_remove()
+        await hass.async_add_executor_job(
+            _drop_rest, Path(hass.config.path(STORAGE_DIR)), entry_id
+        )
+
+
+def _drop_rest(folder: Path, entry_id: str) -> None:
+    """Delete what no plan names any more, because it could not be read.
+
+    Home Assistant keeps a damaged file under another name, also to this one.
+    """
+    names = (f"{STORE_KEY}_image.{entry_id}.", f"{STORE_KEY}.{entry_id}.corrupt")
+    for file in list(folder.glob("*")):
+        if not file.name.startswith(names):
+            continue
+        try:
+            file.unlink(missing_ok=True)
+        except OSError as err:
+            _LOGGER.warning(
+                "A picture of a floor could not be deleted: %s", type(err).__name__
+            )

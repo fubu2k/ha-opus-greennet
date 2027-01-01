@@ -256,6 +256,11 @@ def _merge_device(
     return differs, filled, held
 
 
+def device_count(state: Fingerprint) -> int:
+    """Return how many devices the gateway listed, without those of an earlier state."""
+    return len(state["devices"].keys() - set(state.get("unlisted", [])))
+
+
 def merge(before: Fingerprint | None, now: Fingerprint) -> Changes:
     """Compare two fingerprints and complete the later one.
 
@@ -293,6 +298,7 @@ def merge(before: Fingerprint | None, now: Fingerprint) -> Changes:
             changes.removed.append(old["name"])
         else:
             devices[key] = {**old, "carried": sorted(old["parts"])}
+            now.setdefault("unlisted", []).append(key)
     if now["firmware"] is None:
         now["firmware"] = before["firmware"]
     elif before["firmware"] not in (None, now["firmware"]):

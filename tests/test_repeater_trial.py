@@ -15,10 +15,11 @@ import pytest
 from homeassistant.auth.models import User
 from homeassistant.components import persistent_notification
 from homeassistant.components.frontend import DATA_PANELS
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.file import WriteError
@@ -1097,3 +1098,19 @@ def test_the_page_is_left_by_the_arrow_in_its_header() -> None:
 
 def test_the_devices_are_asked_about_once_an_hour() -> None:
     assert timedelta(hours=1) == ROUND
+
+
+async def test_a_user_who_is_no_administrator_any_more_does_not_follow_the_trial(
+    hass: HomeAssistant,
+    admin: User,  # noqa: F811
+    page: Any,  # noqa: F811
+    trial: RepeaterTrial,
+    entry: ConfigEntry,
+) -> None:
+    former = await hass.auth.async_create_user("Former", group_ids=["system-admin"])
+    async with page(former) as call:
+        assert (await call(type=f"{COMMAND}/subscribe"))["success"]
+        await wait_until(lambda: trial._listeners)
+        await hass.auth.async_update_user(former, group_ids=["system-users"])
+        async_dispatcher_send(hass, SIGNAL_CONFIG_ENTRY_CHANGED, None, entry)
+        await wait_until(lambda: not trial._listeners, 1)
