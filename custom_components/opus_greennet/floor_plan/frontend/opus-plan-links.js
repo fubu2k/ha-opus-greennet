@@ -168,11 +168,12 @@ export const withLinks = (Base) => class extends Base {
     const { entry_id: entry, loaded } = this._gateway;
     if (!this._linkModule || !loaded) return;
     try {
-      const [{ GERMAN, LinkEditView, ROCKERS }, choice] = await Promise.all([import(this._linkModule),
+      const [{ GERMAN, LinkEditView, ROCKERS, savedFirst }, choice] = await Promise.all([import(this._linkModule),
         this._send({ type: `${COMMAND_LINKS}/link_choice`, entry_id: entry })]);
       this._words = (text) => (this._german && GERMAN[text]) || text;
       this._rockers = ROCKERS;
       const t = (text, values = {}) => this._fill(this._words(text), values);
+      this._savedFirst = (devices) => savedFirst(devices, t);
       // The rules are those of the view "Link wall switches"; only the drawing is done here.
       const view = new LinkEditView({}, { el, t });
       view._choice = choice;
@@ -588,7 +589,7 @@ export const withLinks = (Base) => class extends Base {
     const changes = job.result.devices.some((device) => device.changes.length);
     const failed = job.result.missing.length || job.result.devices.some((device) => device.errors.length || device.open?.length);
     return [el("p", { className: "muted" }, changes ? texts.checked : failed ? texts.partly : texts.unchanged), ...this._results(job),
-      changes && el("p", { className: "muted" }, this._words("The present links of all these devices are saved first, so you can undo this.")),
+      changes && el("p", { className: "muted" }, this._savedFirst(job.result.devices)),
       changes && !allowed && this._noAccess(),
       el("div", { className: "row" }, changes && this._button("run", "mdi:upload-network", this._words("Write"), () => this._write(), { disabled: !allowed }),
         this._button("btn", null, texts.back, () => { this._link.step = "pick"; this._link.job = null; this._render(); }))];

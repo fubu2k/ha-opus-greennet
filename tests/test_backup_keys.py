@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
 import os
+import threading
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -397,7 +399,8 @@ async def test_gateway_backups_run_without_the_password(
     # What a thief of the files or of a full Home Assistant backup gets.
     stored = _stored(hass)
     saved = json.loads(Path(hass.config.path(KEY_FILE)).read_text())["data"]
-    assert set(saved) == {"public", "signer", "locked", "signing", "created_at"}
+    parts = {"public", "signer", "locked", "signing"}
+    assert set(saved) == parts | {"created_at", "checksum"}
     assert Path(hass.config.path(KEY_FILE)).stat().st_mode & 0o777 == 0o600
     for password in (PASSWORD, NEW_PASSWORD):
         assert password not in stored
@@ -754,3 +757,86 @@ async def test_a_damaged_key_file_is_not_taken_for_a_missing_password(
     Path(hass.config.path(KEY_FILE)).write_text('{"version": 1, "ke')
     info = (await BackupManager(hass).async_info())["key"]
     assert info is not None and info["unreadable"]
+
+
+@pytest.mark.parametrize("part", ["public", "locked", "signer"])
+async def test_a_changed_part_of_the_key_is_noticed(
+    hass: HomeAssistant, gateway: FakeGateway, part: str
+) -> None:
+    """A backup made with it would count as signed, but no password would open it."""
+    await _bridge(hass, gateway)
+    await BackupManager(hass).async_key_set(PASSWORD)
+    path = Path(hass.config.path(KEY_FILE))
+    stored = json.loads(path.read_text())
+    value = stored["data"][part]
+    stored["data"][part] = ("1" if value[0] == "0" else "0") + value[1:]
+    path.write_text(json.dumps(stored))
+
+    damaged = BackupManager(hass)
+    with pytest.raises(JobError, match="cannot be read"):
+        await damaged.async_backup_key()
+
+
+async def test_a_key_of_an_earlier_version_gets_its_checksum(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Its file has none yet."""
+    await _bridge(hass, gateway)
+    await BackupManager(hass).async_key_set(PASSWORD)
+    path = Path(hass.config.path(KEY_FILE))
+    stored = json.loads(path.read_text())
+    checksum = stored["data"].pop("checksum")
+    path.write_text(json.dumps(stored))
+
+    assert await BackupManager(hass).async_backup_key()
+    data = json.loads(path.read_text())["data"]
+    assert data == {**stored["data"], "checksum": checksum}
+
+
+def test_a_backup_that_cannot_be_read_is_counted(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """It keeps the old password, so the page must say so."""
+    files, ids = _files(tmp_path)
+    read = Path.read_bytes
+
+    def fails(path: Path) -> bytes:
+        if path.stem == ids["second"]:
+            raise OSError(5, "I/O error")
+        if path.stem == ids["foreign"]:
+            raise FileNotFoundError
+        return read(path)
+
+    with patch.object(Path, "read_bytes", fails):
+        assert files.relock_all(PASSWORD, NEW_PASSWORD) == (1, 1)
+    assert ids["second"] in caplog.text and ids["foreign"] not in caplog.text
+    assert store.decrypt(files.read(ids["second"]), PASSWORD)
+
+
+async def test_no_new_password_while_an_upload_is_stored(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """It would keep the old one without being counted."""
+    entry_id = await _bridge(hass, gateway)
+    jobs = BackupManager(hass)
+    await jobs.async_key_set(PASSWORD)
+    data = jobs.store.read(await _backup(jobs, entry_id))
+    begun, go_on = asyncio.Event(), threading.Event()
+    import_file = jobs.store.import_file
+
+    def slow(content: bytes, name: str) -> str:
+        hass.loop.call_soon_threadsafe(begun.set)
+        assert go_on.wait(10)
+        return import_file(content, name)
+
+    with patch.object(jobs.store, "import_file", slow):
+        upload = hass.async_create_task(jobs.async_import(data))
+        await begun.wait()
+        try:
+            with pytest.raises(JobError, match="already running"):
+                await jobs.async_key_change(PASSWORD, NEW_PASSWORD)
+        finally:
+            go_on.set()
+        backup_id = await upload
+    assert (await jobs.async_key_change(PASSWORD, NEW_PASSWORD))["changed"] == 2
+    assert await jobs.async_gateway_show(backup_id, NEW_PASSWORD)

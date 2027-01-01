@@ -36,11 +36,16 @@ function shaped(room, corners) {
 
 /** Whether a place is in a room. */
 function inside(room, [x, y]) {
-  const { box } = room;
+  const { box, corners } = room;
   if (x < box[0] || x > box[2] || y < box[1] || y > box[3]) return false;
-  if (!room.corners) return true;
-  return wallsOf(room.corners).reduce((within, [a, b]) => (
-    (a[1] > y) !== (b[1] > y) && x < a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) ? !within : within), false);
+  if (!corners) return true;
+  // Asked many thousand times for one drawing, so without a list of the walls.
+  let within = false;
+  for (let index = 0; index < corners.length; index += 1) {
+    const [a, b] = [corners[index], corners[(index + 1) % corners.length]];
+    if ((a[1] > y) !== (b[1] > y) && x < a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])) within = !within;
+  }
+  return within;
 }
 
 /** Whether no wall crosses another one. */
