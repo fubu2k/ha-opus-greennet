@@ -2190,6 +2190,13 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         this._button("btn toggle", "mdi:check", words.done, () => this._look(null)));
     }
 
+    /** The name of a device in a list, with its room when the list has the name twice. */
+    _nameAmong(id, ids) {
+      const name = this._nameOf(id);
+      const room = ids.some((other) => other !== id && this._nameOf(other) === name) && this._device(id)?.area;
+      return room ? `${name} · ${room}` : name;
+    }
+
     _checkCard() {
       const words = this._say;
       const live = [...new Set(this._gateway.floors.flatMap((floor) => Object.keys(floor.places)))].map((id) => [id, this._liveOf(id)]);
@@ -2210,8 +2217,8 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         : ["good", "mdi:check-bold", wings.length && lamps ? words.check_good : wings.length ? words.check_shut : lamps ? words.check_dark : words.check_none];
       const lit = parts.lit.filter((id) => this._lit(id).length);
       // Lamps are many and all need the same, so their names are enough.
-      const chip = (id) => {
-        const node = el("button", { type: "button", className: "name", onclick: () => this._goTo(id) }, this._nameOf(id));
+      const chip = (id, _, ids) => {
+        const node = el("button", { type: "button", className: "name", onclick: () => this._goTo(id) }, this._nameAmong(id, ids));
         node.dataset.focus = `listed ${id}`;
         return node;
       };
