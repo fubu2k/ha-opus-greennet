@@ -192,7 +192,9 @@ class OpusFloorPlanPanel extends withPlacing(withLinks(withHouse(withRooms(HTMLE
     // How much room there is decides which rooms are too full.
     this._resized ??= new ResizeObserver(() => {
       // Drawn while the page was hidden, it had no width yet; a hidden page is not drawn for its size.
-      if (this._drawnFor !== undefined && this._content.clientWidth && Math.abs(this._content.clientWidth - this._drawnFor) > 24 && !this._dragging
+      if (this._drawnFor !== undefined && this._content.clientWidth && !this._dragging
+        // A turned tablet can keep its width, when the sidebar of Home Assistant comes or goes with it.
+        && (Math.abs(this._content.clientWidth - this._drawnFor) > 24 || this._wide !== this._content.classList.contains("wide"))
         // While editing only when the cards move beside the plan or below it, as on a tablet that is turned.
         && (!this._editing || this._small || this._wide !== this._content.classList.contains("wide"))) this._render();
     });
