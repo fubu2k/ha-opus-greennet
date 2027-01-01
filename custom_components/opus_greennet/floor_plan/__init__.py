@@ -24,7 +24,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from ..alarm_outputs import alarm_outputs, async_store_alarms, valid_outputs
 from ..bridge_page import Tab, async_add_tab, async_serve_module
-from ..const import CONF_EAG_ID, DOMAIN, KEY_REPEATER_STATE
+from ..const import CONF_EAG_ID, DOMAIN, KEY_REPEATER_STATE, log_eurid
 from ..coordinator import OpusGreenNetCoordinator
 from ..enocean_device import EnOceanDevice
 from ..link_plan.plan import UNKNOWN_PREFIX, async_unknown_key, async_unknown_switch
@@ -57,6 +57,7 @@ from .store import (
     async_set_signs,
     clean_name,
     placeable,
+    revisions,
     valid_device,
     valid_openings,
     valid_place,
@@ -104,6 +105,8 @@ REPEATER_OFF = "off"
 
 _ENTRY: dict[str | vol.Marker, Any] = {vol.Required("entry_id"): str}
 _FLOOR: dict[str | vol.Marker, Any] = {**_ENTRY, vol.Required("floor_id"): str}
+# The marks of what the page had read, missing from a page that is older.
+_KNOWN: dict[str | vol.Marker, Any] = {vol.Optional("revisions"): dict}
 
 type Handler = Callable[
     [HomeAssistant, ConfigEntry[Any], dict[str, Any]], Awaitable[dict[str, Any] | None]
@@ -145,6 +148,7 @@ async def async_setup_floor_plan(hass: HomeAssistant) -> None:
             **_FLOOR,
             vol.Required("image"): object,
             vol.Optional("turned"): vol.All(int, vol.Range(0, 3)),
+            **_KNOWN,
         },
         _set_image,
     )
@@ -155,14 +159,20 @@ async def async_setup_floor_plan(hass: HomeAssistant) -> None:
             **_FLOOR,
             vol.Required("rooms"): object,
             vol.Required("image_hidden"): bool,
+            **_KNOWN,
         },
         _set_rooms,
     )
-    _register(hass, "set_signs", {**_FLOOR, vol.Required("signs"): object}, _set_signs)
+    _register(
+        hass,
+        "set_signs",
+        {**_FLOOR, vol.Required("signs"): object, **_KNOWN},
+        _set_signs,
+    )
     _register(
         hass,
         "set_openings",
-        {**_FLOOR, vol.Required("openings"): object},
+        {**_FLOOR, vol.Required("openings"): object, **_KNOWN},
         _set_openings,
     )
     _register(
@@ -301,7 +311,10 @@ async def _handle_get(
             gateway["gone"] = _gone(hass, entry, floors)
             for floor in floors:
                 floor["places"] = _shown_places(hass, entry, floor["places"])
-            gateway["floors"] = floors
+            # The page sends the revisions back with what it changes.
+            gateway["floors"] = [
+                {**floor, "revisions": revisions(floor)} for floor in floors
+            ]
         gateways.append(gateway)
     connection.send_result(
         msg["id"],
@@ -616,32 +629,51 @@ async def _set_image(
             raise FloorPlanError("no_image")
         picture = (picture["data"], picture.get("width"), picture.get("height"))
     turned = int(msg.get("turned", 0))
-    image = await async_set_image(
-        hass, entry.entry_id, msg["floor_id"], picture, turned=turned
+    image, marks = await async_set_image(
+        hass,
+        entry.entry_id,
+        msg["floor_id"],
+        picture,
+        turned=turned,
+        known=msg.get("revisions"),
     )
     if turned:
         await _turn_others(hass, msg["floor_id"], turned)
     return {
         "image": image,
+        "revisions": marks,
     }
 
 
 async def _set_rooms(
     hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
-) -> None:
+) -> dict[str, Any]:
     if (rooms := valid_rooms(msg["rooms"])) is None:
         raise FloorPlanError("bad_room")
-    await async_set_rooms(
-        hass, entry.entry_id, msg["floor_id"], rooms, msg["image_hidden"]
+    marks = await async_set_rooms(
+        hass,
+        entry.entry_id,
+        msg["floor_id"],
+        rooms,
+        msg["image_hidden"],
+        msg.get("revisions"),
     )
+    return {"revisions": marks}
 
 
 async def _set_signs(
     hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
-) -> None:
+) -> dict[str, Any]:
     if (signs := valid_signs(msg["signs"])) is None:
         raise FloorPlanError("bad_sign")
-    await async_set_signs(hass, entry.entry_id, msg["floor_id"], signs)
+    marks = await async_set_signs(
+        hass,
+        entry.entry_id,
+        msg["floor_id"],
+        signs,
+        msg.get("revisions"),
+    )
+    return {"revisions": marks}
 
 
 async def _set_alarm(
@@ -672,10 +704,17 @@ async def _set_alarm(
 
 async def _set_openings(
     hass: HomeAssistant, entry: ConfigEntry[Any], msg: dict[str, Any]
-) -> None:
+) -> dict[str, Any]:
     if (openings := valid_openings(msg["openings"])) is None:
         raise FloorPlanError("bad_opening")
-    await async_set_openings(hass, entry.entry_id, msg["floor_id"], openings)
+    marks = await async_set_openings(
+        hass,
+        entry.entry_id,
+        msg["floor_id"],
+        openings,
+        msg.get("revisions"),
+    )
+    return {"revisions": marks}
 
 
 async def _place(
@@ -733,10 +772,13 @@ async def _export(
 
     The devices of other brands belong to the house dashboard, not to OPUS. They
     are only in the file if that was asked for. What does not exist any more is
-    left out and named, unless the gateway is not there to tell.
+    left out and named, unless the gateway is not there to tell. The ID of a
+    gateway is its first password and is never in the file.
     """
     from ..house.store import DATA_HOUSE
+    from ..system_check import gateway_ids
 
+    gateways = gateway_ids(hass)
     house = hass.data.get(DATA_HOUSE) if msg["others"] else None
     marked = alarm_outputs(entry)
     names = _device_names(hass, entry)
@@ -750,8 +792,11 @@ async def _export(
             key: at for key, at in saved["places"].items() if not key.startswith(RADIO)
         }
         left_out += len(saved["places"]) - len(places)
-        lost = {key for key in places if _is_gone(hass, entry, key)}
-        gone |= {key: names.get(key, key) for key in lost}
+        lost = {key for key in places if key in gateways or _is_gone(hass, entry, key)}
+        gone |= {
+            key: names.get(key, log_eurid(key) if key in gateways else key)
+            for key in lost
+        }
         places = {key: at for key, at in places.items() if key not in lost}
         saved["places"] = places
         floor = cast(FileFloor, saved)

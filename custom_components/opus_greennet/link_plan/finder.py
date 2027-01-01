@@ -17,6 +17,7 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
+from ..admin_stream import async_still_admin
 from ..const import (
     BUTTON_KEYS,
     BUTTON_VALUE_PRESSED,
@@ -190,7 +191,8 @@ def async_register_finder(hass: HomeAssistant) -> None:
 
         @callback
         def send(event: dict[str, Any]) -> None:
-            connection.send_event(msg["id"], sendable(event))
+            if async_still_admin(connection, msg["id"]):
+                connection.send_event(msg["id"], sendable(event))
 
         connection.send_result(msg["id"])
         connection.subscriptions[msg["id"]] = async_find_button(hass, entry, send)
