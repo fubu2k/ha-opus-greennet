@@ -776,7 +776,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       // While Home Assistant starts, a device of the gateway has no states yet.
       const missing = states.length ? states.every(({ state }) => state === "unavailable") : this._own.has(id) && this._entitiesOf(this._gateway.live[id]?.id).length > 0;
       if (missing) return { tone: "away", level: 1, text: this._say.away, icon: null };
-      const told = (state) => this._hass.formatEntityState?.(state) || state.state;
+      const told = (state) => this._stateText(state);
       const of = (domain) => states.find((state) => state.entity_id.startsWith(`${domain}.`));
       if (kind === "siren" && !this._own.has(id)) {
         const siren = of("alarm_control_panel") || of("siren");
@@ -1075,11 +1075,16 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return states.sort((a, b) => rank(a) - rank(b))[0] || null;
     }
 
+    /** A state in the words of Home Assistant; a number and its unit stay on one line. */
+    _stateText(state) {
+      return (this._hass.formatEntityState?.(state) || state.state).replace(/(\d) (?=\D{1,5}$)/, "$1\u00a0");
+    }
+
     /** What a detector reports while there is no alarm, in the words of Home Assistant. */
     _calmText(id) {
       const state = this._mainState(id);
       if (!state?.entity_id.startsWith("binary_sensor.") || !HAZARDS.includes(state.attributes.device_class)) return null;
-      return el("p", {}, this._hass.formatEntityState?.(state) || state.state);
+      return el("p", {}, this._stateText(state));
     }
 
     /** Open the window Home Assistant has for every entity: colour, slats, mode, picture, history. */
