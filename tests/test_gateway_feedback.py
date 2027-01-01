@@ -533,6 +533,37 @@ def test_what_waits_is_dropped_with_the_reports(
     assert [call.args[0] for call in usage.reported.call_args_list] == left
 
 
+def test_reports_that_wait_are_limited_and_found_at_once(bench: Bench) -> None:
+    """Every further report once looked at all those before it."""
+    usage = MagicMock()
+    unknown = {name: EnOceanDevice(name, name, []) for name in ("NEW", "ALSO")}
+    compared = 0
+
+    class Name(str):
+        __slots__ = ()
+        __hash__ = str.__hash__
+
+        def __eq__(self, other: object) -> bool:
+            nonlocal compared
+            compared += 1
+            return str.__eq__(self, other)
+
+    feed = UsageFeed(usage, {**unknown, SWITCH: bench.devices[SWITCH]}.get)
+    for number in range(300):
+        feed.count(Name("NEW"), [{"key": "switch", "value": str(number)}])
+        feed.count(Name(SWITCH), ON)
+    feed.count(Name("ALSO"), ON)
+    assert compared < 3000
+    assert feed.diagnostics()["reports_kept"] == 201
+    assert usage.reported.call_count == 300
+
+    usage.reset_mock()
+    unknown["NEW"].eeps = [{"eep": "D2-01-01"}]
+    feed.count_waiting()
+    values = [call.args[1][0]["value"] for call in usage.reported.call_args_list]
+    assert values == [str(number) for number in range(100, 300)]
+
+
 def test_a_query_does_not_make_the_command_before_it_foreign() -> None:
     sent = SentCommands()
     sent.was_sent(SWITCH, ON, 10.0, is_query=False)
