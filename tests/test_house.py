@@ -1333,6 +1333,60 @@ console.log(JSON.stringify([
     assert "this._nameAmong(id, ids));" in card.split("    _checkCard() {")[1]
 
 
+def test_two_lamps_at_one_device_are_told_apart_in_the_list_of_events() -> None:
+    """One of them went off while the other stayed on."""
+    script = """
+const HISTORY = "h", PAST_MS = 1, AGAIN_MS = 3600000, WINGS = [], HAZARDS = [];
+const states = {
+  "light.a": { entity_id: "light.a", attributes: { friendly_name: "Light Kitchen" } },
+  "light.b": { entity_id: "light.b", attributes: { friendly_name: "Light Hall" } },
+  "light.c": { entity_id: "light.c", attributes: { friendly_name: "Table" } },
+};
+const places = { two: ["light.a", "light.b"], one: ["light.c"] };
+class Page { async _send() { return {
+  "light.a": [{ s: "off", lu: 0 }, { s: "on", lu: 1000 }],
+  "light.b": [{ s: "on", lu: 0 }, { s: "off", lu: 2000 }, { s: "on", lu: 2100 },
+    { s: "off", lu: 2200 }],
+  "light.c": [{ s: "off", lu: 0 }, { s: "on", lu: 3000 }],
+}; } }
+class House extends Page {
+  _gateway = { floors: [{ places }] };
+  _hass = { states };
+  _say = { deeds: { on: "On", off: "Off" } };
+  _groupOf() { return "light"; }
+  _isDisabled() { return false; }
+  _isHandle() { return false; }
+  _statesOf(id) { return places[id].map((one) => states[one]); }
+  _nameOf(id) { return { two: "Light", one: "Table" }[id]; }
+  _device(id) { return { name: this._nameOf(id) }; }
+  _deed(entity, state) { DEED }
+  async _loadPast() { LOAD }
+  _events() { EVENTS }
+  _entityName(state, device) { ENTITY }
+  _whoName({ id, part }) { WHO }
+}
+const house = new House();
+house._loadPast().then(() => console.log(JSON.stringify(house._events().map(
+  ({ who, deed, times }) => [who.map((one) => house._whoName(one)), deed, times]))));
+"""
+    for mark, name in (
+        ("DEED", "_deed(entity, state)"),
+        ("LOAD", "async _loadPast()"),
+        ("EVENTS", "_events()"),
+        ("ENTITY", "_entityName(state, device)"),
+        ("WHO", "_whoName({ id, part })"),
+    ):
+        script = script.replace(f"{{ {mark} }}", f"{{ {_method(name)} }}")
+    if (node := shutil.which("node")) is None:
+        pytest.skip("Node.js is not installed")
+    told = subprocess.run([node, "-e", script], capture_output=True, check=True)  # noqa: S603
+    assert json.loads(told.stdout) == [
+        [["Table"], "On", 1],
+        [["Light · Hall"], "Off", 3],
+        [["Light · Kitchen"], "On", 1],
+    ]
+
+
 def test_what_happened_only_asks_the_history_of_home_assistant() -> None:
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
     assert 'const HISTORY = "history/history_during_period";' in script

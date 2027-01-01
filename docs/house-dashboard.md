@@ -87,7 +87,7 @@ Sockets, blinds and heating are not judged. Only devices on your plans are check
 
 **What happened?** lists the last events of 24 hours from the history of Home Assistant: lights, blinds, windows, doors,
 locks and alarms. What happens together, for example all lights going off, is one line, and so is a lamp or a blind that
-changes again within 15 minutes each time. The six newest are there at once, the older ones by a tap. Every user of Home Assistant can
+changes again within 15 minutes each time. Two lamps or blinds at one device have a line each, with their own names. The six newest are there at once, the older ones by a tap. Every user of Home Assistant can
 open it and sees the devices this user may see. Without the recorder of Home Assistant there is no list.
 
 **Find a device** looks through the names, rooms, floors and kinds of the devices on your plans. **Show** opens the floor
