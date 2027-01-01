@@ -197,7 +197,8 @@ automation:
 
 The leak sensor reports only when its state changes. Until it has reported
 water the binary sensor shows *off* (dry), and it shows *unavailable* during a
-gateway outage, so a loss of the gateway does not look like a dry floor.
+gateway outage, so a loss of the gateway does not look like a dry floor. A
+reported leak stays *on* over a restart.
 
 This example also switches off a socket, for example the one of a washing
 machine. Do not choose the socket of a pump that should remove the water, or of a

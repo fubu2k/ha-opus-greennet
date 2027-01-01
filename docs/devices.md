@@ -669,6 +669,12 @@ The leak sensor sends only when its state changes, and the gateway lists no
 state for it. Until it has reported water, the binary sensor shows *dry*
 instead of *unknown*; a gateway outage still shows *unavailable*.
 
+A reported alarm stays over a restart of Home Assistant or a reload, also that of
+a smoke detector, until the sensor reports again. The attribute
+`from_before_restart` is `true` during that time. If the floor dried meanwhile,
+Home Assistant does not learn it: make the sensor wet and dry once, so that it
+sends. That there was no alarm is not kept, because it says nothing about now.
+
 ## Wind speed threshold detectors (F6-05-00)
 
 A *Wind alarm* binary sensor: `exceeded` appears as `on`, `below` as `off`. It
