@@ -311,9 +311,11 @@ def write(name: str, file: str, data: bytes, replaces: str | None) -> str:
     """Copy one backup, read it back and return the checksum of the file there.
 
     Only the very file with the checksum ``replaces``, which was written from here
-    before, is ever replaced. The same backup with another password stays as it is
-    and counts as copied: after Home Assistant was set back to an earlier state it is
-    the newer one. Until the copy is known to be right it has another name.
+    before, is ever replaced. The same backup with another password stays as it is.
+    If a copy was written from here it counts as copied: after Home Assistant was set
+    back to an earlier state it is the newer one. Without a note of a copy nothing tells
+    which password is the newer one, so the user is asked to decide. Until the copy is
+    known to be right it has another name.
     """
     digest = digest_of(data)
     part = file + PART
@@ -324,9 +326,19 @@ def write(name: str, file: str, data: bytes, replaces: str | None) -> str:
             if (found := digest_of(there)) == digest:
                 return digest
             if found != replaces:
-                if content_digest(there) == content_digest(data):
-                    return found
-                raise _other_file(file)
+                if content_digest(there) != content_digest(data):
+                    raise _other_file(file)
+                if replaces is None:
+                    raise StorageConflictError(
+                        tr(
+                            "{file} has another password on the network storage than "
+                            "here. It was left alone. If the password here is the "
+                            "right one, delete the file there: it is then copied "
+                            "again.",
+                            file=file,
+                        )
+                    )
+                return found
         # Left behind by an interrupted copy of this very backup.
         _remove(folder, part)
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
