@@ -226,7 +226,7 @@ export const STYLE = `
   .mark.turned .dot { animation: turned .5s cubic-bezier(.3, 1.6, .5, 1); }
   .mark.ajar.turned:not(.tilted) .dot { animation: turned .5s cubic-bezier(.3, 1.6, .5, 1), ajar 2.8s ease-in-out .5s infinite; }
   .lamplight { opacity: 0; transition: opacity .6s; } .lamplight.shines { opacity: calc(.15 + .7 * var(--level, 1)); }
-  .crowd.lit .count { background: color-mix(in srgb, #ffc107 38%, var(--card-background-color)); } .crowd.lit .ring { box-shadow: 0 0 18px rgb(255 193 7 / 80%); }
+  .crowd.lit .count { background: color-mix(in srgb, #ffc107 38%, var(--card-background-color)); } .crowd.lit small { color: inherit; } .crowd.lit .ring { box-shadow: 0 0 18px rgb(255 193 7 / 80%); }
   /* An alarm comes before everything else on the plan. */
   .mark.alarm, .crowd.alarm { z-index: 5; }
   .mark.alarm .dot { background: #d32f2f; color: #fff; border-color: #fff; box-shadow: 0 0 0 3px #d32f2f, 0 0 26px 8px rgb(211 47 47 / 65%); }
