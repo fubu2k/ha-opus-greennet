@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from math import isfinite
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, TypeGuard
 
 from .const import (
     BUTTON_KEYS,
@@ -127,6 +127,17 @@ def _firmware_at_least(version: object, minimum: tuple[int, int, int]) -> bool:
     if match is None:
         return False
     return tuple(int(part) for part in match.groups()) >= minimum
+
+
+# A device is named by its EURID or by a sender address of the gateway, eight
+# hexadecimal digits. The text becomes part of identifiers, paths and log lines,
+# so anything but a short word of letters and digits names no device.
+_DEVICE_ID = re.compile(r"[0-9A-Za-z]{1,32}")
+
+
+def is_device_id(value: object) -> TypeGuard[str]:
+    """Return whether a value of the gateway can be the ID of a device."""
+    return isinstance(value, str) and _DEVICE_ID.fullmatch(value) is not None
 
 
 def device_name(data: WireMapping) -> str:
@@ -448,7 +459,7 @@ def _linked_devices(value: object) -> tuple[LinkedDevice, ...]:
     linked: list[LinkedDevice] = []
     for entry in object_items(value):
         device_id = entry.get("deviceId")
-        if not isinstance(device_id, str) or not device_id:
+        if not is_device_id(device_id):
             continue
         eep = entry.get("eep")
         parameters: list[tuple[str, str]] = []

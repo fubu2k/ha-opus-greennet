@@ -120,7 +120,9 @@ to a configured gateway are left out of it **[Code][Test]**. The
 gateway's own address is masked (`gateway`) in the service response, and the
 diagnostics download redacts all device addresses **[Code][Test]**.
 
-Device identifiers are URL-quoted. **[Code][Test]**
+Device identifiers are URL-quoted. An identifier has eight hexadecimal digits
+**[HW]**. Lists, device objects, telegrams and link tables with anything but 1 to
+32 letters and digits as `deviceId` are ignored **[Code][Test]**.
 
 ## 3. Event stream
 

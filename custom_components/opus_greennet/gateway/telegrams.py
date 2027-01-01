@@ -91,7 +91,7 @@ class TelegramReader:
 
         It is live feedback, unlike a list.
         """
-        if isinstance(device_id := data.get("deviceId"), str):
+        if protocol.is_device_id(device_id := data.get("deviceId")):
             states = protocol.device_state_functions(data)
             self._feedback.confirm(device_id, states)
             self._changes.reported(
@@ -140,7 +140,7 @@ class TelegramReader:
         received_at = monotonic()
         device_id = telegram.get("deviceId")
         direction = telegram.get("direction")
-        if not isinstance(device_id, str) or direction not in ("from", "to"):
+        if not protocol.is_device_id(device_id) or direction not in ("from", "to"):
             return
         if (session_end := protocol.reman_session_end(telegram)) is not None:
             self._apply_reman_session_end(device_id, session_end)
@@ -166,7 +166,9 @@ class TelegramReader:
             self._note_foreign_command(device_id, functions, received_at)
             return
         if is_outbound:
-            if any(function.get("key") == KEY_QUERY for function in functions):
+            if known is not None and any(
+                function.get("key") == KEY_QUERY for function in functions
+            ):
                 # Whoever asked: the answer is no arrival time.
                 queried = protocol.channel_from_functions(functions)
                 if queried is not None:

@@ -950,7 +950,9 @@ class BlindTimes:
         finally:
             if session.run is None:
                 coordinator.async_commands_only(False)
-        _LOGGER.warning("OPUS blind %s did not confirm a stop", session.device_id)
+        _LOGGER.warning(
+            "OPUS blind %s did not confirm a stop", log_text(session.device_id)
+        )
         return StopResult.FAILED
 
     async def async_save(self, number: int) -> None:
@@ -1132,7 +1134,7 @@ class BlindTimes:
                 _LOGGER.warning(
                     "The travel time of OPUS blind %s could not be put back: %s",
                     log_text(pending["device_id"]),
-                    err,
+                    error_text(self.hass, err),
                 )
                 self._raise_issue(pending)
                 return False

@@ -293,7 +293,8 @@ class DeviceInventory:
         telegram is newer than the list (finding B-5).
         """
         device_id = data.get("deviceId")
-        if not isinstance(device_id, str) or not device_id:
+        if not protocol.is_device_id(device_id):
+            _LOGGER.debug("Ignoring an OPUS device without a usable ID")
             return
         if device_id.upper() == self._eag_id.upper():
             # Some firmware lists the gateway itself in /devices (often with
@@ -322,7 +323,10 @@ class DeviceInventory:
             # Found by the gateway but not yet taken over in its web interface
             # (REST API 5.3, 5.4): no new device in Home Assistant. A missing
             # field keeps today's behaviour; a registered device stays.
-            _LOGGER.debug("Skipping OPUS device %s: not operable yet", device_id)
+            # It can be another gateway, whose address is its factory password.
+            _LOGGER.debug(
+                "Skipping OPUS device %s: not operable yet", log_eurid(device_id)
+            )
             self._notices.offer_adoption(device_id, data)
             return
         self._notices.withdraw_adoption(device_id)
@@ -433,13 +437,13 @@ class DeviceInventory:
         to the gateway.
         """
         device_id = data.get("deviceId")
-        if isinstance(device_id, str):
+        if protocol.is_device_id(device_id):
             self._notices.withdraw_adoption(device_id)
         if (
-            not isinstance(device_id, str)
+            not protocol.is_device_id(device_id)
             or (device := self._devices.get(device_id)) is None
         ):
-            _LOGGER.debug("Ignoring deletion of unknown OPUS device %r", device_id)
+            _LOGGER.debug("Ignoring deletion of an unknown OPUS device")
             return
         if device_id not in self._deleted:
             _LOGGER.warning(
