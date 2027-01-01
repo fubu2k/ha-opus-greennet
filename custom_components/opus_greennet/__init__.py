@@ -87,6 +87,7 @@ from .discovery import (
     async_get_basic_session,
     async_local_networks,
     async_resolve_host,
+    connected_name,
     gateway_login_state,
     is_local_address,
     parse_host_literal,
@@ -409,7 +410,7 @@ async def async_setup_entry(
 
             @callback
             def _host_resolved(host: str, non_local: bool) -> None:
-                if host.casefold() == entry.data[CONF_HOST].strip().casefold():
+                if connected_name(host) == connected_name(entry.data[CONF_HOST]):
                     async_set_non_local_address_issue(
                         hass, entry.entry_id, non_local=non_local
                     )

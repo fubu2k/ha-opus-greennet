@@ -35,6 +35,7 @@ from homeassistant.helpers.aiohttp_client import (
 )
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util.hass_dict import HassKey
+from yarl import URL
 from zeroconf import IPVersion, ServiceStateChange, Zeroconf
 from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo
 
@@ -110,6 +111,15 @@ def parse_host_literal(host: str) -> IPAddress | None:
         return ipaddress.ip_address(literal)
     except ValueError:
         return None
+
+
+def connected_name(host: str) -> str:
+    """Return a host name as a connection resolves it: in its IDNA form."""
+    try:
+        return URL.build(scheme="http", host=host.strip()).raw_host or ""
+    except ValueError:
+        # Nothing is ever connected with it.
+        return ""
 
 
 def is_local_address(

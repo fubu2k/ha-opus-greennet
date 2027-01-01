@@ -14,6 +14,7 @@ import socket
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
 import pytest
 from homeassistant import config_entries
 from homeassistant.const import EVENT_HOMEASSISTANT_CLOSE
@@ -35,6 +36,7 @@ from custom_components.opus_greennet.discovery import (
     async_local_networks,
     async_read_gateway_id,
     async_resolve_host,
+    connected_name,
     is_local_address,
     parse_host_literal,
 )
@@ -681,3 +683,35 @@ async def test_the_notice_follows_the_name_of_a_running_entry(
     with _resolves("192.168.1.5"):
         await resolve("gw.local")
     assert issues.async_get_issue(*issue) is None
+
+
+async def test_the_notice_follows_a_name_with_an_umlaut(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """The connection resolves the IDNA form of such a name."""
+    entry = await setup_bridge(hass, gateway)
+    await hass.config_entries.async_unload(entry.entry_id)
+    # The form refuses such a name; an older entry may have one.
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "host": "Küche.home"}
+    )
+    with _shared_connector(hass, "127.0.0.1"):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+    issue = (DOMAIN, f"non_local_gateway_address_{entry.entry_id}")
+    issues = ir.async_get(hass)
+    session = async_get_basic_session(hass)
+    url = f"http://Küche.home:{gateway.port}/"
+    with _resolves("8.8.8.8"), pytest.raises(aiohttp.ClientConnectorError):
+        await asyncio.gather(*(session.get(url) for _ in range(12)))
+    assert issues.async_get_issue(*issue) is not None
+    with _resolves("127.0.0.1"):
+        async with session.get(url):
+            pass
+        for response in await asyncio.gather(*(session.get(url) for _ in range(12))):
+            response.release()
+    assert issues.async_get_issue(*issue) is None
+
+
+def test_a_name_that_cannot_be_connected_has_no_form() -> None:
+    assert connected_name(" GW.home ") == "gw.home"
+    assert connected_name("bad host/name") == ""
