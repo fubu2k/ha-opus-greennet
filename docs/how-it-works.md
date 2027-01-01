@@ -218,6 +218,11 @@ sent, if need be late. If a newer command for the same output waits by then, onl
 that one is sent, whoever gave it: a late automation cannot undo it. With 500 commands given by hand waiting, further ones are
 refused.
 
+Home Assistant goes on working while a long device list or many reports are
+applied; the next ones wait until then, and none is left out. Up to 2000 devices of
+one gateway are added. If it lists more, a notice under **Settings → System →
+Repairs** says so; devices that were set up before always stay.
+
 ## Known limitations
 
 - An acknowledgement (`200`, `201`) confirms the gateway, not the actuator.

@@ -593,8 +593,8 @@ class OpusGreenNetCoordinator:
         }
 
     @callback
-    def _handle_document(self, document: JsonObject) -> None:
-        """Apply one event stream document."""
+    def _handle_document(self, document: WireMapping) -> None:
+        """Apply one event stream document, or a part of a device list."""
         header = as_object(document.get("header")) or {}
         content = header.get("content")
         if content == "devices":

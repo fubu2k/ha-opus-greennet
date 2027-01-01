@@ -146,6 +146,10 @@ pretty-printed JSON documents back to back without delimiters
    block** (cover movement and rotation times). Setup therefore reads
    `GET /devices` once right after the first list, non-authoritatively
    (configuration and battery only). **[HW][Code][Test]**
+   A list is applied in parts of 20 devices and the event loop gets a turn after
+   10 ms of work; the next document waits until the whole list is applied. At most
+   2000 devices that are not registered yet are added (`MAX_DEVICES`), with a
+   repair notice beyond that **[Code][Test]**.
 2. Then one document per telegram (`header.content = "telegram"`) with
    `telegram.deviceId`, `friendlyId`, `timestamp`, `direction` (`from` = device
    report, `to` = command sent by the gateway), `functions` (list; per-function

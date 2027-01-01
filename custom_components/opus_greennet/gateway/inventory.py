@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 
 from .. import protocol
-from ..api import OpusApiError, OpusAuthError, OpusGatewayClient
+from ..api import EventLoopPauses, OpusApiError, OpusAuthError, OpusGatewayClient
 from ..const import DOMAIN, log_eurid, log_text
 from ..enocean_device import DeviceProfile, EnOceanDevice
 from ..radio_path import Reception
@@ -29,6 +29,9 @@ UNKNOWN_DEVICE_LIMIT = 256
 # at once, and that many more wait. Others start with a later telegram.
 UNKNOWN_DEVICE_LOOKUPS = 2
 UNKNOWN_DEVICE_LOOKUPS_WAITING = 32
+# Far above any real gateway. Every device gets entities in Home Assistant, so no
+# further ones are added; those that are registered already always stay.
+MAX_DEVICES = 2000
 
 
 class DeviceInventory:
@@ -109,6 +112,7 @@ class DeviceInventory:
         # timers or queries.
         self._last_movement_times: dict[str, dict[int, float]] = {}
         self._tasks: set[asyncio.Task[None]] = set()
+        self._told_too_many = False
         self._closed = False
 
     def diagnostics(self) -> dict[str, object]:
@@ -172,8 +176,10 @@ class DeviceInventory:
 
     @callback
     def close(self) -> None:
-        """Remove the notices about deleted devices and stop, for unloading."""
+        """Remove the notices about the devices and stop, for unloading."""
         self._closed = True
+        if self._told_too_many:
+            self._notices.clear_too_many()
         for device_id in list(self._deleted):
             self._clear_deleted(device_id)
         for task in self._tasks:
@@ -204,13 +210,17 @@ class DeviceInventory:
         """
         requested_at = monotonic()
         document = await self._client.async_get("/devices")
-        if not self._closed:
+        pauses = EventLoopPauses()
+        for part in protocol.device_list_parts(document):
+            if self._closed:
+                break
             self.apply_list(
-                document,
+                part,
                 authoritative=False,
                 requested_at=requested_at,
                 discover=discover,
             )
+            await pauses.async_pause_if_due()
         return document
 
     async def async_refresh_rooms(self) -> bool | None:
@@ -254,7 +264,7 @@ class DeviceInventory:
         requested_at: float | None = None,
         discover: bool = True,
     ) -> None:
-        """Apply a complete device list.
+        """Apply a device list, or a part of a long one.
 
         ``authoritative`` lists (the start of every stream) carry the current
         state. A periodic refresh only updates metadata, because the stream
@@ -315,6 +325,13 @@ class DeviceInventory:
             # A list requested before the deletion is older than it.
             return
         existing = self._devices.get(device_id)
+        if (
+            existing is None
+            and len(self._devices) >= MAX_DEVICES
+            and not self._is_registered(device_id)
+        ):
+            self._tell_too_many()
+            return
         if (
             existing is None
             and data.get("operable") is False
@@ -422,6 +439,18 @@ class DeviceInventory:
         else:
             self._show(device)
 
+    def _tell_too_many(self) -> None:
+        """Explain once why a further device does not appear."""
+        if self._told_too_many:
+            return
+        self._told_too_many = True
+        _LOGGER.warning(
+            "OPUS gateway %s lists more than %d devices; the others are left out",
+            log_eurid(self._eag_id),
+            MAX_DEVICES,
+        )
+        self._notices.show_too_many(MAX_DEVICES)
+
     @callback
     def _record_last_movement_times(self, device_id: str, data: JsonObject) -> None:
         """Keep the last run durations a device list reports (diagnostics)."""
@@ -445,17 +474,20 @@ class DeviceInventory:
         ):
             _LOGGER.debug("Ignoring deletion of an unknown OPUS device")
             return
-        if device_id not in self._deleted:
-            _LOGGER.warning(
-                "Device %s (%s) was deleted at the gateway; its entities stay "
-                "unavailable until the gateway lists it again or it is deleted "
-                "in Home Assistant",
-                log_text(device.friendly_id),
-                log_text(device_id),
-            )
-        self._on_deleted(device_id)
+        known = device_id in self._deleted
         self._drop_requests(device_id)
         self._deleted[device_id] = monotonic()
+        if known:
+            # Every entity of the gateway would write its state again.
+            return
+        _LOGGER.warning(
+            "Device %s (%s) was deleted at the gateway; its entities stay "
+            "unavailable until the gateway lists it again or it is deleted "
+            "in Home Assistant",
+            log_text(device.friendly_id),
+            log_text(device_id),
+        )
+        self._on_deleted(device_id)
         self._notices.show_deleted(device_id, device.friendly_id)
         self._on_availability_changed()
 

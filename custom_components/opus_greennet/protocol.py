@@ -8,7 +8,7 @@ and the fields a command or a report refers to.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from math import isfinite
@@ -53,7 +53,14 @@ from .enocean_device import (
     LinkTables,
     TransmitMode,
 )
-from .wire import WireFunction, WireMapping, as_object, object_items, string_key
+from .wire import (
+    WireFunction,
+    WireMapping,
+    as_list,
+    as_object,
+    object_items,
+    string_key,
+)
 
 if TYPE_CHECKING:
     from .wire import JsonObject, JsonValue
@@ -152,6 +159,20 @@ MAX_EEP: Final = 32
 
 def _name(value: object) -> str:
     return clean_text(metadata_text(value))[:MAX_NAME].rstrip()
+
+
+# So many devices of a list are applied at a stretch.
+DEVICE_LIST_PART: Final = 20
+
+
+def device_list_parts(document: WireMapping) -> Iterator[WireMapping]:
+    """Cut a device list into lists of a few devices, in their order."""
+    devices = as_list(document.get("devices"))
+    if devices is None or len(devices) <= DEVICE_LIST_PART:
+        yield document
+        return
+    for start in range(0, len(devices), DEVICE_LIST_PART):
+        yield {**document, "devices": devices[start : start + DEVICE_LIST_PART]}
 
 
 def device_name(data: WireMapping) -> str:

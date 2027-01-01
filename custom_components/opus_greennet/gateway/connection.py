@@ -16,6 +16,7 @@ from homeassistant.helpers.event import async_track_time_interval
 
 from ..api import (
     GENERATION_WEBUI_2026,
+    EventLoopPauses,
     OpusApiError,
     OpusAuthError,
     OpusConnectionError,
@@ -27,7 +28,8 @@ from ..api import (
     gateway_uptime_value,
 )
 from ..const import DOMAIN, log_eurid
-from ..wire import JsonObject, as_object
+from ..protocol import device_list_parts
+from ..wire import JsonObject, WireMapping, as_object
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -112,7 +114,7 @@ class GatewayConnection:
         client: OpusGatewayClient,
         eag_id: str,
         *,
-        on_document: Callable[[JsonObject], None],
+        on_document: Callable[[WireMapping], None],
         on_connected: Callable[[float], None],
         on_lost: Callable[[], None],
         on_unavailable: Callable[[], None],
@@ -122,7 +124,8 @@ class GatewayConnection:
     ) -> None:
         """Initialize a connection that is not open yet.
 
-        ``on_document`` receives every document of the stream. ``on_connected``
+        ``on_document`` receives every document of the stream, a long device list
+        in parts. ``on_connected``
         is called with the monotonic time when a stream delivers its first
         document, ``on_lost`` when no telegrams arrive any more, and
         ``on_unavailable`` when the gateway stops answering, before the entities
@@ -413,7 +416,10 @@ class GatewayConnection:
                                 "OPUS event stream connected for %s",
                                 log_eurid(self._eag_id),
                             )
-                        self._on_document(document)
+                        if not _is_device_list(document):
+                            self._on_document(document)
+                        elif not await self._async_apply_list(document, generation):
+                            return
                         if not self._available:
                             self._set_available(True)
                         if _is_device_list(document):
@@ -507,6 +513,19 @@ class GatewayConnection:
             delay = stream_retry_delay(failures)
             failures += 1
             await asyncio.sleep(delay)
+
+    async def _async_apply_list(self, document: JsonObject, generation: int) -> bool:
+        """Hand on a device list in parts; return whether that came to its end.
+
+        A new stream that replaced this one brings its own list.
+        """
+        pauses = EventLoopPauses()
+        for part in device_list_parts(document):
+            self._on_document(part)
+            await pauses.async_pause_if_due()
+            if not self._is_current_stream(generation):
+                return False
+        return True
 
     async def _async_check_identity(self) -> None:
         """Raise an ``OpusApiError`` if another gateway has the address now.
