@@ -198,6 +198,15 @@ def _without_notes(tables: dict[str, list[Any]] | None) -> dict[str, Any] | None
             {key: value for key, value in link.items() if key not in LINK_NOTES}
             if isinstance(link, dict)
             else link
+def has_saved_link(saved: SavedDevice, plan: DevicePlan) -> bool:
+    """Return whether a button or sensor of the backup controls the device already."""
+    there = _functions_there((plan.links or {}).get("inbound", []))
+    return any(
+        _functions(link) in there.get(_identity_key(link), [])
+        for link in saved.links["inbound"]
+    )
+
+
             for link in links
         ]
         for side, links in tables.items()

@@ -486,6 +486,34 @@ async def test_it_goes_on_if_a_part_has_arrived(setup: Setup, refused: str) -> N
     assert done["home"]["moved"]
 
 
+@pytest.mark.parametrize("by", ["entities", "link"])
+async def test_the_others_follow_later_although_a_setting_is_refused(
+    setup: Setup, by: str
+) -> None:
+    """The second attempt has only this setting left for the replacement."""
+    gateway = setup.gateway
+
+    async def refuse(method: str, path: str, body: Any) -> None:
+        if (method, path) == ("PUT", f"/devices/{NEW}/configuration"):
+            body["configuration"]["parameters"].clear()
+
+    gateway.on_request = refuse
+    links = f"GET /devices/{OTHER}/linkTables"
+    gateway.status[links] = 504
+    await setup.check(entities=by == "entities")
+    done = await setup.write()
+    assert done["devices"][0]["errors"] and done["devices"][1]["open"]
+    del gateway.status[links]
+    if by == "entities":
+        # Then only these tell that it is in use.
+        setup.device(NEW)["linkTables"]["inbound"] = []
+        gateway.status[f"PUT /devices/{NEW}/linkTables"] = 502
+    await setup.check(entities=by == "entities")
+    first, other = (await setup.write())["devices"]
+    assert first["errors"] and not other["errors"]
+    assert setup.device(OTHER)["linkTables"]["inbound"] == [TO_NEW, NEW_LINK]
+
+
 async def test_a_replacement_that_is_still_read_in(setup: Setup) -> None:
     """Then the others are not even asked."""
     setup.device(NEW)["operable"] = False
