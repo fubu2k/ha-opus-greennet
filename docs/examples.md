@@ -39,7 +39,8 @@ through the Marketplace.
   Unknown and unavailable positions do nothing.
 - **Window handle, blinds move up.** Opens the chosen blinds when the handle is
   tilted or open, for example to keep the way free at a balcony door. Blinds
-  that are already completely open get no command.
+  that are already completely open get no command. If one blind does not
+  answer, the others still move.
 - **Sun shading for one blind.** Closes one blind to a shading position
   (never below 10 %, 30 % by default) while the chosen conditions all hold:
   time window, sun direction and height (taken from Home Assistant's

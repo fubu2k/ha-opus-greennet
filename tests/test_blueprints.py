@@ -318,6 +318,30 @@ async def test_opened_window_handle_moves_only_blinds_that_are_not_fully_open(
     ]
 
 
+async def test_a_blind_that_does_not_answer_does_not_hold_back_the_others(
+    hass: HomeAssistant,
+) -> None:
+    opened: list[str] = []
+
+    async def open_cover(call: ServiceCall) -> None:
+        opened.extend(call.data["entity_id"])
+        if call.data["entity_id"] == ["cover.a"]:
+            raise HomeAssistantError("no answer")
+
+    hass.services.async_register("cover", "open_cover", open_cover)
+    hass.states.async_set("sensor.handle", "closed")
+    for blind in ("cover.a", "cover.b"):
+        hass.states.async_set(blind, "closed", {"current_position": 0})
+    await _use(
+        hass,
+        "window_handle_blind_up.yaml",
+        {"handle_sensor": "sensor.handle", "blinds": ["cover.a", "cover.b"]},
+    )
+    hass.states.async_set("sensor.handle", "open")
+    await hass.async_block_till_done()
+    assert opened == ["cover.a", "cover.b"]
+
+
 async def test_water_leak_warns_once_and_not_on_an_outage(
     hass: HomeAssistant,
 ) -> None:
