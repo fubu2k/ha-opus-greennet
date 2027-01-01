@@ -121,7 +121,7 @@ export const STYLE = `
     z-index: 2; text-shadow: 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color), 0 0 3px var(--card-background-color); }
   .sheet .label.wide { width: auto !important; padding-left: 0; padding-right: 0; transform: translateX(-50%); overflow: visible; }
   .sheet .label.middle { padding: 0; transform: translate(-50%, -50%); }
-  .sheet .label.under { padding-top: calc(clamp(32px, 6cqw, 50px) * .72 + 3px); }
+  .sheet .label.under { padding-top: calc(clamp(32px, 6cqw, 50px) * .72 + 9px); }
   .sheet .label.far, .sheet.open.tight .label { display: none; }
   /* More of the room is a swipe away: that side fades out. */
   .frame.more-left { mask-image: linear-gradient(to right, transparent, #000 28px); }
