@@ -32,7 +32,7 @@ from ..stores import Store
 from . import storage
 from .automatic import expendable
 from .errors import JobError
-from .keys import KeyUnreadableError
+from .keys import BackupKey, KeyUnreadableError, is_sealed, key_of
 from .storage import (
     StorageAwayError,
     StorageConflictError,
@@ -41,6 +41,7 @@ from .storage import (
 )
 from .store import (
     AUTOMATIC,
+    HA_MAGIC,
     UPLOADED,
     BackupFileError,
     check_encrypted,
@@ -77,6 +78,18 @@ KEY = "key"
 def _job_error(err: StorageError) -> JobError:
     """Return the error for a dialog, with what Home Assistant told."""
     return JobError(f"{err} {err.state}" if err.state else str(err))
+
+
+def _has_other_lock(data: bytes, present: BackupKey | None) -> bool:
+    """Return whether a backup for the present key holds it locked in another way.
+
+    Nothing else tells without the password that this part of a file is damaged.
+    """
+    sealed = data.removeprefix(HA_MAGIC)
+    if present is None or not is_sealed(sealed):
+        return False
+    found = key_of(sealed)
+    return found.bound == present.bound and found.locked != present.locked
 
 
 class StorageCopies:
@@ -461,13 +474,16 @@ class StorageCopies:
         self._stop_retry = async_call_later(self._hass, delay, again)
         self._manager.async_state_changed()
 
-    async def _async_key_name(self) -> str | None:
-        """Tell the present key from those before; None if it cannot be read."""
+    async def _async_key(self) -> tuple[str | None, BackupKey | None]:
+        """Return the present key and what tells it from those before.
+
+        The name is None if the key cannot be read.
+        """
         try:
             sealing = await self._manager.keys.async_get()
         except KeyUnreadableError:
-            return None
-        return sealing.key.public.hex() if sealing else ""
+            return None, None
+        return (sealing.key.public.hex(), sealing.key) if sealing else ("", None)
 
     async def _async_sync(self, name: str) -> str | None:
         """Copy what is missing and tidy up; return what did not work."""
@@ -479,7 +495,7 @@ class StorageCopies:
         # First this: a password that changes from here on makes another round.
         changes = self._data[CHANGES]
         local = await self._manager.async_executor(store.encrypted_files)
-        key = await self._async_key_name()
+        key, present = await self._async_key()
         problems: list[str] = []
         for backup_id in copies.keys() & made.keys():
             # Its file can have been copied before it was noted as automatic.
@@ -521,13 +537,18 @@ class StorageCopies:
                     tr("{file} is damaged here and is not copied.", file=file)
                 )
                 continue
-            if (
+            relocked = (
                 copy
                 and there.get(file) == len(data)
                 and copy["content"] == storage.content_digest(data)
                 and copy["sha256"] != storage.digest_of(data)
+            )
+            if (
+                copy
+                and relocked
                 and copy.get(CHANGES) == self._data[CHANGES]
-                and key in (None, copy.get(KEY))
+                # Notes from an older version do not name the key.
+                and key in (None, copy.get(KEY, key))
             ):
                 if key is None:
                     # Whether the password is another one is not known.
@@ -542,6 +563,15 @@ class StorageCopies:
                 # Only the locked key is another one, but no password was changed here.
                 # The signature does not cover it, so it can be damaged: keep the copy.
                 copy["file"] = list(local[backup_id])
+                continue
+            if relocked and _has_other_lock(data, present):
+                problems.append(
+                    tr(
+                        "{file} is another one than its copy, but its locked key is "
+                        "not the one that is stored here. The copy was left alone.",
+                        file=file,
+                    )
+                )
                 continue
             known = copy["sha256"] if copy else None
 

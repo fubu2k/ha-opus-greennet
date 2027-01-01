@@ -304,7 +304,9 @@ later set back to a state from before that change, the copies keep the newer pas
 Where Home Assistant has no note of a copy, for example because the storage was added again
 under another name, it cannot tell which password is the newer one. The page then names the
 file and counts it as not copied. If the password here is the right one, delete the file on
-the storage; it is then copied again.
+the storage; it is then copied again. A copy also stays as it is, and the page names the
+file, if the locked key in the file here is another one than the key stored in Home
+Assistant: the file can be damaged then.
 
 **Bring back from there** lists the backups that are only on the storage and copies one
 back under its old name. It works on a fresh installation as well: set up the storage,
@@ -650,7 +652,8 @@ the gateway, then choose the same two actuators again: only the name is written 
 
 What cannot be read is **open** and not written. Choose the same two actuators again
 later and only the rest is written. If nothing but the name arrives on the new actuator, also
-because it refuses its settings and links, the others and Home Assistant are left alone.
+because it refuses its settings and links, the others and Home Assistant are left alone. Not
+so if it is in use from an earlier attempt, with a link or with the entities of the old one.
 
 On real hardware (firmware 1.21.30) this was tried with two working switches: the LED
 colour and all 36 entities went to the replacement, and an undo brought both back as
@@ -946,14 +949,18 @@ replacement gets new ones, with the names, area and labels it had before.
 
 Links are removed by sending the list without them, which firmware 1.21.30 accepts.
 The page reads the list back afterwards. If the gateway keeps the link, that is
-reported as not accepted. Settings are written before a link is removed. If they fail, the
-link stays: else an actuator that should get its own rocker back could be left without any
-button at the wall.
+reported as not accepted. Settings are written before a link is removed. If an actuator
+should get its own rocker back and the settings fail, the link stays: else it could be left
+without any button at the wall. If only other settings fail, the link is removed all the
+same.
 
 The gateway replaces the list it gets. So before anything is written, the page compares the
-answer of the actuator with the list the gateway has stored (no radio). If the answer holds
-fewer links, it is read once more, and if that does not settle it, the links of this device
-are not written and stay open.
+answer of the actuator with the list the gateway has stored (no radio). Only lists that are
+sent count. If the answer lacks links the gateway lists, the actuator is read once more. The
+same answer twice is taken as what it holds, for example after a reset: the check then names
+the links that only the gateway lists, and they are not written. If the answers differ or the
+second one fails, the links of this device are not written and stay open. Links that show up
+only after the check stop the writing as well.
 
 The page never writes an empty list of links. The manufacturer's ConfigTool avoids it as
 well, because some actuators then send their answer to a wrong address. Whether this also

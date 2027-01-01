@@ -42,7 +42,7 @@ MAX_DIGITS = 18
 
 DEVICE_ID_RE = re.compile(r"^[0-9A-Fa-f]{8}\Z")
 # A placeholder such as "0" is also in dates and IDs.
-SERIAL_RE = re.compile(r"(?=.*\d)[\w-]{6,40}", re.ASCII)
+SERIAL_RE = re.compile(r"(?=[^\d]*\d)[\w .:-]{6,40}", re.ASCII)
 RADIO_PARTS = ("configuration", "linkTables", "repeaterState")
 # Profiles of devices that are no heating zone: switches, dimmers, blinds, buttons,
 # contacts and sensors. Any other one could be a zone, which has a calendar.

@@ -1146,6 +1146,33 @@ async def test_a_gateway_that_is_set_up_anew_keeps_its_full_backup(
     assert not ready.store.exists(full)
 
 
+async def test_a_list_with_gaps_does_not_count_as_full(
+    hass: HomeAssistant,  # noqa: F811
+    gateway: FakeGateway,
+    ready: BackupManager,
+) -> None:
+    """What is only known from before is not in that backup."""
+    devices = [_actuator(f"0511A{number:03d}") for number in range(1, 13)]
+    gateway.devices = devices
+    auto = ready.automatic
+    await auto.async_set(True, at="05:30", keep_last=1, keep_months=0)
+    (full,) = (backup["id"] for backup in ready.store.describe_all())
+    entry_id = ready.gateways()[0]["entry_id"]
+    # Entries without a valid ID: the missing devices can be among them.
+    some = [{**device, "location": "Kitchen"} for device in devices[:3]]
+    for listed in ([*some, {"deviceId": "", "friendlyId": "?"}], devices[:3]):
+        gateway.devices = listed
+        assert (await _night(ready))["outcome"] == "saved"
+        fullest = (await auto.async_kept())[entry_id]
+        assert (fullest["backup_id"], fullest["devices"]) == (full, 12)
+        issue = ir.async_get(hass).async_get_issue(
+            DOMAIN, f"automatic_backups_kept_{entry_id}"
+        )
+        assert issue is not None and issue.translation_placeholders is not None
+        assert issue.translation_placeholders["now"] == "3"
+    assert ready.store.exists(full)
+
+
 async def test_deleting_the_full_backup_says_the_smaller_number_is_right(
     hass: HomeAssistant,
     gateway: FakeGateway,

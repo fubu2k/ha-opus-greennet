@@ -25,7 +25,12 @@ from typing import Any
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from ..api import OpusApiError, OpusGatewayClient
-from ..const import KEY_CHANNEL, SETTING_CONSTRAINTS
+from ..const import (
+    KEY_CHANNEL,
+    KEY_FUNCTION_ROCKER_A,
+    KEY_FUNCTION_ROCKER_B,
+    SETTING_CONSTRAINTS,
+)
 from ..coordinator import OpusGreenNetCoordinator
 from .errors import async_error_text, async_only_device_failed
 from .gateway_engine import (
@@ -58,6 +63,9 @@ from .saved_device import (
     value_text,
 )
 from .texts import GOOD, tr
+
+# What the rocker of an actuator itself switches.
+OWN_ROCKERS = frozenset({KEY_FUNCTION_ROCKER_A, KEY_FUNCTION_ROCKER_B})
 
 type Say = Callable[[str], None]
 type Labels = Mapping[str, str]
@@ -108,6 +116,8 @@ class DevicePlan:
     links: dict[str, list[Any]] | None = None
     # Read once more right before writing.
     links_now: dict[str, list[Any]] | None = None
+    # Side and identity of the links only the gateway lists, see ``_only_listed``.
+    only_listed: frozenset[tuple[str, Hashable]] = frozenset()
     # The parts whose request has left; without an answer that is not certain.
     sent: set[str] = field(default_factory=set)
     # The settings only fit once the links are there: without the link, a device
@@ -186,6 +196,15 @@ def part_of(key: str) -> str:
     if kind in SIDES:
         return "links"
     return "settings" if kind == "parameter" else kind
+
+
+def has_saved_link(saved: SavedDevice, plan: DevicePlan) -> bool:
+    """Return whether a button or sensor of the backup controls the device already."""
+    there = _functions_there((plan.links or {}).get("inbound", []))
+    return any(
+        _functions(link) in there.get(_identity_key(link), [])
+        for link in saved.links["inbound"]
+    )
 
 
 def _without_notes(tables: dict[str, list[Any]] | None) -> dict[str, Any] | None:
@@ -950,21 +969,55 @@ async def _is_empty(
     return isinstance(stored, dict) and stored.get(side, []) == []
 
 
-async def _is_shortened(
-    coordinator: OpusGreenNetCoordinator, device_id: str, read: dict[str, list[Any]]
-) -> bool:
-    """Return whether the gateway has stored more links than it answered (no radio).
+async def _only_listed(
+    coordinator: OpusGreenNetCoordinator,
+    device_id: str,
+    read: dict[str, list[Any]],
+    sides: Iterable[str],
+) -> dict[tuple[str, Hashable], Any]:
+    """Return the links the gateway has stored but its answer leaves out (no radio).
 
-    It replaces the lists it gets, so what an answer leaves out would be lost. Links
-    the user removed are gone from both.
+    It replaces the lists it gets, so they would be gone. A list that is not sent
+    stays as it is and does not matter.
     """
     present = await async_present_device(coordinator, device_id)
     stored = as_object((present or {}).get("linkTables"))
-    return any(
-        isinstance(links, list) and len(links) > len(read.get(side, []))
-        for side in SIDES
-        if (links := stored.get(side)) is not None
-    )
+    found = {}
+    for side in sides:
+        links = stored.get(side)
+        held = {_identity_key(link) for link in read.get(side, [])}
+        for link in links if isinstance(links, list) else ():
+            if (key := _identity_key(link)) not in held:
+                found[side, key] = link
+    return found
+
+
+def _note_only_listed(
+    plan: DevicePlan,
+    only: Mapping[tuple[str, Hashable], Any],
+    tables: Mapping[str, list[Any]],
+) -> None:
+    """Name the links that the gateway lists but the device does not have.
+
+    It can have been reset, or the button was unlinked at the device itself.
+    """
+    plan.only_listed = frozenset(only)
+    written = {(side, _identity_key(m)) for side in tables for m in tables[side]}
+    names = [
+        str(link)
+        if _link_identity(link) is None
+        else describe_link(link, plan.labels, key[0])
+        for key, link in only.items()
+        if key not in written
+    ]
+    if names:
+        plan.notes.append(
+            tr(
+                "The gateway still lists links that the device itself does not have: "
+                "{names}. They are not written.",
+                names="; ".join(names),
+            )
+        )
 
 
 def _note_strangers(
@@ -1091,11 +1144,16 @@ async def _plan_links(
         return
     unread: str | None = None
     try:
-        if await _is_shortened(coordinator, plan.device_id, read):
-            # Once more: the two are not read in the same moment.
+        only = await _only_listed(coordinator, plan.device_id, read, tables)
+        if only:
+            # Once more: an answer can be cut off. The same one twice is what the
+            # device holds, for example after it was reset.
             again = await _read_links(coordinator, plan.device_id)
-            if again != read or await _is_shortened(coordinator, plan.device_id, read):
+            if _without_notes(again) != _without_notes(read):
                 unread = tr("the answer leaves out links the gateway knows.")
+            else:
+                only = await _only_listed(coordinator, plan.device_id, read, tables)
+                _note_only_listed(plan, only, tables)
     except (HomeAssistantError, OpusApiError) as err:
         unread = await async_error_text(coordinator.hass, coordinator, err)
     if unread is not None:
@@ -1171,9 +1229,13 @@ async def async_apply(
         await write_settings()
         settings_failed = len(errors) > before
     linked = False
-    if settings_failed and any(k.startswith("inbound remove ") for k in plan.changes):
-        # The settings may give the device its own rocker back. Without that and
-        # without the link it could not be switched at the wall any more.
+    if (
+        settings_failed
+        and OWN_ROCKERS & plan.parameters.keys()
+        and any(key.startswith("inbound remove ") for key in plan.changes)
+    ):
+        # The device did not get its own rocker back. Without that and without the
+        # link it could not be switched at the wall any more.
         errors.append(
             tr("The links were not sent, because the settings are not written.")
         )
@@ -1200,12 +1262,22 @@ async def _links_readable(
     trouble = False
     try:
         read = await _read_links(coordinator, plan.device_id)
+        only = (
+            await _only_listed(coordinator, plan.device_id, read, plan.tables or {})
+            if read is not None
+            else {}
+        )
     except (HomeAssistantError, OpusApiError) as err:
         text = await async_error_text(coordinator.hass, coordinator, err)
         trouble = not await async_only_device_failed(coordinator, err)
     else:
         if read is not None:
             plan.links_now = read
+            if only.keys() - plan.only_listed:
+                # Listed since the check, and nobody was told.
+                text = tr("Changed in the meantime, so they were not sent.")
+                errors.append(f"{tr('Links')}: {text}")
+                return False
             return True
         text = tr("unexpected answer.")
     text = tr("Links cannot be read: {err}", err=text)

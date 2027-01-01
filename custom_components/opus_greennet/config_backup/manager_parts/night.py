@@ -362,8 +362,13 @@ class NightlyBackup(Templates):
                             for key, line in plan.changes.items()
                             if line in result["changes"]
                         }
+                        sent = plan.sent - {"name"}
+                        # Or it is there from an earlier attempt.
+                        in_use = (home is not None and home.done) or (
+                            gateway_restore.has_saved_link(device, plan)
+                        )
                         stopped = bool(result["errors"] or result["open"]) and not (
-                            plan.sent & (arrived | left) - {"name"}
+                            sent and (in_use or sent & (arrived | left))
                         )
                     results.append(_masked(result, mask))
                 if home is not None and moving:
