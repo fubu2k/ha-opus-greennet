@@ -7,6 +7,7 @@ and the fields a command or a report refers to.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -153,6 +154,10 @@ MAX_NAME: Final = 100
 # The other texts of a device, such as its manufacturer or a revision.
 MAX_DEVICE_TEXT: Final = 200
 # A device announces one or two profiles, named like "D2-01-11".
+# The same for the gateway itself (``/system/info``), as characters.
+MAX_SERIAL_NUMBER: Final = 64
+MAX_INFO_TEXT: Final = 255
+MAX_INFO_SIZE: Final = 64 * 1024
 MAX_EEPS: Final = 16
 MAX_EEP: Final = 32
 
@@ -181,6 +186,31 @@ def device_name(data: WireMapping) -> str:
     Some characters nobody can see turn the direction of the text after them.
     """
     return _name(data.get("friendlyId"))
+
+
+def system_info(document: WireMapping) -> JsonObject:
+    """Return the gateway information of an answer in the size a gateway has.
+
+    It is kept as a whole for diagnostics and the support package, and its serial
+    number is searched in many texts. An endless serial number or text and lists
+    beyond the limit are left out like fields the gateway does not send.
+    """
+    kept: JsonObject = {}
+    left = MAX_INFO_SIZE
+    for key, value in (as_object(document.get("systemInfo")) or {}).items():
+        if key == "eurid" and isinstance(value, str):
+            # Never left out: it tells whether this is the right gateway.
+            kept[key] = value[:MAX_SERIAL_NUMBER]
+            continue
+        longest = MAX_SERIAL_NUMBER if key == "serialNumber" else MAX_INFO_TEXT
+        text = value if isinstance(value, str) else json.dumps(value)
+        if len(text) > longest and not isinstance(value, dict | list):
+            continue
+        size = len(key) + len(text)
+        if size <= left:
+            kept[key] = value
+            left -= size
+    return kept
 
 
 def device_text(data: WireMapping, key: str) -> str:
@@ -669,11 +699,15 @@ def key_overrides_supported(version: object) -> bool:
 KEY_OVERRIDE_NUMBERS = ("factor", "offset")
 
 
-def _finite_number(value: object) -> int | float | None:
+def finite_number(value: object) -> int | float | None:
     """Return a finite JSON number, None for anything else (bool included)."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    return value if isfinite(value) else None
+    try:
+        return value if isfinite(value) else None
+    except OverflowError:
+        # A number with hundreds of digits.
+        return None
 
 
 def key_overrides(data: WireMapping) -> JsonObject:
@@ -695,7 +729,7 @@ def key_overrides(data: WireMapping) -> JsonObject:
             continue
         correction: JsonObject = {}
         for name in KEY_OVERRIDE_NUMBERS:
-            if (number := _finite_number(fields.get(name))) is not None:
+            if (number := finite_number(fields.get(name))) is not None:
                 correction[name] = number
         places = fields.get("decimalPlaces")
         if isinstance(places, int) and not isinstance(places, bool) and places >= 0:

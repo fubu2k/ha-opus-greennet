@@ -19,7 +19,7 @@ from custom_components.opus_greennet.enocean_device import (
     EnOceanChannel,
     EnOceanDevice,
 )
-from tests.diagnostics_doubles import diagnostics_coordinator
+from tests.diagnostics_doubles import diagnostics_coordinator, diagnostics_hass
 from tests.fake_gateway import FakeGateway, device_object
 from tests.ha_helpers import setup_bridge, wait_until
 
@@ -52,7 +52,7 @@ async def test_diagnostics_are_complete_and_redacted() -> None:
         runtime_data=SimpleNamespace(coordinator=coordinator),
     )
 
-    result = await async_get_config_entry_diagnostics(MagicMock(), entry)
+    result = await async_get_config_entry_diagnostics(diagnostics_hass(), entry)
 
     assert result["entry"]["data"] == {
         "eag_id": REDACTED,
@@ -103,7 +103,7 @@ async def test_diagnostics_redact_identifiers_inside_titles_and_raw_errors() -> 
         runtime_data=SimpleNamespace(coordinator=coordinator),
     )
 
-    result = await async_get_config_entry_diagnostics(MagicMock(), entry)
+    result = await async_get_config_entry_diagnostics(diagnostics_hass(), entry)
     serialized = json.dumps(result).casefold()
     for value in (
         gateway_id,
@@ -143,7 +143,7 @@ async def test_friendly_names_do_not_rename_diagnostic_schema_fields(friendly_na
         runtime_data=SimpleNamespace(coordinator=coordinator),
     )
 
-    result = await async_get_config_entry_diagnostics(MagicMock(), entry)
+    result = await async_get_config_entry_diagnostics(diagnostics_hass(), entry)
 
     diagnostic_device = result["devices"][0]
     assert diagnostic_device["friendly_id"] == REDACTED

@@ -384,7 +384,13 @@ def test_the_settings_of_a_sensor_are_printed() -> None:
 
 @pytest.mark.parametrize(
     ("serial", "found"),
-    [("unknown", []), (47110815, ["47110815"]), ("4711", []), (None, [])],
+    [
+        ("unknown", []),
+        (47110815, ["47110815"]),
+        ("4711", []),
+        ("4" * 65, []),
+        (None, []),
+    ],
 )
 def test_only_a_serial_number_is_hidden(serial: Any, found: list[str]) -> None:
     """Hiding a common word would garble the sheet."""

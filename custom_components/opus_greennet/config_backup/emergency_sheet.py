@@ -21,6 +21,7 @@ from ..const import (
     EEP_MAPPINGS,
     SUCCESSOR_PRODUCT_IDS,
 )
+from ..protocol import MAX_SERIAL_NUMBER
 from .gateway_engine import Places, as_object, firmware, source_eurid, stored_notes
 from .saved_device import (
     PARAMETER_NAMES,
@@ -58,7 +59,11 @@ def gateway_secrets(backup: Mapping[str, Any]) -> list[str]:
     serial = str(info.get("serialNumber") or "").strip()
     # A text such as "unknown" is no serial number.
     found = (source_eurid(backup), serial if re.search(r"\d", serial) else None)
-    return [value for value in found if value and len(value) >= MIN_SECRET]
+    return [
+        value
+        for value in found
+        if value and MIN_SECRET <= len(value) <= MAX_SERIAL_NUMBER
+    ]
 
 
 def masked_texts(value: Any, mask: Callable[[str], str]) -> Any:
