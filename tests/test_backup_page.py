@@ -11,49 +11,8 @@ from typing import Any
 import pytest
 
 from custom_components.opus_greennet import config_backup
+from tests.house_page import _BROWSER
 
-# As much of a browser as the page needs to build its elements.
-_BROWSER = """
-class Node {
-  constructor(tag = "") {
-    Object.assign(this, { localName: tag, children: [], dataset: {}, listeners: {},
-      attributes: {}, className: "", onclick: null,
-      style: { setProperty() {}, removeProperty() {} } });
-    this.classList = { add: (...names) => { this.className += ` ${names.join(" ")}`; },
-      contains: (name) => this.className.split(" ").includes(name),
-      remove() {}, toggle() {} };
-  }
-  append(...nodes) { this.children.push(...nodes); }
-  prepend(...nodes) { this.children.unshift(...nodes); }
-  setAttribute(name, value) { this.attributes[name] = String(value); }
-  getAttribute(name) { return this.attributes[name] ?? null; }
-  addEventListener(name, run) { this.listeners[name] = run; }
-  querySelector() { return null; }
-  querySelectorAll() { return []; }
-  attachShadow() { this.shadowRoot = new Node("shadow"); return this.shadowRoot; }
-  get lastChild() { return this.children.at(-1); }
-  get textContent() {
-    return this.children.map((one) => (one instanceof Node ? one.textContent
-      : String(one))).filter(Boolean).join(" ");
-  }
-  set textContent(text) { this.children = [text]; }
-  click() { (this.onclick || this.listeners.click)?.({}); }
-  all() {
-    return [this, ...this.children.flatMap((one) => (one instanceof Node
-      ? one.all() : []))];
-  }
-}
-globalThis.HTMLElement = Node;
-const pages = {};
-globalThis.customElements = { get: (name) => pages[name],
-  define: (name, page) => { pages[name] = page; } };
-globalThis.document = { createElement: (tag) => (pages[tag] ? new pages[tag]()
-  : new Node(tag)), createElementNS: (_, tag) => new Node(tag),
-  addEventListener() {}, removeEventListener() {} };
-globalThis.window = { dispatchEvent() {}, localStorage: { getItem: () => null,
-  setItem() {} }, matchMedia: () => ({ matches: true }) };
-globalThis.CustomEvent = class {};
-"""
 PANEL = Path(config_backup.__file__).parent / "frontend/opus-backup-panel.js"
 MADE = "The page made this backup"
 FOREIGN = "This file was uploaded."
