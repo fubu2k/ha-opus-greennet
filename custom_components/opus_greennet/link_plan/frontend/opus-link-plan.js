@@ -471,6 +471,14 @@ const STYLE = `
   .list h3 { font-size: 15px; font-weight: 600; }
   .list li { padding-left: 12px; border-left: 3px solid var(--strong); }
   .list li.odd { border-left: 3px dashed var(--warn); }
+  /* A phone on its side or a small tablet: tighter columns, so that the names of the actuators keep their width. */
+  @media (min-width: 701px) and (max-width: 870px), (min-width: 981px) and (max-width: 1130px) {
+    .cols, .room { grid-template-columns: 112px minmax(0, 1fr); column-gap: 16px; }
+    .cols.head, .branch { --source: 140px; }
+    .cols.head > div:last-child { column-gap: 144px; }
+    .branch { column-gap: 24px; }
+    .fork { grid-template-columns: 96px minmax(0, 1fr); column-gap: 24px; }
+  }
   /* Also a little wider, where the sidebar of Home Assistant takes a part of the window. */
   @media (max-width: 700px), (min-width: 871px) and (max-width: 980px) {
     main { padding: 12px 10px 32px; }

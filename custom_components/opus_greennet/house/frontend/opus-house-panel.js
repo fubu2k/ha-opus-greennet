@@ -231,6 +231,9 @@ const HOUSE_STYLE = `
   .top .clock { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 0 10px 0 4px; line-height: 1.1; white-space: nowrap; }
   .clock span { display: block; font-size: 13px; font-weight: 500; opacity: .75; }
   .top .floors-row { flex: 1 1 auto; min-width: 0; }
+  /* On a tablet everything stays in one row: the button for the full screen shows its sign only, and the floors can be swiped. */
+  .top.slim { flex-wrap: nowrap; } .slim .words, .slim .space { display: none; } .slim > :not(.floors-row) { flex: none; } .slim .chip { padding: 0 14px; }
+  .slim .floors-row { flex: 1 1 0; flex-wrap: nowrap; gap: 8px; overflow-x: auto; padding: 3px; scrollbar-width: none; } .slim .floors-row .chip { flex: none; }
   .top .chip { min-height: 44px; border-radius: 22px; }
   .top .chip[aria-pressed=true] { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
   .wide .work.beside { grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; }
@@ -253,7 +256,8 @@ const HOUSE_STYLE = `
   .mark.square .dot { border-radius: 26%; } .mark.square .ping, .mark.square .wave { border-radius: 26%; }
   /* The name of the chosen device is always there. */
   .mark.quiet:not([aria-pressed=true]) .tag { display: none; } .sheet.open .mark.quiet .tag { display: grid; }
-  .control > .row.spread { flex-wrap: nowrap; align-items: flex-start; justify-self: stretch; margin: 0; } .control > .row.spread h2 { min-width: 0; padding-top: 10px; overflow-wrap: anywhere; } .control > .row.spread .btn { flex: none; }
+  .control > .row.spread { flex-wrap: nowrap; align-items: flex-start; justify-self: stretch; margin: 0; } .control > .row.spread h2 { min-width: 0; padding-top: 10px; overflow-wrap: anywhere; hyphens: auto; } .control > .row.spread .btn { flex: none; }
+  .sheet:not(.open) .mark[aria-pressed=true] .tag .name { max-width: 240px; }
   .mark.away { opacity: .45; }
   /* What is hidden still wakes the house: an alarm shows its device again, without drawing the plan anew. */
   .mark.unseen:not(.alarm):not(.linked):not(.partner):not([aria-pressed=true]) { display: none; }
@@ -275,12 +279,13 @@ const HOUSE_STYLE = `
   .is-light { --tone: #ffc93c; --sign: #4a3500; } .is-cover { --tone: #4c94b8; --sign: #fff; } .is-wing { --tone: #ff9800; --sign: #3e2723; } .is-climate { --tone: #d84f14; --sign: #fff; } .is-garden { --tone: #43a047; --sign: #fff; } .is-energy { --tone: #00897b; --sign: #fff; }
   .now .group.raised { --tone: var(--bad); --sign: #fff; } .now .group.raised b { color: var(--bad); }
   .members { display: grid; gap: 4px; margin: 0 8px 8px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); }
-  .members .place { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin-top: 4px; } .members .place h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .members .place { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin-top: 4px; } .members .place h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
   .members .place .btn { flex: none; min-height: 40px; padding: 0 16px; border-radius: 20px; } .members > .toggle { margin-bottom: 2px; }
   .scenes-box:empty { display: none; } .scenes { display: flex; gap: 8px; align-items: center; padding: 0 6px; }
-  /* Always one row, so that the plan keeps its height: long names are cut, the whole one is told by the button. */
+  /* Always one row, so that the plan keeps its height: with a mouse long names are cut, the whole one is told by the button. A finger swipes the row instead. */
   .scenes .chip { min-height: 44px; border-radius: 22px; min-width: 0; } .scenes .chip ha-icon { flex: none; } .scenes .chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .scenes .chip[aria-disabled=true] { opacity: .6; } .scenes .chip.done { background: var(--good, #2e7d32); border-color: var(--good, #2e7d32); color: #fff; }
+  @media (pointer: coarse) { .scenes { overflow-x: auto; scrollbar-width: none; } .scenes .chip { flex: none; } }
   .scenes-box > p { margin: 6px 6px 0; color: var(--bad); }
   .pick { display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; } .pick input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--primary-color); }
   .pick > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .pick small { display: block; color: var(--secondary-text-color); font-size: 13px; } .pick ha-icon { flex: none; --mdc-icon-size: 22px; }
@@ -288,7 +293,7 @@ const HOUSE_STYLE = `
   .asks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .asks .btn { min-width: 0; padding: 0 8px; } .asks .wide { grid-column: 1 / -1; }
   .seek { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 24px; border: 1px solid var(--divider-color); background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .seek:focus-within { outline: 2px solid var(--primary-color); outline-offset: -1px; } .seek ha-icon { flex: none; --mdc-icon-size: 22px; color: var(--secondary-text-color); }
   .seek input { flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; outline: none; background: none; color: inherit; font: inherit; font-size: 16px; }
-  .matches { display: grid; gap: 8px; } .show { flex: none; padding: 8px 14px; border-radius: 18px; font-size: 14px; font-weight: 600; background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .matches { display: grid; gap: 8px; } .matches .item { gap: 10px; } .show { flex: none; padding: 8px 12px; border-radius: 18px; font-size: 13px; font-weight: 600; background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .looking .muted { margin: 0; } .looking h3 { margin: 4px 0 0; }
   .verdict { --mood: var(--bad); display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 18px; background: linear-gradient(135deg, color-mix(in srgb, var(--mood) 26%, transparent), color-mix(in srgb, var(--mood) 8%, transparent)); }
   .verdict.good { --mood: var(--good, #43a047); } .verdict.warn { --mood: #ef8a00; } .verdict b { display: block; font-size: 17px; line-height: 1.3; } .verdict small { display: block; margin-top: 3px; font-size: 13px; line-height: 1.35; color: var(--secondary-text-color); }
@@ -303,12 +308,14 @@ const HOUSE_STYLE = `
   .events { display: grid; } .event { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; min-height: 56px; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; border-radius: 10px; } button.event { cursor: pointer; }
   .event + .event::before { content: ""; position: absolute; left: 17px; top: -10px; height: 20px; width: 2px; background: var(--divider-color); } .event > ha-icon { position: relative; } .event.on { --sign: var(--text-primary-color, #fff); } .event.on.is-light { --sign: #4a3500; } .event.on.is-wing { --sign: #3e2723; }
   .side .looking { container-type: inline-size; } @container (min-width: 560px) { .events { grid-template-rows: repeat(var(--rows), auto); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: 32px; } .events .over::before { display: none; } }
-  .event > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .event b { display: block; font-weight: 600; } .event small { display: block; font-size: 13px; line-height: 1.35; color: var(--secondary-text-color); } .event.raised b { color: var(--bad); } .event time { flex: none; font-size: 13px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .event > span { flex: 1; min-width: 0; overflow-wrap: anywhere; hyphens: auto; } .event b { display: block; font-weight: 600; } .event small { display: block; font-size: 13px; line-height: 1.35; color: var(--secondary-text-color); } .event.raised b { color: var(--bad); } .event time { flex: none; font-size: 13px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
   /* Chosen in a list: stronger than the calm waves of a motion detector, in a colour no state has. */
   .mark.sought { z-index: 6; --call: #e91e63; } .mark.sought .dot { outline: 4px solid var(--call); outline-offset: 3px; box-shadow: 0 0 0 3px #fff, 0 0 28px 10px color-mix(in srgb, var(--call) 70%, transparent); animation: call .9s ease-in-out infinite alternate; }
   .sonar { position: absolute; left: calc(var(--size) / -2); top: calc(var(--size) / -2); width: var(--size); height: var(--size); box-sizing: border-box; border: 5px solid var(--call); border-radius: 50%; pointer-events: none; opacity: 0; animation: sonar 1.35s ease-out infinite; }
   /* The search under the finger: a sign beside it for everyone whose device cannot vibrate. */
   .feel { position: fixed; z-index: 18; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 24px; background: rgb(12 18 24 / 90%); color: #fff; font-size: 15px; line-height: 1.35; text-align: center; pointer-events: none; }
+  /* Where the card of the device is below the plan, the hint must not cover its buttons. */
+  @media (max-width: 600px), (max-height: 500px), (max-width: 1100px) and (orientation: portrait) { .feel { bottom: auto; top: calc(8px + env(safe-area-inset-top, 0px)); } }
   .feeler { position: fixed; z-index: 19; left: 0; top: 0; display: grid; place-content: center; justify-items: center; box-sizing: border-box; width: 104px; height: 104px; margin: -52px 0 0 -52px; border: 4px solid #fff; border-radius: 50%; background: color-mix(in srgb, #d81b60 var(--near), #1565c0); color: #fff; font-size: 16px; font-weight: 600; text-align: center; line-height: 1.15; pointer-events: none; box-shadow: 0 6px 24px rgb(0 0 0 / 40%); }
   .seeking { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   @keyframes sonar { from { transform: scale(1); opacity: 1; } to { transform: scale(4.5); opacity: 0; } } @keyframes call { to { scale: 1.22; } }
@@ -344,7 +351,8 @@ const HOUSE_STYLE = `
   .level:focus-within { outline: 3px solid var(--primary-color); outline-offset: 2px; }
   .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .three .btn { min-height: 56px; border-radius: 15px; padding: 0 6px; flex-direction: column; gap: 0; font-size: 13px; }
   .degree { display: flex; align-items: center; justify-content: space-between; } .degree b { font-size: 22px; } .degree .btn { width: 56px; height: 56px; border-radius: 15px; }
-  .item { display: flex; align-items: center; gap: 12px; min-height: 36px; } .item > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .item small { display: block; color: var(--secondary-text-color); font-size: 13px; line-height: 1.35; }
+  .item, .event, .control, .members .place, .now .group { hyphenate-limit-chars: 14 5 5; -webkit-hyphenate-limit-before: 5; -webkit-hyphenate-limit-after: 5; } .item small, .event small { hyphens: manual; }
+  .item { display: flex; align-items: center; gap: 12px; min-height: 36px; } .item > span { flex: 1; min-width: 0; overflow-wrap: anywhere; hyphens: auto; } .item small { display: block; color: var(--secondary-text-color); font-size: 13px; line-height: 1.35; }
   .item.bad { color: var(--bad); font-weight: 600; } .item ha-icon { flex: none; --mdc-icon-size: 22px; } .item a { display: grid; place-items: center; width: 44px; height: 44px; color: inherit; }
   .offer { display: grid; gap: 6px; } .offer select { width: 100%; } .offer + .offer { border-top: 1px solid var(--divider-color); padding-top: 10px; }
   .offer p { display: flex; gap: 8px; align-items: center; } details summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 6px; font-weight: 500; list-style: none; }
@@ -366,10 +374,12 @@ const HOUSE_STYLE = `
   .dark b { font-size: min(22vw, 180px); font-weight: 300; font-variant-numeric: tabular-nums; line-height: 1.1; translate: var(--x, 0) var(--y, 0); }
   .dark b span { font-size: .2em; font-weight: 400; }
   @media (prefers-reduced-motion: reduce) { .mark .dot, .mark .dot ha-icon, .auto path, .pull { animation: none !important; } }
+  @media (min-width: 601px) { .stacked .groups { grid-template-columns: 1fr 1fr; gap: 2px 20px; grid-auto-flow: dense; } .stacked .members { grid-column: 1 / -1; } .stacked .asks { grid-template-columns: 2fr 1fr 1fr; } .stacked .asks .wide { grid-column: auto; } .stacked .matches { grid-template-columns: 1fr 1fr; gap: 8px 24px; } .stacked .matches > p { grid-column: 1 / -1; } }
   @media (max-width: 600px) { .top { padding: 10px 12px 0; } main { padding: 8px 12px 16px; } .top .floors-row { order: 9; flex-basis: 100%; margin: 0 -12px; padding: 3px 12px; } .top .words { display: none; } .top .chip.tool { padding: 0 12px; } .top .space { flex: 1; } }
   @media (max-width: 600px) { .groups { grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 -6px; } .group { display: grid; grid-template-columns: auto 1fr auto; gap: 0 8px; padding: 6px 8px; min-height: 56px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); } .group > span { font-size: 14px; } .group b { max-width: none; grid-area: 2 / 2 / 3 / 4; text-align: start; font-size: 14px; }
     .groups { grid-auto-flow: dense; } .group[aria-expanded=true] { outline: 2px solid var(--primary-color); outline-offset: -2px; }
     .now .group { gap: 0 10px; min-height: 60px; } .now .group > ha-icon:first-child { grid-row: 1 / 3; align-self: center; } .now .group > span { grid-column: 2 / 4; overflow-wrap: break-word; hyphens: auto; } .now .group b { grid-area: 2 / 2 / 3 / 3; max-width: none; } .now .group .fold { grid-area: 2 / 3 / 3 / 4; margin: 0; }
+    .now .group:has(b:empty) > span { grid-area: 1 / 2 / 3 / 3; align-self: center; } .now .group:has(b:empty) .fold { grid-area: 1 / 3 / 3 / 4; align-self: center; } .now .group b:empty { display: none; }
     .members { grid-column: 1 / -1; margin: 0; background: none; outline: 2px solid var(--primary-color); outline-offset: -2px; } .scenes { overflow-x: auto; padding: 2px 0; scrollbar-width: none; } .scenes .chip { flex: none; } }
 `;
 
@@ -1586,6 +1596,20 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       }
     }
 
+    /** The name of the chosen device, and of what is linked to it, stays on the screen beside the edge of the plan. */
+    _keepNamesIn() {
+      const frame = this._frame?.getBoundingClientRect();
+      if (!frame?.width || this._house || this._paper?.parentElement?.classList.contains("open")) return;
+      const scale = frame.width / this._frame.offsetWidth || 1;
+      for (const tag of this._frame.querySelectorAll(".mark[aria-pressed=true] .tag, .mark.linked .tag")) {
+        tag.style.translate = "";
+        const box = tag.getBoundingClientRect();
+        if (!box.width) continue;
+        const shift = Math.max(frame.left + 4 - box.left, Math.min(0, frame.right - 4 - box.right));
+        if (shift) tag.style.translate = `${Math.round(shift / scale)}px 0`;
+      }
+    }
+
     /** The way back: from a room to its floor, from there to all floors and the garden. */
     _crumb() {
       const floor = this._floor;
@@ -2484,6 +2508,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         this._content.replaceChildren(el("p", { className: "muted", role: "status" }, this._off ? this._say.not_shown : this._lost ? this._say.failed : this._say.loading));
         return;
       }
+      this._head.classList.toggle("slim", this._content.clientWidth > 560 && this._content.clientWidth < 860);
       const before = this._head.querySelector(".floors-row")?.scrollLeft || 0;
       this._head.replaceChildren(...this._headParts(this._gateway.floors));
       const row = this._head.querySelector(".floors-row");
@@ -2496,11 +2521,14 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       super._render();
       this._tidyNames();
       this._tellLines();
+      this._keepNamesIn();
     }
 
     /** What stands above and below the plan; the scenes take a row of it. */
     get _away() {
-      return AWAY + (this._gateways && !this._offering && this._sceneStates().length ? SCENES_HIGH : 0) + (this._gateways && (this._open !== null || this._house) ? CRUMB_HIGH : 0);
+      return AWAY + (this._gateways && !this._offering && this._sceneStates().length ? SCENES_HIGH : 0) + (this._gateways && (this._open !== null || this._house) ? CRUMB_HIGH : 0)
+        // A tall plan leaves the beginning of the cards in sight.
+        + (this._stacked ? Math.round(window.innerHeight / 4) : 0);
     }
 
     get _tall() {
@@ -2511,8 +2539,18 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return this._wide ? 320 : 0;
     }
 
+    /** A tablet held upright has the room below the plan, not beside it. */
+    get _stacked() {
+      return super._wide && window.innerHeight > window.innerWidth && this._content.clientWidth < 1100;
+    }
+
+    get _wide() {
+      return super._wide && !this._stacked;
+    }
+
     _fit() {
       this._content.classList.toggle("wide", this._wide);
+      this._content.classList.toggle("stacked", this._stacked);
       return false;
     }
 
