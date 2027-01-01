@@ -15,6 +15,7 @@ from homeassistant.components import websocket_api
 from homeassistant.components.http import HomeAssistantView, require_admin
 from homeassistant.core import HomeAssistant, callback
 
+from ..admin_stream import async_still_admin
 from ..const import DOMAIN
 from .ha_engine import OPTIONAL_PARTS
 from .history import Choice, async_history
@@ -234,6 +235,8 @@ def async_register_api(hass: HomeAssistant, manager: BackupManager) -> None:
         @callback
         def send() -> None:
             nonlocal sent_job, sent_lines
+            if not async_still_admin(connection, msg["id"]):
+                return
             if (job := manager.job) is None:
                 # After a restart an open page still shows the job of before.
                 connection.send_event(msg["id"], None)
