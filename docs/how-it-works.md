@@ -216,7 +216,8 @@ other commands, for example while the settings of an actuator are read, is not
 sent any more and reports that. Commands of automations and a stop are always
 sent, if need be late. If a newer command for the same output waits by then, only
 that one is sent, whoever gave it: a late automation cannot undo it. With 500 commands given by hand waiting, further ones are
-refused.
+refused. A stop and a status query are never refused for that; while one waits, the
+same one again is not queued a second time and ends with it.
 
 Home Assistant goes on working while a long device list or many reports are
 applied; the next ones wait until then, and none is left out. Up to 2000 devices of

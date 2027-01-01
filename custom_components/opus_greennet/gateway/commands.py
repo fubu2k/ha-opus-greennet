@@ -6,6 +6,7 @@ have reached the device.
 
 from __future__ import annotations
 
+import asyncio
 import itertools
 import logging
 from collections.abc import Callable, Sequence
@@ -186,6 +187,8 @@ def output_value(functions: Sequence[WireFunction]) -> str | None:
 class _Sending:
     """One request to a device, from its preparation to its result."""
 
+    # Counts up with every request.
+    number: int
     device_id: str
     device: EnOceanDevice | None
     functions: Sequence[WireFunction]
@@ -207,6 +210,11 @@ class _Sending:
     sent_at: float | None = None
     # Whether the request was counted as started, which has to be taken back.
     in_flight: bool = False
+    # How it ended, for whoever asks for the same while it waits.
+    priority: int = PRIORITY_COMMAND
+    delivery: CommandDelivery | None = None
+    error: HomeAssistantError | None = None
+    ended: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 class DeviceCommands:
@@ -239,6 +247,10 @@ class DeviceCommands:
         self._last_commands: dict[tuple[str, int], tuple[int, str | None]] = {}
         # The commands that wait for the radio or are on their way, oldest first.
         self._pending: dict[str, list[_Sending]] = {}
+        # The stops and status queries among those and others that wait, which
+        # can stand for a further one (``_same_waiting``).
+        self._shared: dict[str, list[_Sending]] = {}
+        self._request_numbers = itertools.count(1)
         # Never reused, also not after a refused command.
         self._command_numbers = itertools.count(1)
 
@@ -270,19 +282,37 @@ class DeviceCommands:
         unless a newer command for the same output waits by then: that one is sent
         instead, whoever gave it.
 
+        A stop or a status query is not queued a second time while the same one
+        waits: it ends with that one.
+
         A deferred command (status 201) gets no estimate and no status
         queries: until the device fetches the telegram, a query would be
         deferred as well, and the stream delivers the device's report later.
         """
-        sending = self._prepare(device_id, functions, still_needed)
+        keys = {function.get("key") for function in functions}
         if background:
             priority = PRIORITY_BACKGROUND
-        elif sending.is_query and not urgent:
+        elif KEY_QUERY in keys and not urgent:
             priority = PRIORITY_QUERY
         else:
             priority = PRIORITY_COMMAND
+        # One that can be dropped because nobody needs it stands for itself only.
+        shared = still_needed is None and bool(keys & {KEY_STOP, KEY_QUERY})
+        while shared and (same := self._same_waiting(device_id, functions, priority)):
+            await same.ended.wait()
+            if same.delivery is not None:
+                return same.delivery
+            if same.error is not None and same.in_flight:
+                raise same.error
+            # It was never sent, or whoever gave it has gone: this one counts.
+            for channel_id in protocol.stopped_channels(functions):
+                self._feedback.prepare_stop(device_id, channel_id)
+        sending = self._prepare(device_id, functions, still_needed)
+        sending.priority = priority
         if not sending.is_query:
             self._pending.setdefault(device_id, []).append(sending)
+        if shared:
+            self._shared.setdefault(device_id, []).append(sending)
         try:
             try:
                 response = await self._async_send(sending, priority)
@@ -293,19 +323,47 @@ class DeviceCommands:
                 )
                 return CommandDelivery.REPLACED
             except HomeAssistantError as err:
+                sending.error = err
                 self._note_failure(sending, err)
                 raise
             for channel_id in protocol.stopped_channels(functions):
                 self._feedback.stop_accepted(device_id, channel_id)
             delivery = self._classify(sending, response)
             self._plan_checks(sending, delivery)
+            sending.delivery = delivery
         except BaseException:
             self._withdraw(sending)
             raise
         else:
             return delivery
         finally:
+            if shared:
+                self._shared[device_id].remove(sending)
+                if not self._shared[device_id]:
+                    del self._shared[device_id]
             self._finish(sending)
+            sending.ended.set()
+
+    def _same_waiting(
+        self, device_id: str, functions: Sequence[WireFunction], priority: int
+    ) -> _Sending | None:
+        """Return the same stop or status query if that still waits for the radio.
+
+        After a command that was given in between it would come too early.
+        """
+        pending = self._pending.get(device_id)
+        newest = pending[-1].number if pending else 0
+        return next(
+            (
+                sending
+                for sending in self._shared.get(device_id, ())
+                if sending.number >= newest
+                and not sending.in_flight
+                and sending.priority == priority
+                and list(sending.functions) == list(functions)
+            ),
+            None,
+        )
 
     def _prepare(
         self,
@@ -316,6 +374,7 @@ class DeviceCommands:
         """Work out what the request is and whose feedback it will need."""
         device = self._get_device(device_id)
         return _Sending(
+            next(self._request_numbers),
             device_id,
             device,
             functions,

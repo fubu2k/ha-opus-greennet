@@ -7,7 +7,10 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 
+from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.gateway.commands import command_urgency
 from tests.fake_gateway import EURID, FakeGateway, device_object
 from tests.ha_helpers import setup_bridge, wait_for_entity, wait_until
@@ -102,3 +105,116 @@ async def test_opening_goes_before_closing_others_but_after_a_stop(
 )
 def test_what_is_urgent(functions: list[dict[str, str]], urgency: int) -> None:
     assert command_urgency(functions) == urgency
+
+
+# ── the same stop or question while the first one waits ─────────────────────
+
+
+def _query(hass: HomeAssistant, device_id: str) -> asyncio.Task[Any]:
+    return asyncio.ensure_future(
+        hass.services.async_call(
+            DOMAIN, "query_device_status", {"device_id": device_id}, blocking=True
+        )
+    )
+
+
+async def _occupied(hass: HomeAssistant, gateway: FakeGateway) -> asyncio.Task[Any]:
+    """Send a command for another blind and return while it is on its way."""
+    gateway.requests.clear()
+    gateway.delays[f"/devices/{BLINDS[11]}/state"] = 0.1
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "cover", DOMAIN, f"{EURID}_{BLINDS[11]}"
+    )
+    first = _call(hass, "open_cover", entity_id)
+    await wait_until(lambda: len(_sent(gateway)) == 1)
+    return first
+
+
+STOP = {"stop": "true"}
+QUERY = {"query": "status"}
+
+
+async def test_the_same_stop_and_question_wait_only_once(
+    hass: HomeAssistant, gateway: FakeGateway, blinds: list[str]
+) -> None:
+    first = await _occupied(hass, gateway)
+    many = [_call(hass, "stop_cover", blinds[0]) for _ in range(40)]
+    many += [_query(hass, BLINDS[1]) for _ in range(40)]
+    many += [_call(hass, "stop_cover", blinds[1])]
+    await asyncio.gather(first, *many)
+
+    assert sorted(_sent(gateway)[1:], key=str) == [
+        (BLINDS[0], STOP),
+        (BLINDS[1], QUERY),
+        (BLINDS[1], STOP),
+    ]
+    # Afterwards it counts anew.
+    await _call(hass, "stop_cover", blinds[0])
+    await _query(hass, BLINDS[1])
+    assert _sent(gateway)[4:] == [(BLINDS[0], STOP), (BLINDS[1], QUERY)]
+
+
+async def test_a_stop_after_another_command_is_sent_after_it(
+    hass: HomeAssistant, gateway: FakeGateway, blinds: list[str]
+) -> None:
+    first = await _occupied(hass, gateway)
+    calls = []
+    for service in ("stop_cover", "close_cover", "stop_cover", "stop_cover"):
+        calls.append(_call(hass, service, blinds[0]))
+        await asyncio.sleep(0.005)
+    await asyncio.gather(first, *calls)
+    assert _sent(gateway)[1:] == [
+        (BLINDS[0], STOP),
+        (BLINDS[0], {"position": "100"}),
+        (BLINDS[0], STOP),
+    ]
+
+
+async def test_a_stop_is_sent_although_the_one_it_waited_with_is_gone(
+    hass: HomeAssistant, gateway: FakeGateway, blinds: list[str]
+) -> None:
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    first = await _occupied(hass, gateway)
+    gone = asyncio.ensure_future(coordinator.async_stop_cover(BLINDS[0]))
+    await asyncio.sleep(0)
+    others = [
+        asyncio.ensure_future(coordinator.async_stop_cover(BLINDS[0])) for _ in range(3)
+    ]
+    await asyncio.sleep(0)
+    gone.cancel()
+    await asyncio.gather(first, *others)
+    assert gone.cancelled()
+    assert _sent(gateway)[1:] == [(BLINDS[0], STOP)]
+
+
+async def test_a_refusal_counts_for_everyone_who_waited(
+    hass: HomeAssistant, gateway: FakeGateway, blinds: list[str]
+) -> None:
+    """The gateway has answered: nobody sends it again."""
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    first = await _occupied(hass, gateway)
+    gateway.status[f"/devices/{BLINDS[0]}/state"] = 400
+    stops = [
+        asyncio.ensure_future(coordinator.async_stop_cover(BLINDS[0])) for _ in range(3)
+    ]
+    ended = await asyncio.gather(*stops, return_exceptions=True)
+    await first
+    assert all(isinstance(error, HomeAssistantError) for error in ended)
+    assert _sent(gateway)[1:] == [(BLINDS[0], STOP)]
+
+
+async def test_a_stop_given_after_an_outage_does_not_end_with_the_one_before(
+    hass: HomeAssistant, gateway: FakeGateway, blinds: list[str]
+) -> None:
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    first = await _occupied(hass, gateway)
+    before = asyncio.ensure_future(coordinator.async_stop_cover(BLINDS[0]))
+    await asyncio.sleep(0)
+    coordinator._connection._set_available(False)
+    coordinator._connection._set_available(True)
+    after = asyncio.ensure_future(coordinator.async_stop_cover(BLINDS[0]))
+    ended = await asyncio.gather(first, before, after, return_exceptions=True)
+    assert isinstance(ended[1], HomeAssistantError)
+    assert not isinstance(ended[2], BaseException)
+    assert _sent(gateway)[1:] == [(BLINDS[0], STOP)]
+    assert not coordinator._commands._shared
