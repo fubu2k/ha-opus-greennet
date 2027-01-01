@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.auth.models import User
+from homeassistant.config_entries import ConfigEntry, ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
@@ -961,6 +962,38 @@ async def _drawn_floor(ask: Any, name: str = "Attic") -> dict[str, Any]:
     await ask("place", floor_id=floor, device_id=store.GATEWAY, at=[0, 1])
     (saved,) = (await ask("export"))["floors"]
     return dict(saved)
+
+
+@pytest.mark.parametrize("loaded", [True, False])
+async def test_the_file_never_names_another_gateway(
+    hass: HomeAssistant, entry: Any, ask: Any, loaded: bool
+) -> None:
+    """It was placed as a device before it was set up as a gateway itself."""
+    floor = (await ask("save_floor", name="A"))["floor_id"]
+    for device in (DEVICE, OTHER):
+        await ask("place", floor_id=floor, device_id=device, at=[0.2, 0.3])
+    second = ConfigEntry(
+        version=1,
+        minor_version=2,
+        domain=DOMAIN,
+        title="Second",
+        data={"eag_id": OTHER},
+        source="user",
+        options={},
+        unique_id=OTHER,
+        discovery_keys={},
+        subentries_data=None,
+        disabled_by=ConfigEntryDisabler.USER,
+    )
+    await hass.config_entries.async_add(second)
+    if not loaded:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    file = await ask("export")
+    (saved,) = file["floors"]
+    assert saved["places"] == {DEVICE: [0.2, 0.3]}
+    assert OTHER not in json.dumps(file["floors"])
+    # The page says that something is missing.
+    assert len(file["gone"]) == 1
 
 
 async def test_plans_leave_as_a_file_and_come_back(

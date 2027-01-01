@@ -24,7 +24,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from ..alarm_outputs import alarm_outputs, async_store_alarms, valid_outputs
 from ..bridge_page import DATA_LINK_MODULE, Tab, async_add_tab, async_serve_module
-from ..const import CONF_EAG_ID, DOMAIN, KEY_REPEATER_STATE
+from ..const import CONF_EAG_ID, DOMAIN, KEY_REPEATER_STATE, log_eurid
 from ..coordinator import OpusGreenNetCoordinator
 from ..enocean_device import EnOceanDevice
 from ..link_plan.plan import UNKNOWN_PREFIX, async_unknown_key, async_unknown_switch
@@ -791,10 +791,13 @@ async def _export(
 
     The devices of other brands belong to the house dashboard, not to OPUS. They
     are only in the file if that was asked for. What does not exist any more is
-    left out and named, unless the gateway is not there to tell.
+    left out and named, unless the gateway is not there to tell. The ID of a
+    gateway is its first password and is never in the file.
     """
     from ..house.store import DATA_HOUSE
+    from ..system_check import gateway_ids
 
+    gateways = gateway_ids(hass)
     house = hass.data.get(DATA_HOUSE) if msg["others"] else None
     marked = alarm_outputs(entry)
     names = _device_names(hass, entry)
@@ -808,8 +811,11 @@ async def _export(
             key: at for key, at in saved["places"].items() if not key.startswith(RADIO)
         }
         left_out += len(saved["places"]) - len(places)
-        lost = {key for key in places if _is_gone(hass, entry, key)}
-        gone |= {key: names.get(key, key) for key in lost}
+        lost = {key for key in places if key in gateways or _is_gone(hass, entry, key)}
+        gone |= {
+            key: names.get(key, log_eurid(key) if key in gateways else key)
+            for key in lost
+        }
         places = {key: at for key, at in places.items() if key not in lost}
         saved["places"] = places
         floor = cast(FileFloor, saved)
