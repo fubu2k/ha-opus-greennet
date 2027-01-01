@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from ipaddress import ip_address
 from typing import Any
@@ -20,6 +21,7 @@ from custom_components.opus_greennet.api import OpusConnectionError
 from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.coordinator import OpusGreenNetCoordinator
 from custom_components.opus_greennet.discovery import (
+    MAX_ANNOUNCED,
     ZEROCONF_TYPE,
     async_browse_gateway_hosts,
     async_locate_gateway,
@@ -166,6 +168,49 @@ async def test_search_collects_ipv4_addresses_of_announced_gateways(
             "192.168.2.10",
             "192.168.2.11",
         ]
+
+
+async def test_many_unanswered_names_do_not_hold_up_the_search(
+    hass: HomeAssistant,
+) -> None:
+    """Any device can announce names; the setup of an entry waits for the search."""
+    hass.config.components.add("zeroconf")
+    asked: list[str] = []
+
+    def browser(zc: Any, types: list[str], handlers: list[Any]) -> MagicMock:
+        for name in ("a", *(f"x{number}" for number in range(500))):
+            handlers[0](
+                zeroconf=zc,
+                service_type=ZEROCONF_TYPE,
+                name=f"{name}.{ZEROCONF_TYPE}",
+                state_change=ServiceStateChange.Added,
+            )
+        return MagicMock(async_cancel=AsyncMock())
+
+    def service_info(service_type: str, name: str) -> MagicMock:
+        async def request(zc: Any, timeout: float) -> bool:
+            asked.append(name)
+            if name.startswith("a."):
+                return True
+            await asyncio.sleep(0.05)
+            return False
+
+        info = MagicMock(async_request=request)
+        info.parsed_addresses = lambda version: ["192.168.2.10"]
+        return info
+
+    with (
+        patch(
+            f"{DISCOVERY}.ha_zeroconf.async_get_async_instance",
+            AsyncMock(return_value=MagicMock()),
+        ),
+        patch(f"{DISCOVERY}.AsyncServiceBrowser", side_effect=browser),
+        patch(f"{DISCOVERY}.AsyncServiceInfo", side_effect=service_info),
+        patch(f"{DISCOVERY}.BROWSE_SECONDS", 0),
+    ):
+        async with asyncio.timeout(1):
+            assert await async_browse_gateway_hosts(hass) == ["192.168.2.10"]
+    assert len(asked) == MAX_ANNOUNCED
 
 
 async def test_locate_sends_nothing_to_the_announced_gateway(

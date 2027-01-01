@@ -54,6 +54,8 @@ ZEROCONF_TYPE: Final = "_enocean._tcp.local."
 # Time to collect announcements; answers from the shared cache arrive at once.
 BROWSE_SECONDS: Final = 3.0
 RESOLVE_TIMEOUT_MS: Final = 3000
+# Any device can announce as many names as it likes. More are not asked for.
+MAX_ANNOUNCED: Final = 64
 
 # The EAG identifier is the gateway's EURID: eight hexadecimal characters.
 EAG_ID_PATTERN = re.compile(r"[0-9A-Fa-f]{8}")
@@ -311,7 +313,10 @@ async def async_browse_gateway_hosts(hass: HomeAssistant) -> list[str]:
         name: str,
         state_change: ServiceStateChange,
     ) -> None:
-        if state_change is not ServiceStateChange.Removed:
+        if (
+            state_change is not ServiceStateChange.Removed
+            and len(names) < MAX_ANNOUNCED
+        ):
             names.add(name)
 
     browser = AsyncServiceBrowser(
@@ -322,13 +327,17 @@ async def async_browse_gateway_hosts(hass: HomeAssistant) -> list[str]:
     finally:
         await browser.async_cancel()
 
-    networks = await async_local_networks(hass)
-    hosts: list[str] = []
-    for name in sorted(names):
+    async def _addresses(name: str) -> list[str]:
         info = AsyncServiceInfo(ZEROCONF_TYPE, name)
         if not await info.async_request(aiozc.zeroconf, RESOLVE_TIMEOUT_MS):
-            continue
-        for address in info.parsed_addresses(IPVersion.V4Only):
+            return []
+        return info.parsed_addresses(IPVersion.V4Only)
+
+    networks = await async_local_networks(hass)
+    hosts: list[str] = []
+    # All at once: names that nobody answers for must not add up.
+    for addresses in await asyncio.gather(*map(_addresses, sorted(names))):
+        for address in addresses:
             # Credentials are tried against announced addresses: a forged
             # announcement of a public address must not receive them.
             if not is_local_address(ipaddress.ip_address(address), networks):
