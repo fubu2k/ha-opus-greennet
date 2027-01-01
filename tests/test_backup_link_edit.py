@@ -450,10 +450,14 @@ async def test_the_first_link_comes_with_a_warning(
 ) -> None:
     """It cannot be taken back completely, so this is said before writing."""
     jobs, _ = setup
+    _, check = await _check(setup, add=[Output(LAMP, None)])
+    assert check["devices"][0]["first_link"] is False
     check_id, check = await _check(setup, add=[Output(SOCKET, None)])
     (device,) = check["devices"]
     assert device["changes"] and not device["manual"]
     assert len(device["notes"]) == 1 and "erste Verknüpfung" in device["notes"][0]
+    # The question before writing must not promise an undo then.
+    assert device["first_link"] is True
     await _write(jobs, check_id)
     assert len(_inbound(gateway, SOCKET)) == 1
 
