@@ -159,8 +159,7 @@ MAX_EEP: Final = 32
 
 
 def _name(value: object) -> str:
-    text = "".join(c if c.isprintable() else " " for c in metadata_text(value))
-    return " ".join(text.split())[:MAX_NAME].rstrip()
+    return clean_text(metadata_text(value))[:MAX_NAME].rstrip()
 
 
 # So many devices of a list are applied at a stretch.
@@ -250,7 +249,7 @@ def device_room(data: WireMapping) -> str | None:
 
     An empty text means that the gateway says there is no room.
     """
-    return clean_text(metadata_text(data["location"])) if "location" in data else None
+    return _name(data["location"]) if "location" in data else None
 
 
 def telegram_timestamp(value: object) -> float | None:

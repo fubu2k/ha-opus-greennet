@@ -984,16 +984,18 @@ def test_texts_of_a_device_are_not_longer_than_they_can_be(coord, dispatch) -> N
         coord,
         {
             "friendlyId": f"Lamp {far}",
+            "location": f"Kitchen {far}",
             "manufacturer": far,
             "eeps": [{"eep": far}, *[profile] * 50],
         },
     )
     assert device.friendly_id == "Lamp " + "x" * 95
+    assert device.location == "Kitchen " + "x" * 92
     assert device.manufacturer == "x" * 200
     assert device.eeps == [profile] * 16
 
 
 def test_a_long_name_stays_whole(coord, dispatch) -> None:
     name = "Rollladen Arbeitszimmer Obergeschoss links neben der Tür zum Balkon"
-    device = _apply(coord, {"friendlyId": name})
-    assert device.friendly_id == name
+    device = _apply(coord, {"friendlyId": name, "location": name})
+    assert (device.friendly_id, device.location) == (name, name)
