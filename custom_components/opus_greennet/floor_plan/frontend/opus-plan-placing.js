@@ -184,7 +184,7 @@ export const withPlacing = (Base) => class extends Base {
       this._render();
     } });
     if (share) share.dataset.focus = "dashboard automations";
-    return el("div", { className: "card" }, el("h2", {}, texts.title), el("p", { className: "muted" }, texts.text),
+    return el("div", { className: "card" }, el("h2", {}, texts.title), el("p", { className: "muted" }, this._gateway.floors.length ? texts.text : texts.without),
       el("label", { className: "switch" }, box, texts.show), on && el("p", { className: "muted" }, texts.everybody),
       share && el("label", { className: "switch" }, share, texts.automations), share && el("p", { className: "muted" }, texts.automations_text),
       on && this._anchor("/opus-house", { className: "btn" }, texts.open));
