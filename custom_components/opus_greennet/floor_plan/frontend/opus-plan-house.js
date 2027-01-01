@@ -353,7 +353,8 @@ export const withHouse = (Base) => class extends Base {
         const inside = [room[0] - 8, room[1] - 8, room[2] + 8, room[3] + 8];
         const under = taken.filter(([, other]) => meets(box, other));
         const [circle] = under;
-        const aside = under.length === 1 && circle[2] && WAYS.map(([x, y]) => moved(circle[1], x, y))
+        // Only the circle of this room: that of the next one would seem to belong here.
+        const aside = under.length === 1 && circle[2]?.dataset.focus === `crowd ${label.textContent}` && WAYS.map(([x, y]) => moved(circle[1], x, y))
           .find((spot) => !meets(box, spot) && within(spot, inside) && !taken.some((one) => one !== circle && meets(one[1], spot)));
         if (aside) {
           circle[2].style.translate = `${aside[0] - circle[1][0]}px ${aside[1] - circle[1][1]}px`;
