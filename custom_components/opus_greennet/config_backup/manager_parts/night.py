@@ -165,7 +165,15 @@ class NightlyBackup(Templates):
             )
             # Kept for the restore: writing a name can change one of them.
             places = async_places(self.hass, self._entry_of(source) or entry_id)
-            labels = undo.known_labels(backup, device_labels(saved, places), present)
+            named = coordinator.switch_names or {}
+            known = {*present, *places, *named}
+            labels = (
+                undo.marked_labels(
+                    undo.known_labels(backup, device_labels(saved, places), present),
+                    known,
+                )
+                | named
+            )
             tables = [links_of(device) for device in present.values()]
             tables += [device.links for device in saved.values()]
             mask = self._mask(coordinator, source, *unknown_receivers(tables, labels))
@@ -186,7 +194,7 @@ class NightlyBackup(Templates):
                     )
                     continue
                 plan = await gateway_restore.async_plan(
-                    coordinator, device, now, label=label, labels=labels
+                    coordinator, device, now, label=label, labels=labels, known=known
                 )
                 plan.title, plan.place = restore_title(device, places)
                 await self.open_parts.async_checked(backup_id, entry_id, plan)

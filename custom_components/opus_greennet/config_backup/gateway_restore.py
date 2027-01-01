@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Callable, Hashable, Iterable, Mapping
+from collections.abc import Callable, Collection, Hashable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -683,12 +683,15 @@ async def async_plan(
     label: str | None = None,
     labels: Labels | None = None,
     skip: Mapping[str, str] | None = None,
+    known: Collection[str] | None = None,
 ) -> DevicePlan:
     """Compare one device with the backup; reads only.
 
     ``present`` is the device object the gateway lists now. ``written`` names
     the settings that a restore has just written. Parts in ``skip`` are open
-    already: they are not asked again, their reason is kept.
+    already: they are not asked again, their reason is kept. ``known`` are the IDs of
+    the devices that the gateway or Home Assistant knows, if the links come from a
+    backup.
     """
     raw_id = str(present["deviceId"])
     plan = DevicePlan(raw_id, label or saved.name or raw_id, labels or {})
@@ -737,7 +740,7 @@ async def async_plan(
         if "settings" not in plan.open:
             await _plan_parameters(coordinator, saved, plan, written)
         if "links" not in plan.open:
-            await _plan_links(coordinator, saved, plan)
+            await _plan_links(coordinator, saved, plan, known)
         plan.links_first = saved.edit is not None and bool(saved.edit.add)
         if (
             saved.edit is not None
@@ -964,8 +967,30 @@ async def _is_shortened(
     )
 
 
+def _note_strangers(
+    plan: DevicePlan, added: Iterable[Link], known: Collection[str]
+) -> None:
+    """Warn of a transmitter that only a backup names.
+
+    Its ID is cut off: one that could be a gateway is hidden in the other texts.
+    """
+    strangers = {link["deviceId"].upper() for link in added} - {*known}
+    if strangers:
+        plan.notes.append(
+            tr(
+                "Neither the gateway nor Home Assistant knows these buttons or "
+                "sensors: {names}. Once linked, they control this device directly by "
+                "radio. Only go on if you know them.",
+                names=", ".join(f"…{key[-4:]}" for key in sorted(strangers)),
+            )
+        )
+
+
 async def _plan_links(
-    coordinator: OpusGreenNetCoordinator, saved: SavedDevice, plan: DevicePlan
+    coordinator: OpusGreenNetCoordinator,
+    saved: SavedDevice,
+    plan: DevicePlan,
+    known: Collection[str] | None = None,
 ) -> None:
     remove = saved.undo.remove if saved.undo else {}
     before = saved.undo.links if saved.undo else {}
@@ -1015,6 +1040,8 @@ async def _plan_links(
         links, added, unclear = merge_links(left, add[side], plan.labels, side)
         changes |= added
         manual |= unclear
+        if known is not None and side == "inbound":
+            _note_strangers(plan, links[len(left) :], known)
         if (
             saved.edit is not None
             and changes

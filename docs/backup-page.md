@@ -910,6 +910,10 @@ One that is uploaded stays an undo backup only if its file name still holds `-be
 and the page then warns that it was uploaded: an undo removes links and overwrites what
 exists, which a restore never does. Renamed, it is a normal backup of those devices.
 
+A backup of a gateway can also name a button or sensor that neither the gateway nor Home
+Assistant knows. The check then says so and marks its name with "(according to the
+backup)": once linked, it controls the device directly by radio. Only go on if you know it.
+
 **Gateway.** The backup holds only the devices that were written to, with the values
 the check has read. Like every gateway backup it is encrypted for your keys and
 signed, so it opens with your password for gateway backups. Only while no such
