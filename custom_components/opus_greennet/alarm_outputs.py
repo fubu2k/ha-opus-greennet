@@ -56,6 +56,14 @@ def async_alarm_outputs_anywhere(hass: HomeAssistant) -> set[str]:
 
 
 @callback
+def async_is_alarm_anywhere(
+    hass: HomeAssistant, device_id: str, channel: int | None
+) -> bool:
+    """Return whether an alarm system hangs on this output, whoever switches it."""
+    return f"{device_id.upper()}_{channel}" in async_alarm_outputs_anywhere(hass)
+
+
+@callback
 def async_store_alarms(
     hass: HomeAssistant, entry: ConfigEntry, outputs: Iterable[str]
 ) -> None:

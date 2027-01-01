@@ -2886,7 +2886,6 @@ class OpusBackupPanel extends HTMLElement {
       list(t("Not written, because it could not be read:"), open),
       list(t("You do this yourself:"), manual),
       errors.length > 0 && this._note("bad", ...errors.map((line) => el("p", {}, line))),
-      check && notes.length > 0 && this._note("warn", ...notes.map((line) => el("p", {}, line))),
       !errors.length && !changes.length && !manual.length && !open.length &&
         el("p", { className: "muted" }, same));
   }

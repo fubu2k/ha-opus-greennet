@@ -558,11 +558,11 @@ async def test_a_transmitter_that_only_a_backup_knows_is_pointed_out(
     (device,) = job["result"]["devices"]
     (added,) = (line for line in device["changes"] if line.endswith(": add"))
     if known:
-        assert added == f"Button/sensor Wall switch, {stranger} (F6-02-01): add"
+        assert added == f"Wall switch, {stranger} (F6-02-01): add"
         assert device["notes"] == []
     else:
         name = f"Wall switch (according to the backup), {stranger}"
-        assert added == f"Button/sensor {name} (F6-02-01): add"
+        assert added == f"{name} (F6-02-01): add"
         assert "…ABCD" in str(device["notes"]) and "Only go on" in str(job["lines"])
 
 
