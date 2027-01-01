@@ -138,7 +138,7 @@ const STYLE = `
   button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--opus-control-height, 44px); padding: 0 22px;
     border-radius: 24px; border: 0; background: transparent; box-shadow: inset 0 0 0 1px var(--divider-color);
     color: inherit; font: inherit; font-weight: 500; cursor: pointer; }
-  button.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); box-shadow: none; }
+  button.primary { background: color-mix(in srgb, var(--primary-color) 82%, #000); color: var(--text-primary-color, #fff); box-shadow: none; }
   button:disabled { opacity: .5; cursor: default; }
   :is(button, input, textarea, select):focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   iframe { width: 100%; height: 65vh; border: 1px solid var(--divider-color); border-radius: 12px; background: #fff; }
