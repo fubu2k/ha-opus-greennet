@@ -698,18 +698,20 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
                 if key in entry.data
             },
         }
-        try:
-            if (
-                connection.get(CONF_GENERATION) != GENERATION_WEBUI_2026
-                and await async_detect_webui_2026(
+        if connection.get(CONF_GENERATION) != GENERATION_WEBUI_2026:
+            try:
+                endpoint = await async_detect_webui_2026(
                     self.hass, host, connection[CONF_PORT], strict=True
                 )
-                is not None
-            ):
+            except OpusConnectionError:
+                errors["base"] = "https_unclear"
+                return False
+            if endpoint is not None:
                 # Updated meanwhile: it needs another login, and the stored one
                 # would go there unencrypted.
                 errors["base"] = "webui_2026_there"
                 return False
+        try:
             found = await async_read_gateway_id(self.hass, connection)
         except OpusAuthError:
             return False

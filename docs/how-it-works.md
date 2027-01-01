@@ -29,7 +29,8 @@ integration checks each address before requesting `/system/info`.
     the entry's EURID, the address is updated. If it is another gateway, you
     can choose again. If a WebUI 2026 gateway answers there, the stored password
     is not sent, because it needs another login. If the address cannot be
-    checked, nothing changes and you can try again.
+    checked, nothing changes and you can try again. If a firewall silently drops
+    the request to port 443, the dialog says so: allow that port as well.
 - **Entry of the former MQTT setup** (EURID only): handled like an entry of
   the earlier generation, with the vendor default credentials (`admin`,
   password = EURID) after the confirmation. The re-authentication of such an
