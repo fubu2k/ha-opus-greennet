@@ -757,6 +757,7 @@ const STYLE = `
     .about { flex-wrap: wrap; } .about > .tight { flex: 1 1 200px; } .about > .tools { margin: -12px 0 -8px auto; }
     .steps li { hyphens: auto; }
     .item .open { flex-wrap: wrap; } .item .tight { flex: 1 1 150px; } .item .tag { margin-left: 56px; }
+    .item.safety { flex-wrap: wrap; justify-content: flex-end; } .item.safety .open { flex-basis: 100%; }
   }
   @media (max-width: 400px) { .bar .title { font-size: 18px; } }
   /* A finger needs 44 px; a mouse keeps the denser controls. */
@@ -2173,7 +2174,7 @@ class OpusBackupPanel extends HTMLElement {
             el("span", { className: "muted" }, this._summary(backup))),
           backup.automatic && el("span", { className: "tag" }, t("automatic"))));
     }
-    const row = el("div", { className: "item", "data-key": backup.id },
+    const row = el("div", { className: `item${backup.safety ? " safety" : ""}`, "data-key": backup.id },
       el("button", { type: "button", className: "open", disabled: Boolean(backup.error), onclick: open },
         badge(backup.safety ? "mdi:undo" : backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless", backup.error ? "bad" : "", true),
         el("span", { className: "tight" }, el("span", {}, `${this._name(backup)}, ${inText(made(backup))}`),
