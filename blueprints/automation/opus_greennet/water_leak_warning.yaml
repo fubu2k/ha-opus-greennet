@@ -10,7 +10,7 @@ blueprint:
     continues until the sensor reports dry.
   domain: automation
   author: Opus GreenNet Bridge
-  source_url: https://github.com/kegelmeier/ha-opus-greennet/blob/main/blueprints/automation/opus_greennet/water_leak_warning.yaml
+  source_url: https://github.com/fubu2k/ha-opus-greennet/blob/main/blueprints/automation/opus_greennet/water_leak_warning.yaml
   homeassistant:
     min_version: 2026.11.0
   input:

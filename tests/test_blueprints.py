@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BLUEPRINT_DIR = ROOT / "blueprints/automation/opus_greennet"
 BLUEPRINTS = sorted(BLUEPRINT_DIR.glob("*.yaml"))
 SOURCE_PREFIX = (
-    "https://github.com/kegelmeier/ha-opus-greennet/blob/main/"
+    "https://github.com/fubu2k/ha-opus-greennet/blob/main/"
     "blueprints/automation/opus_greennet/"
 )
 HANDLE_POSITIONS = {"open", "closed", "tilted"}
