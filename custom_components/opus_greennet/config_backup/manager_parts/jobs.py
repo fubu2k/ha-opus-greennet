@@ -17,7 +17,7 @@ from homeassistant.auth.models import User
 from homeassistant.core import callback
 
 from ...const import CONF_EAG_ID, DOMAIN
-from ...coordinator import mask_gateway_identifiers
+from ...coordinator import gateway_mask
 from .. import gateway_engine, gateway_restore, ha_engine, keys, undo, undo_home
 from ..client import InternalClient
 from ..errors import JobError
@@ -77,7 +77,7 @@ class Jobs(PageState):
         ids = ha_engine.gateway_ids(backup or {})
         for entry in self.hass.config_entries.async_entries(DOMAIN):
             ids.add(entry.data.get(CONF_EAG_ID) or "")
-        return lambda text: mask_gateway_identifiers(text, *ids)
+        return gateway_mask(*ids)
 
     async def _async_load(
         self, backup_id: str, password: str | None = None
@@ -387,7 +387,10 @@ class Jobs(PageState):
             )
             if result is None:
                 raise JobError(tr("No OPUS gateway is set up."))
-            return _masked({"sections": result.sections}, mask)
+            sections = result.sections
+            return await self.async_executor(
+                lambda: _masked({"sections": sections}, mask)
+            )
 
         return self._start("compare", work, backup_id)
 
@@ -470,8 +473,8 @@ class Jobs(PageState):
             by_hand: list[str] = []
             if undoing:
                 original, now = saved, await self._async_home(client)
-                saved = undo_home.prepare(original, now)
-                by_hand = undo_home.by_hand(original, now)
+                saved = await self.async_executor(undo_home.prepare, original, now)
+                by_hand = await self.async_executor(undo_home.by_hand, original, now)
             if apply:
                 if checked is None or checked.digest != digest:
                     raise JobError(
@@ -485,7 +488,9 @@ class Jobs(PageState):
                 except ha_engine.HAError as err:
                     raise _not_saved(err) from err
                 before = undo_home.mark(state, backup_id, failed)
-                by_hand += undo_home.options_lost(before, saved)
+                by_hand += await self.async_executor(
+                    undo_home.options_lost, before, saved
+                )
                 if (await run(False, lambda _: None)).plan != checked.plan:
                     raise JobError(
                         tr(
@@ -495,7 +500,9 @@ class Jobs(PageState):
                     )
                 # Only now: the check had to show the same with all of it. What
                 # could not be saved is then not written, and that is said.
-                saved, unsaved = undo_home.leave_out(saved, failed)
+                saved, unsaved = await self.async_executor(
+                    undo_home.leave_out, saved, failed
+                )
                 undo_id = await self._async_keep(say, "ha", before, seal=seal)
             report = await run(apply, lambda text: say(mask(text)))
             if undo_id is not None:
@@ -528,13 +535,18 @@ class Jobs(PageState):
                 "overwrite": overwrite,
                 "undo": undoing,
                 "undo_id": undo_id,
+                # What is not in the log is only counted.
+                "log_cut": self.job is not None
+                and len(self.job["lines"]) > common.MAX_LINES,
                 # The list cannot tell it of an encrypted backup.
                 "ha_version": gateway_engine.as_text(loaded.get("ha_version")),
             }
             if undoing:
-                shown["stays"] = undo_home.stays(original, now)
+                shown["stays"] = await self.async_executor(
+                    undo_home.stays, original, now
+                )
                 shown["whole"] = undo_home.is_whole(original)
-            return _masked(shown, mask)
+            return await self.async_executor(_masked, shown, mask)
 
         return self._start("restore" if apply else "check", work, backup_id)
 

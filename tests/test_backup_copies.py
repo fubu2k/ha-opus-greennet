@@ -1456,3 +1456,51 @@ async def test_a_new_password_keeps_settings_that_cannot_be_read(
     save.assert_not_called()
     again = BackupManager(hass)
     assert (await again.copies.async_info())["storage"] == NAS
+
+
+async def test_a_password_changed_without_the_notes_reaches_the_copies(
+    hass: HomeAssistant, ready: BackupManager, nas: _Nas
+) -> None:
+    """The count of changes is lost with a run that could not read the notes."""
+    backup_id = await _gateway_backup(ready)
+    file = ready.store.path(backup_id)
+    ready.copies.async_soon()
+    await _copied(ready)
+    later = BackupManager(hass)
+    with patch.object(
+        later.copies._store, "async_load", side_effect=HomeAssistantError("disk")
+    ):
+        await later.copies._async_load()
+    await later.async_key_change(PASSWORD, NEW_PASSWORD)
+    again = BackupManager(hass)
+    await again.copies._async_load()
+    with patch.object(again.keys, "async_get", side_effect=keys.KeyUnreadableError):
+        again.copies.async_soon()
+        info = await _copied(again)
+    # Not taken for a new password, nor for a damaged file here.
+    assert info["missing"] == 1 and "cannot be read" in info["error"]
+    assert parse_gateway_backup((nas.folder / file.name).read_bytes(), PASSWORD)
+    again.copies.async_soon()
+    info = await _copied(again)
+    again.copies.async_stop()
+    assert (info["missing"], info["error"]) == (0, None)
+    assert (nas.folder / file.name).read_bytes() == file.read_bytes()
+
+
+async def test_an_old_password_on_a_storage_without_notes_is_told(
+    ready: BackupManager, nas: _Nas
+) -> None:
+    """Nothing tells which of the two passwords is the newer one."""
+    backup_id = await _gateway_backup(ready)
+    ready.copies._data["copies"].clear()
+    await ready.async_executor(ready.store.relock_all, PASSWORD, NEW_PASSWORD)
+    ready.copies.async_soon()
+    info = await _copied(ready)
+    assert info["missing"] == 1 and "has another password" in info["error"]
+    copy = nas.folder / ready.store.path(backup_id).name
+    assert parse_gateway_backup(copy.read_bytes(), PASSWORD)
+    copy.unlink()
+    ready.copies.async_soon()
+    info = await _copied(ready)
+    assert (info["missing"], info["error"]) == (0, None)
+    assert parse_gateway_backup(copy.read_bytes(), NEW_PASSWORD)

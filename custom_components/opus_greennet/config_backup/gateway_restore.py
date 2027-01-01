@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Hashable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -38,6 +38,7 @@ from .gateway_engine import (
     strip_envelope,
 )
 from .saved_device import (
+    MAX_LINKS,
     READ_ONLY_PARAMETERS,
     SIDES,
     Link,
@@ -236,6 +237,16 @@ def _functions(link: Link) -> list[tuple[str, str]]:
     )
 
 
+def _identity_key(link: Any) -> Hashable:
+    """Return the identity of a link for a lookup, whatever values it holds."""
+    identity = _link_identity(link)
+    try:
+        hash(identity)
+    except TypeError:
+        return repr(identity)
+    return identity
+
+
 def _slot(link: Any) -> tuple[Any, ...] | None:
     """Return button and channel of a link: whatever else it holds, only one counts.
 
@@ -283,6 +294,17 @@ def _clean_link(link: Link) -> Link | None:
     return clean
 
 
+def _functions_there(
+    links: Iterable[Any],
+) -> dict[Hashable, list[list[tuple[str, str]]]]:
+    """Return what the links with the same identity do."""
+    found: dict[Hashable, list[list[tuple[str, str]]]] = {}
+    for link in links:
+        if _link_identity(link) is not None:
+            found.setdefault(_identity_key(link), []).append(_functions(link))
+    return found
+
+
 def merge_links(
     current: Iterable[Any],
     saved: Iterable[Link],
@@ -294,12 +316,14 @@ def merge_links(
     Returns the links, what was added and what is left to the user.
     """
     merged = list(current)
+    # What the links to each button do that are there already.
+    there = _functions_there(merged)
     changes: dict[str, str] = {}
     manual: dict[str, str] = {}
     for link in saved:
         key = link_key(link)
-        same = [m for m in merged if _link_identity(m) == _link_identity(link)]
-        if any(_functions(m) == _functions(link) for m in same):
+        same = there.get(_identity_key(link))
+        if same and _functions(link) in same:
             continue
         if (clean := _clean_link(link)) is None:
             manual[key] = tr(
@@ -314,6 +338,7 @@ def merge_links(
             )
         else:
             merged.append(clean)
+            there[_identity_key(clean)] = [_functions(clean)]
             changes[key] = tr(
                 "{describe_link}: add", describe_link=describe_link(clean, labels, side)
             )
@@ -333,10 +358,16 @@ def remove_links(
     the function a rocker had, is what an undo brings back and no change to report.
     Returns the links, what was removed and what is left to the user.
     """
-    left = list(current)
+    current = list(current)
     added = list(added)
     old = Counter(map(link_key, before))
-    count = Counter(map(link_key, left))
+    keys = [link_key(link) for link in current]
+    # How often each link is left, by what it has in common with others.
+    left: dict[Hashable, Counter[str]] = {}
+    for link, key in zip(current, keys, strict=True):
+        left.setdefault(_identity_key(link), Counter())[key] += 1
+    gone: Counter[str] = Counter()
+    count = Counter(keys)
     count.subtract(old)
     # One that is there more often than that was linked by hand since.
     more = count - Counter(map(link_key, added))
@@ -345,22 +376,29 @@ def remove_links(
     for link in added:
         key = link_key(link)
         name = describe_link(link, labels, side)
+        alike = left.get(_identity_key(link), Counter())
         if count[key] > 0 and key not in more:
-            left.remove(next(m for m in left if link_key(m) == key))
+            gone[key] += 1
+            alike[key] -= 1
             count[key] -= 1
             changes[f"remove {key}"] = tr("{describe_link}: remove", describe_link=name)
         elif key in more or any(
-            _link_identity(m) == _link_identity(link)
-            and link_key(m) != key
-            and link_key(m) not in old
-            for m in left
+            number > 0 and other != key and other not in old
+            for other, number in alike.items()
         ):
             manual[f"remove {key}"] = tr(
                 "{describe_link} was changed since it was added, please remove it "
                 "by hand.",
                 describe_link=name,
             )
-    return left, changes, manual
+    stay = []
+    for link, key in zip(current, keys, strict=True):
+        # The first ones of several that are the same.
+        if gone[key]:
+            gone[key] -= 1
+        else:
+            stay.append(link)
+    return stay, changes, manual
 
 
 def edited_links(
@@ -480,6 +518,7 @@ def swap_links(
     change is that of the new link, as if it was added.
     """
     current = list(current)
+    there = _functions_there(current)
     left: list[Any] = []
     changes: dict[str, str] = {}
     manual: dict[str, str] = {}
@@ -506,8 +545,8 @@ def swap_links(
             )
             continue
         moved = {**clean, "deviceId": new}
-        same = [m for m in current if _link_identity(m) == _link_identity(moved)]
-        if any(_functions(m) != _functions(moved) for m in same):
+        same = there.get(_identity_key(moved), [])
+        if same and any(functions != _functions(moved) for functions in same):
             left.append(link)
             manual[link_key(link)] = tr(
                 "{describe_link} is already linked with other values, "
@@ -644,12 +683,15 @@ async def async_plan(
     label: str | None = None,
     labels: Labels | None = None,
     skip: Mapping[str, str] | None = None,
+    known: Collection[str] | None = None,
 ) -> DevicePlan:
     """Compare one device with the backup; reads only.
 
     ``present`` is the device object the gateway lists now. ``written`` names
     the settings that a restore has just written. Parts in ``skip`` are open
-    already: they are not asked again, their reason is kept.
+    already: they are not asked again, their reason is kept. ``known`` are the IDs of
+    the devices that the gateway or Home Assistant knows, if the links come from a
+    backup.
     """
     raw_id = str(present["deviceId"])
     plan = DevicePlan(raw_id, label or saved.name or raw_id, labels or {})
@@ -698,7 +740,7 @@ async def async_plan(
         if "settings" not in plan.open:
             await _plan_parameters(coordinator, saved, plan, written)
         if "links" not in plan.open:
-            await _plan_links(coordinator, saved, plan)
+            await _plan_links(coordinator, saved, plan, known)
         plan.links_first = saved.edit is not None and bool(saved.edit.add)
         if (
             saved.edit is not None
@@ -883,12 +925,15 @@ async def _read_links(
 ) -> dict[str, list[Any]] | None:
     """Return the links as the device holds them, nothing left out.
 
-    A side the device does not name is missing. None if the answer is not a table.
+    A side the device does not name is missing. None if the answer is not a table, or
+    one with more links than any device can hold.
     """
     document = await coordinator.async_get_device_link_tables(raw_id, mask=False)
     block: Any = as_object(document.get("linkTables"))
     read = {side: block[side] for side in SIDES if side in block}
-    if not read or not all(isinstance(links, list) for links in read.values()):
+    if not read or not all(
+        isinstance(links, list) and len(links) <= MAX_LINKS for links in read.values()
+    ):
         return None
     return read
 
@@ -922,8 +967,30 @@ async def _is_shortened(
     )
 
 
+def _note_strangers(
+    plan: DevicePlan, added: Iterable[Link], known: Collection[str]
+) -> None:
+    """Warn of a transmitter that only a backup names.
+
+    Its ID is cut off: one that could be a gateway is hidden in the other texts.
+    """
+    strangers = {link["deviceId"].upper() for link in added} - {*known}
+    if strangers:
+        plan.notes.append(
+            tr(
+                "Neither the gateway nor Home Assistant knows these buttons or "
+                "sensors: {names}. Once linked, they control this device directly by "
+                "radio. Only go on if you know them.",
+                names=", ".join(f"…{key[-4:]}" for key in sorted(strangers)),
+            )
+        )
+
+
 async def _plan_links(
-    coordinator: OpusGreenNetCoordinator, saved: SavedDevice, plan: DevicePlan
+    coordinator: OpusGreenNetCoordinator,
+    saved: SavedDevice,
+    plan: DevicePlan,
+    known: Collection[str] | None = None,
 ) -> None:
     remove = saved.undo.remove if saved.undo else {}
     before = saved.undo.links if saved.undo else {}
@@ -973,6 +1040,8 @@ async def _plan_links(
         links, added, unclear = merge_links(left, add[side], plan.labels, side)
         changes |= added
         manual |= unclear
+        if known is not None and side == "inbound":
+            _note_strangers(plan, links[len(left) :], known)
         if (
             saved.edit is not None
             and changes

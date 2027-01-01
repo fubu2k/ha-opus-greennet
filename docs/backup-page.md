@@ -301,6 +301,10 @@ you delete them there. Deleting a backup on the page leaves its copy.
 
 After a change of the password the copies get the new one too. If Home Assistant itself is
 later set back to a state from before that change, the copies keep the newer password.
+Where Home Assistant has no note of a copy, for example because the storage was added again
+under another name, it cannot tell which password is the newer one. The page then names the
+file and counts it as not copied. If the password here is the right one, delete the file on
+the storage; it is then copied again.
 
 **Bring back from there** lists the backups that are only on the storage and copies one
 back under its old name. It works on a fresh installation as well: set up the storage,
@@ -866,7 +870,7 @@ article number, product status, device ID, last message and signal strength at t
 of the backup, settings, links and your note. The same rules apply to what is left out. The file is made for Excel: a German
 page writes semicolons, an English one commas. Device IDs, and names that Excel would take
 for a number or a date, are written as `="05…"`; another program may show that as it is. A name that begins
-like a formula gets an apostrophe in front.
+like a formula gets an apostrophe in front, also behind a comma or semicolon in it.
 
 Both files are named after the day of the backup and the gateway as it is called in
 Home Assistant, for example `2026-12-24_Opus-GreenNet-C3D4_Emergency-sheet.pdf` and
@@ -913,7 +917,13 @@ In the list these backups are tagged **before writing**, and their file name hol
 You can delete them yourself at any time, but then there is no undo.
 One that is uploaded stays an undo backup only if its file name still holds `-before`,
 and the page then warns that it was uploaded: an undo removes links and overwrites what
-exists, which a restore never does. Renamed, it is a normal backup of those devices.
+exists, which a restore never does. An uploaded gateway backup without `-before` in its name
+is restored like a normal backup of those devices. One of Home Assistant stays an undo under
+any name; the warning then appears as soon as it is open.
+
+A backup of a gateway can also name a button or sensor that neither the gateway nor Home
+Assistant knows. The check then says so and marks its name with "(according to the
+backup)": once linked, it controls the device directly by radio. Only go on if you know it.
 
 **Gateway.** The backup holds only the devices that were written to, with the values
 the check has read. Like every gateway backup it is encrypted for your keys and
@@ -986,6 +996,9 @@ written and set back. Everything else was tested with the simulated gateway only
   **Check** again before writing.
 - A file that is not an encrypted gateway backup or a Home Assistant backup is refused
   on upload.
+- So is a file with more than any installation holds: over 200 gateways, 5,000 devices in
+  a gateway, 500 links in one direction of a device, 50,000 entries in a list or
+  3 million values in all.
 - A damaged Home Assistant backup is refused on upload. One already in the folder
   is listed with its error, the other backups stay usable. An encrypted one is refused
   if its signature does not fit, see [below](#every-backup-is-checked).

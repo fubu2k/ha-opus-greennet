@@ -550,8 +550,12 @@ const GERMAN = {
     "Diese Sicherung hat die Seite direkt vor einem Zurückspielen gemacht. Rückgängig machen setzt zurück, was dabei geändert wurde. Prüfen zeigt dir zuerst, was das ist.",
   "What the restore created is not deleted. What it changed is set back, also if you changed it again since.":
     "Was beim Zurückspielen neu angelegt wurde, wird nicht gelöscht. Was dabei geändert wurde, wird zurückgesetzt, auch wenn du es seitdem noch einmal geändert hast.",
+  "The log is too long to show every step. What is missing there is only counted here.":
+    "Das Protokoll ist zu lang, um jeden Schritt zu zeigen. Was dort fehlt, ist hier nur gezählt.",
   "The restore did not finish. Undo therefore sets back everything that is different now, also what you changed yourself since.":
     "Das Zurückspielen lief nicht bis zum Ende. Rückgängig machen setzt darum alles zurück, was jetzt anders ist, auch was du seitdem selbst geändert hast.",
+  "Undo sets back what a restore changed. The check first shows you what that is.":
+    "Rückgängig machen setzt zurück, was beim Zurückspielen geändert wurde. Prüfen zeigt dir zuerst, was das ist.",
   "This was added since and stays. Delete it by hand if you do not need it:":
     "Das kam seitdem dazu und bleibt. Lösche es von Hand, wenn du es nicht brauchst:",
   "This file was uploaded. Undo it only if you downloaded it from this page yourself: unlike a restore, an undo also removes links and overwrites what exists.":
@@ -590,7 +594,7 @@ const badge = (name, tone = "", small = false) =>
 /** Language of the page: German, or English for everyone else. */
 const shared = { german: false, locale: {} };
 
-const t = (text, values = {}) => ((shared.german && GERMAN[text]) || text)
+const t = (text, values = {}) => ((shared.german && Object.hasOwn(GERMAN, text) && GERMAN[text]) || text)
   .replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
 
 const languageQuery = () => new URLSearchParams({ language: shared.locale.language });

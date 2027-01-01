@@ -506,11 +506,12 @@ def _contents(backup: dict[str, Any]) -> dict[str, list[str]]:
         "script": tr("Scripts"),
         "scene": tr("Scenes"),
     }
+    areas = ha_engine.area_names(backup)
     result = {
         "Gateways": names("gateways", "title"),
         tr("Devices"): sorted(
             (
-                ha_engine.device_title(device, ha_engine.area_names(backup))
+                ha_engine.device_title(device, areas)
                 for device in backup.get("devices") or []
             ),
             key=str.casefold,

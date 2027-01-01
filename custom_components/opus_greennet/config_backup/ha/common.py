@@ -209,6 +209,11 @@ def say(text: str = "") -> None:
         sink(text)
 
 
+def one_line(text: str) -> str:
+    """Return a text without line breaks: a name from a file can hold many."""
+    return " ".join(text.splitlines())
+
+
 def entity_domain(entity_id: str) -> str:
     """Return the domain part of an entity ID."""
     return entity_id.split(".", 1)[0]
@@ -387,14 +392,23 @@ GENERATED_TITLE_RE = re.compile(
 )
 
 
+GATEWAY_ID_RE = re.compile(r"[0-9A-F]{8}", re.IGNORECASE)
+
+
 def gateway_ids(backup: dict[str, Any]) -> set[str]:
-    """Return the IDs of the saved gateways, to keep them off the page."""
+    """Return the IDs of the saved gateways, to keep them off the page.
+
+    Only what has the form of one: any other text from a file would be hidden as
+    well, such as the name of an action.
+    """
     found = set()
     for gateway in backup.get("gateways") or []:
         for part in GENERATED_TITLE_RE.findall(str(gateway.get("title"))):
             if len(part) > 4:
                 found.add(part)
-        if isinstance(prefix := gateway.get("prefix"), str) and prefix:
+        if isinstance(prefix := gateway.get("prefix"), str) and GATEWAY_ID_RE.fullmatch(
+            prefix
+        ):
             found.add(prefix)
     return found
 
@@ -644,7 +658,7 @@ class Report:
     def action(self, kind: str, text: str) -> None:
         """Record a change."""
         # No mark yet: it is said before it is tried.
-        say(f"  {text}")
+        say(f"  {one_line(text)}")
         self.counts[kind] = self.counts.get(kind, 0) + 1
         self.steps.append(f"{kind}: {text}")
 
@@ -656,16 +670,16 @@ class Report:
 
     def info(self, text: str) -> None:
         """Print a note."""
-        say(f"  {text}")
+        say(f"  {one_line(text)}")
 
     def todo(self, text: str) -> None:
         """Record something the user has to do by hand."""
-        say(f"  {WARN}{text}")
+        say(f"  {WARN}{one_line(text)}")
         self.manual.append(text)
 
     def error(self, text: str) -> None:
         """Record a failure."""
-        say(f"  {BAD}{text}")
+        say(f"  {BAD}{one_line(text)}")
         self.errors.append(text)
 
     def summary(self) -> None:
