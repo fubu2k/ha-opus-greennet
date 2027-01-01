@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import pytest
+from aiohttp import web
 from homeassistant import config_entries
 from homeassistant.const import EVENT_HOMEASSISTANT_CLOSE
 from homeassistant.core import HomeAssistant
@@ -715,3 +716,24 @@ async def test_the_notice_follows_a_name_with_an_umlaut(
 def test_a_name_that_cannot_be_connected_has_no_form() -> None:
     assert connected_name(" GW.home ") == "gw.home"
     assert connected_name("bad host/name") == ""
+
+
+async def test_a_long_header_is_read_as_by_home_assistant(hass: HomeAssistant) -> None:
+    async def answer(_request: web.Request) -> web.Response:
+        return web.Response(headers={"X-Long": "a" * 20_000})
+
+    app = web.Application()
+    app.router.add_get("/", answer)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    try:
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        for session in (async_get_clientsession(hass), async_get_basic_session(hass)):
+            async with session.get(f"http://127.0.0.1:{_port(runner)}/") as got:
+                assert len(got.headers["X-Long"]) == 20_000
+    finally:
+        await runner.cleanup()
+
+
+def _port(runner: web.AppRunner) -> int:
+    return runner.addresses[0][1]

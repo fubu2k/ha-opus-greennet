@@ -94,6 +94,8 @@ def create_checked_session(
         connector=aiohttp.TCPConnector(
             resolver=_CheckedResolver(resolve), use_dns_cache=False, limit=0
         ),
+        max_line_size=MAX_HEADER_SIZE,
+        max_field_size=MAX_HEADER_SIZE,
         headers={"User-Agent": user_agent},
     )
 
@@ -134,6 +136,8 @@ MAX_GATEWAY_CODE_DIGITS: Final = 9
 MAX_DOCUMENT_SIZE: Final = 8 * 1024 * 1024
 # Upper bound for the body of one ordinary (non-stream) response.
 MAX_RESPONSE_SIZE: Final = MAX_DOCUMENT_SIZE
+# As in the sessions of Home Assistant; the default of aiohttp is 8190 bytes.
+MAX_HEADER_SIZE: Final = 64 * 1024
 _READ_CHUNK_SIZE: Final = 64 * 1024
 
 _STREAM_PATH: Final = "/devices/stream"
