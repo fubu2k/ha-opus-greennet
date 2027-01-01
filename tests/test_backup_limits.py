@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from time import process_time
+from time import process_time, sleep
 from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.opus_greennet.config_backup import gateway_engine, ha_engine
+from custom_components.opus_greennet.config_backup import (
+    gateway_engine,
+    ha_engine,
+    store,
+)
 from custom_components.opus_greennet.config_backup.manager import BackupManager
 from custom_components.opus_greennet.config_backup.manager_parts.common import _masked
 from custom_components.opus_greennet.config_backup.store import BackupStore
@@ -111,3 +116,106 @@ def test_many_gateways_do_not_hold_up_the_list(tmp_path: Path) -> None:
         patch.setattr(ha_engine, "gateway_ids", counted)
         (listed,) = files.describe_all()
     assert listed["gateways"] == ["a"] * 200 and calls == 1
+
+
+def _gateway(**values: Any) -> dict[str, Any]:
+    device = {"deviceId": "05000001", "eeps": [{"eep": "D2-01-00"}]}
+    return {
+        "format": gateway_engine.FORMAT_NAME,
+        "version": gateway_engine.FORMAT_VERSION,
+        "devices": [device],
+    } | values
+
+
+LINK = {"deviceId": "FEF70CE8", "eep": "F6-02-01"}
+TOO_MANY = {"linkTables": {"inbound": [LINK] * 501}}
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [
+        {"gateways": [{"title": "a"}] * 201},
+        {"blueprints": [{"domain": "script", "path": "a.yaml"}] * 50_001},
+        {"warnings": [""] * 50_001},
+        {"areas": [{"area_id": "a", "name": "a" * 10_001}]},
+        {"gateways": [{"title": "a", "prefix": "a" * 10_001}]},
+        {"more": [{}] * 1_500_000},
+    ],
+    ids=["gateways", "blueprints", "warnings", "name", "prefix", "values"],
+)
+def test_a_file_with_more_than_any_installation_is_refused(
+    tmp_path: Path, odd: dict[str, Any]
+) -> None:
+    files = BackupStore(tmp_path / "backups")
+    with pytest.raises(store.BackupFileError):
+        files.import_file(_file(**odd))
+    assert files.describe_all() == []
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [
+        {"devices": [{"deviceId": "05000001", **TOO_MANY}]},
+        {"radio_reads": {"05000001": {"linkTables": TOO_MANY}}},
+        {
+            "undo": {
+                "devices": {"05000001": {"links": {"inbound": {"added": [LINK] * 501}}}}
+            }
+        },
+        {"devices": [{"deviceId": "05000001", "friendlyId": "a" * 10_001}]},
+        {"devices": [{"deviceId": "05000001"}] * 5001},
+        {"more": [{}] * 1_500_000},
+    ],
+    ids=["links", "read", "undo", "name", "devices", "values"],
+)
+def test_a_gateway_backup_with_more_than_any_gateway_is_refused(
+    odd: dict[str, Any],
+) -> None:
+    with pytest.raises(store.BackupFileError):
+        store.check_plain("gateway", json.dumps(_gateway(**odd)).encode())
+
+
+def test_a_large_installation_stays_readable(tmp_path: Path) -> None:
+    """Far beyond 500 devices with full link tables, notes and long names."""
+    name = "Ein sehr langer Name " * 20
+    table = {"inbound": [LINK] * 64, "outbound": [LINK] * 64}
+    devices = [
+        {"deviceId": f"{n:08X}", "friendlyId": name, "linkTables": table}
+        for n in range(1000)
+    ]
+    reads = {d["deviceId"]: {"linkTables": {"linkTables": table}} for d in devices}
+    store.check_plain(
+        "gateway", json.dumps(_gateway(devices=devices, radio_reads=reads)).encode()
+    )
+    files = BackupStore(tmp_path / "backups")
+    fields = {f"field_{n}": n for n in range(20)}
+    files.import_file(
+        _file(
+            gateways=[{"title": name}] * 20,
+            devices=[{"id": str(n), "keys": [], "name": name} for n in range(5000)],
+            entities=[{"entity_id": f"light.a{n}", **fields} for n in range(20_000)],
+        )
+    )
+    (listed,) = files.describe_all()
+    assert listed["counts"]["entities"] == 20_000
+
+
+def test_only_one_reads_the_files_for_the_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Page and sensors ask at once; each would keep all of a file in memory."""
+    files = BackupStore(tmp_path / "backups")
+    files.import_file(_file())
+    parse = store.parse_ha_backup
+    calls = 0
+
+    def slow(data: bytes) -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        sleep(0.1)
+        return parse(data)
+
+    monkeypatch.setattr(store, "parse_ha_backup", slow)
+    with ThreadPoolExecutor(4) as pool:
+        listed = list(pool.map(lambda _: files.describe_all(), range(4)))
+    assert calls == 1 and all(one == listed[0] != [] for one in listed)
