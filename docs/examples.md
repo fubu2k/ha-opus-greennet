@@ -36,7 +36,9 @@ through the Marketplace.
   in a row.
 - **Window handle, notification.** Runs your notification actions when the
   handle is tilted or open, optionally only after it stayed there for a while.
-  Unknown and unavailable positions do nothing.
+  Unknown and unavailable positions do nothing. A short gateway outage does
+  not interrupt the waiting time. A handle found tilted or open after an outage
+  or a restart starts it anew.
 - **Window handle, blinds move up.** Opens the chosen blinds when the handle is
   tilted or open, for example to keep the way free at a balcony door. Blinds
   that are already completely open get no command. If one blind does not

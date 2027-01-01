@@ -275,6 +275,79 @@ async def test_tilted_window_handle_sends_the_notification(
     assert len(messages) == 1
 
 
+_HANDLE = "sensor.window_handle_position"
+
+
+async def _handle_waits(hass: HomeAssistant) -> list[ServiceCall]:
+    """Notify about a handle that stays tilted for a second."""
+    messages = _record(hass, "persistent_notification", "create")
+    await _use(
+        hass,
+        "window_handle_notification.yaml",
+        {"handle_sensor": _HANDLE, "stays_for": {"seconds": 1}},
+    )
+    return messages
+
+
+async def test_a_short_outage_does_not_hide_a_window_left_tilted(
+    hass: HomeAssistant,
+) -> None:
+    hass.states.async_set(_HANDLE, "closed")
+    messages = await _handle_waits(hass)
+    hass.states.async_set(_HANDLE, "tilted")
+    await _settle()
+    hass.states.async_set(_HANDLE, "unavailable")
+    await asyncio.sleep(0.8)
+    assert not messages
+    hass.states.async_set(_HANDLE, "tilted")
+    await _settle()
+    assert len(messages) == 1
+
+    # Another outage does not send it again.
+    hass.states.async_set(_HANDLE, "unavailable")
+    await _settle()
+    hass.states.async_set(_HANDLE, "tilted")
+    await asyncio.sleep(1.2)
+    assert len(messages) == 1
+
+    hass.states.async_set(_HANDLE, "closed")
+    await _settle()
+    hass.states.async_set(_HANDLE, "tilted")
+    await asyncio.sleep(1.2)
+    assert len(messages) == 2
+    hass.states.async_set(_HANDLE, "closed")
+    await _settle()
+
+
+@pytest.mark.parametrize("after", ["closed", "open"])
+async def test_a_window_closed_within_the_waiting_time_sends_nothing(
+    hass: HomeAssistant, after: str
+) -> None:
+    hass.states.async_set(_HANDLE, "closed")
+    messages = await _handle_waits(hass)
+    hass.states.async_set(_HANDLE, "tilted")
+    await _settle()
+    hass.states.async_set(_HANDLE, "unavailable")
+    await _settle()
+    hass.states.async_set(_HANDLE, after)
+    await asyncio.sleep(1.2)
+    assert not messages
+
+
+async def test_a_window_tilted_during_an_outage_is_noticed_after_it(
+    hass: HomeAssistant,
+) -> None:
+    hass.states.async_set(_HANDLE, "unavailable")
+    messages = await _handle_waits(hass)
+    hass.states.async_set(_HANDLE, "tilted")
+    await _settle()
+    assert not messages
+    await asyncio.sleep(1)
+    assert len(messages) == 1
+    hass.states.async_set(_HANDLE, "closed")
+    await _settle()
+
+
 async def test_opened_window_handle_moves_only_blinds_that_are_not_fully_open(
     hass: HomeAssistant,
 ) -> None:
