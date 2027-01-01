@@ -632,11 +632,20 @@ async def test_the_session_offers_only_checked_addresses_to_a_connection(
     session = async_get_basic_session(hass)
     assert async_get_basic_session(hass) is session
     resolve = session.connector._resolver.resolve
-    with _resolves("192.168.1.5", "8.8.8.8", "fe80::1%2", "2001:4860:4860::8888"):
+    # fd12:3456:789a:20::5 is a private address in another VLAN: Home Assistant
+    # is not attached to its network.
+    with _resolves(
+        "192.168.1.5",
+        "8.8.8.8",
+        "fe80::1%2",
+        "fd12:3456:789a:20::5",
+        "2001:4860:4860::8888",
+    ):
         found = await resolve("opusshgw.local", 8080)
     assert [(entry["host"], entry["port"], entry["family"]) for entry in found] == [
         ("192.168.1.5", 8080, socket.AF_INET),
         ("fe80::1%2", 8080, socket.AF_INET6),
+        ("fd12:3456:789a:20::5", 8080, socket.AF_INET6),
     ]
     for addresses in ((), ("8.8.8.8",)):
         with _resolves(*addresses), pytest.raises(OSError, match="local network"):
