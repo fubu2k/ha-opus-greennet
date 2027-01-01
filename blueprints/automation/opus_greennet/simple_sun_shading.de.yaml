@@ -636,12 +636,20 @@ actions:
 
   # ── 5. Close to the shading position ───────────────────────────────────
   # From here on this run owns the shading: it knows the start position.
+  # Without an answer the blind may move all the same. So the drive is watched in
+  # any case, and the command is never sent a second time.
+  - variables:
+      answered: false
   - alias: "Rollladen auf die Beschattungs-Position fahren"
-    action: cover.set_cover_position
-    target:
-      entity_id: !input cover
-    data:
-      position: "{{ shade | int }}"
+    continue_on_error: true
+    sequence:
+      - action: cover.set_cover_position
+        target:
+          entity_id: !input cover
+        data:
+          position: "{{ shade | int }}"
+      - variables:
+          answered: true
 
   # ── 6. Watch the drive: a door that opens, or a press ──────────────────
   - alias: "Fahrt beobachten: auf das Ziel, eine offene Tür oder einen Tastendruck warten"
@@ -683,6 +691,13 @@ actions:
         value_template: "{{ after.paused }}"
     then:
       - stop: "Heute pausiert: Handbedienung während der Fahrt erkannt. Es wird nichts mehr gefahren."
+
+  - alias: "Keine Antwort, und der Rollladen steht nicht in der Beschattungsposition"
+    if:
+      - condition: template
+        value_template: "{{ not answered and not after.arrived }}"
+    then:
+      - stop: "Der Befehl zum Schließen schlug fehl, und der Rollladen steht nicht in der Beschattungsposition. Es wird nichts weiter bewegt."
 
   # ── 7. Shading is active: wait until it ends ───────────────────────────
   # One round: wait for a reason to end, wait for the confirmation time, look

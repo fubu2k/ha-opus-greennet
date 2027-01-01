@@ -46,7 +46,8 @@ through the Marketplace.
   `sun.sun`), outside temperature and outside brightness. At least one
   condition must be on. Every selected door or window contact must report closed.
   If a contact opens or becomes unknown or unavailable during automatic
-  closing, the automation requests a stop and skips the return trip.
+  closing, the automation requests a stop and skips the return trip. This also
+  applies when the closing command was not answered; it is never sent twice.
   The request cannot guarantee a physical stop or prevent a lockout. A
   press on the chosen rocker pauses the automation until the end of the day:
   no drive at midnight, no return drive, no recovery drive. After the

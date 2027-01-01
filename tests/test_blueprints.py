@@ -831,6 +831,39 @@ async def test_shading_waits_for_confirmed_closed_contact(
     assert sent == [30]
 
 
+@pytest.mark.parametrize(
+    "name", ["simple_sun_shading.yaml", "simple_sun_shading.de.yaml"]
+)
+@pytest.mark.parametrize("moves", [True, False])
+async def test_a_lost_answer_does_not_end_the_watch_over_the_door(
+    hass: HomeAssistant, name: str, moves: bool
+) -> None:
+    """The blind may move although the command reports an error."""
+    door = "binary_sensor.door"
+    hass.states.async_set(door, "off")
+    await _shading_setup(hass, name, 80, door_contacts=[door])
+    calls: list[str] = []
+
+    async def drive(call: ServiceCall) -> None:
+        calls.append(call.service)
+        if call.service == "set_cover_position":
+            if moves:
+                hass.states.async_set(
+                    "cover.blind", "closing", {"current_position": 60}
+                )
+            raise HomeAssistantError("no answer")
+
+    hass.services.async_register("cover", "set_cover_position", drive)
+    hass.services.async_register("cover", "stop_cover", drive)
+    _bright(hass, "30000")
+    await wait_until(lambda: calls == ["set_cover_position"])
+    hass.states.async_set(door, "on")
+    await _settle()
+    _bright(hass, "100")
+    await _settle()
+    assert calls == ["set_cover_position", "stop_cover"]
+
+
 async def test_sun_shading_neither_closes_fully_nor_raises_a_closed_blind(
     hass: HomeAssistant,
 ) -> None:
