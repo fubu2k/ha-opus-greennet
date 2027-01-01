@@ -21,7 +21,7 @@ backup, and a bar shows how many devices are done where the job counts them. **A
 switches all of that off for this browser; it is on by default. Whoever asked the
 system for less motion sees none either way.
 
-Whoever begins finds **First steps** on **Start**: set a password, make the first
+Whoever begins finds **First steps** at the top of **Start**: set a password, make the first
 backup, switch on the automatic one, assign the devices to rooms. What is done gets a
 tick. The list is gone for good once everything is done or you press **Hide**; Home
 Assistant keeps that for each user.
