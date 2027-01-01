@@ -2015,3 +2015,12 @@ def test_the_page_has_a_text_for_every_result() -> None:
     script = CHECK_FILE.read_text(encoding="utf-8")
     for result in FindResult:
         assert len(re.findall(rf"\b{result.value}: [\"`{{(]", script)) >= 2, result
+
+
+def test_the_question_waits_for_the_open_card() -> None:
+    """While the card is closed nothing in it takes the focus or comes into sight."""
+    script = CHECK_FILE.read_text(encoding="utf-8")
+    opened = script.split('card.addEventListener("toggle"', 1)[1].split("});", 1)[0]
+    assert "if (card.open && asks) this._askToFind(key);" in opened
+    assert "asks = this._filter === FIND && !card.open" in script
+    assert script.count("this._askToFind(key)") == 3
