@@ -27,7 +27,7 @@ from homeassistant.util import dt as dt_util
 from ..const import DOMAIN, ISSUE_DATA_CONFIG_ENTRY_ID
 from ..stores import Store
 from .errors import ChangedMeanwhileError, JobError, sendable
-from .fingerprint import Changes, Fingerprint, fingerprint, merge
+from .fingerprint import Changes, Fingerprint, device_count, fingerprint, merge
 from .gateway_engine import (
     GatewayError,
     GatewayOfflineError,
@@ -395,7 +395,7 @@ class AutomaticBackup:
         fullest = await self._async_fullest(known)
         if fullest is None and last is not None:
             # Noted by a version that did not count the devices.
-            fullest = _fullest(None, known["backup_id"], len(last["devices"]), True)
+            fullest = _fullest(None, known["backup_id"], device_count(last), True)
         merge(last, now)
         gaps = any(device["carried"] for device in now["devices"].values())
         data["gateways"][entry_id] = {
@@ -408,9 +408,7 @@ class AutomaticBackup:
             # Complete, but an earlier one holds something this one lacks.
             "gaps": [*known.get("gaps", []), *([backup_id] if gaps else [])],
             "made": [*known["made"], *([backup_id] if automatic else [])],
-            "fullest": _fullest(
-                fullest, backup_id, len(now["devices"]), not incomplete
-            ),
+            "fullest": _fullest(fullest, backup_id, device_count(now), not incomplete),
         }
         await self._store.async_save(data)
         await self.async_tell_kept()
@@ -467,7 +465,7 @@ class AutomaticBackup:
                     "gateway": self._manager.masked(titles[entry_id]),
                     "backup": full["backup_id"],
                     "before": str(full["devices"]),
-                    "now": str(len(known["fingerprint"]["devices"])),
+                    "now": str(device_count(known["fingerprint"])),
                 },
             )
 
