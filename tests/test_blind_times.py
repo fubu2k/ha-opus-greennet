@@ -15,14 +15,21 @@ import pytest
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.auth.models import User
 from homeassistant.components.frontend import DATA_PANELS
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryState,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.dispatcher import (
+    async_dispatcher_connect,
+    async_dispatcher_send,
+)
 from homeassistant.setup import async_setup_component
 
 from custom_components.opus_greennet import blind_times, coordinator
@@ -724,7 +731,7 @@ async def test_a_stop_is_not_repeated_into_the_next_run(
     session.phase = Phase.READY
     await times.async_run(session.number, "up")
     gateway.requests.clear()
-    assert not await times._async_send_stop(session)
+    assert await times._async_send_stop(session) is measuring.StopResult.FAILED
     assert _commands(gateway) == []
 
 
@@ -1274,7 +1281,7 @@ def test_the_page_has_both_languages_for_every_code() -> None:
     codes |= set(re.findall(r'return "(\w+)"$', source, re.MULTILINE))
     codes -= {"blind", "home_assistant"}
     notices = set(re.findall(r'_async_stop\(session, "(\w+)"\)', source))
-    notices |= {"stop_failed", "sent_late", "save_failed", "changed"}
+    notices |= {"stop_failed", "moved", "sent_late", "save_failed", "changed"}
     outcomes = {"saved", "cancelled", "idle", "interrupted", "extend_failed"}
     outcomes |= {"not_read", "limit_too_short", "disk"}
     assert {"busy", "write_access"} <= codes
@@ -1638,3 +1645,93 @@ async def test_a_travel_time_set_by_somebody_else_stays(
     gateway.status.clear()
     await times.async_restore(entry.entry_id, BLIND)
     assert _stored(gateway)["verticalMovementTime"] == 30
+
+
+# -- something else moves the blind --------------------------------------------
+
+
+@pytest.mark.parametrize("end", ["no tap", "cancelled", "reloaded"])
+async def test_a_run_of_somebody_else_is_not_stopped(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    times: BlindTimes,
+    session: Session,
+    gateway: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+    end: str,
+) -> None:
+    """A blind that opens because of wind must not be stopped on its way."""
+    if end == "no tap":
+        monkeypatch.setattr(measuring, "STOP_AFTER_SECONDS", 0.2 - session.limit)
+    await times.async_run(session.number, "down")
+    await entry.runtime_data.coordinator.async_set_cover_position(BLIND, 0)
+
+    if end == "no tap":
+        await wait_until(lambda: session.phase is Phase.READY)
+        assert session.notice == "moved"
+        await times.async_cancel(session.number)
+    elif end == "cancelled":
+        await times.async_cancel(session.number)
+    else:
+        await hass.config_entries.async_reload(entry.entry_id)
+    await wait_until(lambda: session.phase is Phase.DONE)
+
+    assert _commands(gateway) == [{"position": "100"}, {"position": "0"}]
+    assert session.notice is None
+    assert _stored(gateway)["verticalMovementTime"] == OLD["verticalMovementTime"]
+
+
+async def test_the_stop_button_stops_any_run(
+    entry: ConfigEntry, times: BlindTimes, session: Session, gateway: FakeGateway
+) -> None:
+    await times.async_run(session.number, "down")
+    await entry.runtime_data.coordinator.async_set_cover_position(BLIND, 0)
+    await times.async_stop(session.number)
+    assert session.notice == "stopped"
+    assert _commands(gateway)[-1] == {"stop": "true"}
+
+
+async def test_a_command_that_passes_a_waiting_stop_is_not_stopped(
+    entry: ConfigEntry, times: BlindTimes, session: Session, gateway: FakeGateway
+) -> None:
+    """The stop of a cancelled measuring looks again when its turn comes."""
+    await times.async_run(session.number, "down")
+    gateway.delays[STATE] = 0.1
+    opening = asyncio.ensure_future(
+        entry.runtime_data.coordinator.async_set_cover_position(BLIND, 0)
+    )
+    await asyncio.sleep(0)
+    await times.async_cancel(session.number)
+    await opening
+    assert _commands(gateway) == [{"position": "100"}, {"position": "0"}]
+
+
+async def test_cancelling_a_run_on_its_way_to_the_gateway_still_stops_it(
+    times: BlindTimes, session: Session, gateway: FakeGateway
+) -> None:
+    gateway.delays[STATE] = 0.1
+    running = asyncio.ensure_future(times.async_run(session.number, "down"))
+    await wait_until(lambda: len(_commands(gateway)) == 1)
+    await times.async_cancel(session.number)
+    await running
+    assert _commands(gateway) == [{"position": "100"}, {"stop": "true"}]
+
+
+async def test_a_user_who_is_no_administrator_any_more_does_not_follow_the_measuring(
+    hass: HomeAssistant, gateway: FakeGateway, page: Any, admin: User
+) -> None:
+    gateway.devices = [_blind(**OLD)]
+    entry = await setup_bridge(hass, gateway)
+    times = async_blind_times(hass)
+    former = await hass.auth.async_create_user("Former", group_ids=["system-admin"])
+    async with page(former) as (call, _events):
+        known = len(times._listeners)
+        assert (await call("subscribe"))["success"]
+        assert len(times._listeners) == known + 1
+        # A changed entry is shown while the user is an administrator.
+        async_dispatcher_send(hass, SIGNAL_CONFIG_ENTRY_CHANGED, None, entry)
+        await hass.async_block_till_done()
+        assert len(times._listeners) == known + 1
+        await hass.auth.async_update_user(former, group_ids=["system-users"])
+        async_dispatcher_send(hass, SIGNAL_CONFIG_ENTRY_CHANGED, None, entry)
+        await wait_until(lambda: len(times._listeners) == known, 1)
