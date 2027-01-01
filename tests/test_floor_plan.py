@@ -1768,3 +1768,56 @@ def test_every_part_of_the_page_fetches_the_helpers_it_calls() -> None:
             if re.search(rf"(?<![\w$.]){name}\(", text)
         }
         assert called <= taken, (file.name, called - taken)
+
+
+@pytest.mark.parametrize(
+    ("name", "room", "expected"),
+    [
+        ("Deckenlicht Flur", "Flur", "Deckenlicht"),
+        ("Flur-Licht-2", "Flur", "Licht-2"),
+        ("Flur", "Flur", "Flur"),
+        ("Kellerflur", "Flur", "Kellerflur"),
+        ("Flurlicht", "Flur", "Flurlicht"),
+        ("Licht Bad", None, "Licht Bad"),
+    ],
+)
+def test_a_name_on_the_plan_leaves_out_its_room(
+    name: str, room: str | None, expected: str
+) -> None:
+    """The room stands there already, and a shorter name does not have to be cut."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    method = page_text().split("  _shortName(name, room) {", 1)[1]
+    method = method.split("\n  }\n", 1)[0]
+    script = f"""
+        const short = (name, room) => {{ {method} }};
+        console.log(JSON.stringify(short({json.dumps(name)}, {json.dumps(room)})));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    assert json.loads(done.stdout) == expected
+
+
+def test_names_of_devices_are_placed_and_never_cut() -> None:
+    """With the names switched on, most of them ended in three dots."""
+    script = page_text()
+    rules = [
+        line
+        for line in script.splitlines()
+        if ".tag .name {" in line and not line.lstrip().startswith("/*")
+    ]
+    assert rules
+    assert not [line for line in rules if "ellipsis" in line or "line-clamp" in line]
+    drawn = script.split("\n  _render() {", 1)[1].split("\n  }\n", 1)[0]
+    # Percentages take space as well, and a room that grows cannot be measured.
+    assert (
+        drawn.index("this._showLive(true);")
+        < drawn.index("this._placeNames();")
+        < drawn.index("this._grow();")
+    )
