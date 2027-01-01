@@ -6,7 +6,7 @@ from typing import Final
 
 from homeassistant.exceptions import HomeAssistantError
 
-from ..const import DOMAIN, GATEWAY_ERROR_KEYS
+from ..const import DOMAIN, GATEWAY_ERROR_KEYS, log_text
 
 # A request the gateway rejected: the general message and the messages of the
 # documented error codes. Every one of them is handled as a rejection.
@@ -20,5 +20,6 @@ def request_error(key: str, device_id: str, reason: str = "") -> HomeAssistantEr
     return HomeAssistantError(
         translation_domain=DOMAIN,
         translation_key=key,
-        translation_placeholders={"device_id": device_id, "reason": reason},
+        # The text of the error also goes into the log.
+        translation_placeholders={"device_id": log_text(device_id), "reason": reason},
     )

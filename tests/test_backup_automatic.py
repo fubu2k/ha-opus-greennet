@@ -33,6 +33,7 @@ from custom_components.opus_greennet.config_backup.fingerprint import (
     fingerprint,
     merge,
 )
+from custom_components.opus_greennet.config_backup.health import async_backup_health
 from custom_components.opus_greennet.config_backup.manager import BackupManager
 from custom_components.opus_greennet.config_backup.texts import set_language
 from custom_components.opus_greennet.const import DOMAIN
@@ -405,6 +406,17 @@ def test_month_limits_over_the_turn_of_the_year() -> None:
     assert expendable(backups, now, 1, 2) == ["2", "62"]
 
 
+def test_backups_from_a_wrong_clock_take_no_place_of_others() -> None:
+    """They come last, however late their date is."""
+    now = datetime(2027, 1, 8, 5, 30)
+    backups = _days(0, 1, 2, -3000, -3001, now=now)
+    # Three of them, and one of each month, as with any other date.
+    assert expendable(backups, now, 3, 0) == ["-3000"]
+    assert expendable(backups, now, 2, 0) == ["2", "-3000"]
+    only = _days(-3000, -3001, now=now)
+    assert expendable(only, now, 2, 0) == []
+
+
 # -- the whole way -------------------------------------------------------------
 
 
@@ -555,6 +567,70 @@ async def test_the_setting_survives_a_restart(
     off = BackupManager(hass)
     await off.automatic.async_start()
     assert off.automatic._stop_timer is None
+
+
+@pytest.mark.parametrize(
+    ("last", "due"),
+    [
+        ("2026-12-22T04:30:00+00:00", True),
+        ("2026-12-24T01:00:00+00:00", False),
+        ("2030-01-01T00:00:00+00:00", False),
+        ("2026-12-22T04:30:00", False),
+        (7, False),
+    ],
+)
+async def test_a_missed_night_is_made_up_for(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    ready: BackupManager,
+    later: Any,
+    last: Any,
+    due: bool,
+) -> None:
+    """Home Assistant was off when it should have looked."""
+    auto = ready.automatic
+    now = datetime(2026, 12, 24, 12, tzinfo=dt_util.UTC)
+    with (
+        patch.object(dt_util, "now", return_value=dt_util.as_local(now)),
+        patch.object(dt_util, "utcnow", return_value=now),
+        # Its time would already be over by the real clock.
+        patch.object(automatic, "async_track_time_change"),
+    ):
+        await auto.async_set(True, **{**KEEP, "at": "00:30"})
+        data = await auto._async_load()
+        data["last"]["time"] = last
+        await auto._store.async_save(data)
+        auto.async_stop()
+        later.reset_mock()
+        again = BackupManager(hass).automatic
+        await again.async_start()
+    assert later.call_count == due
+    if due:
+        assert later.call_args.args[1] == automatic.CATCH_UP_SECONDS
+        with patch.object(again, "_async_run", AsyncMock(return_value=[])) as run:
+            later.call_args.args[2](now)
+            await asyncio.sleep(0.05)
+        run.assert_awaited_once()
+    again.async_stop()
+
+
+async def test_a_backup_from_a_wrong_clock_is_followed_by_another(
+    gateway: FakeGateway, ready: BackupManager
+) -> None:
+    """Else the last one would have a date in the future for years."""
+    future = dt_util.now() + timedelta(days=3000)
+    with patch.object(dt_util, "now", return_value=future):
+        await ready.automatic.async_set(True, **KEEP)
+    entry_id = ready.gateways()[0]["entry_id"]
+    health = await async_backup_health(ready, entry_id)
+    assert health.gateway is None and "missing" in health.found
+
+    assert (await _night(ready))["outcome"] == "saved"
+    assert "the clock was wrong" in ready.job["lines"][0]
+    health = await async_backup_health(ready, entry_id)
+    assert health.gateway is not None and health.gateway <= dt_util.now()
+    assert "missing" not in health.found
+    assert (await _night(ready))["outcome"] == "unchanged"
 
 
 async def test_damaged_settings_switch_it_off(
@@ -908,7 +984,7 @@ async def test_half_an_emoji_in_a_name_harms_nothing(
     """The page gets its answer and the file is written."""
     await ready.automatic.async_set(True, **KEEP)
     gateway.devices[1] = _actuator("0511A003") | {"friendlyId": "Lamp \ud83d"}
-    assert (await _night(ready))["new"] == ["Lamp ?"]
+    assert (await _night(ready))["new"] == ["Lamp"]
     json.dumps(await ready.async_info(), ensure_ascii=False).encode()
     again = BackupManager(hass)
     assert (await _night(again))["outcome"] == "unchanged"
@@ -1023,6 +1099,166 @@ async def test_old_automatic_backups_go(
     assert left == {"open", "hand", "before", "unknown", "upload"}
     assert f"Old automatic backup removed: {ids['old']}" in ready.job["lines"]
     assert f"Old automatic backup removed: {ids['old']}" in caplog.text
+
+
+async def test_a_gateway_that_is_set_up_anew_keeps_its_full_backup(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    ready: BackupManager,
+) -> None:
+    """Its small backups must not push out the last one with all devices."""
+    devices = [_actuator(f"0511A{number:03d}") for number in range(1, 13)]
+    gateway.devices = devices
+    auto = ready.automatic
+    await auto.async_set(True, at="05:30", keep_last=2, keep_months=0)
+    (full,) = (backup["id"] for backup in ready.store.describe_all())
+    entry_id = ready.gateways()[0]["entry_id"]
+    issue_id = f"automatic_backups_kept_{entry_id}"
+    issues = ir.async_get(hass)
+
+    gateway.devices = devices[:11]
+    assert (await _night(ready))["outcome"] == "saved"
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
+    for count in range(1, 5):
+        gateway.devices = devices[:count]
+        assert (await _night(ready))["outcome"] == "saved"
+    assert ready.store.exists(full)
+    assert await auto.async_preview(keep_last=1, keep_months=0) == []
+    issue = issues.async_get_issue(DOMAIN, issue_id)
+    assert issue is not None
+    assert issue.translation_placeholders is not None
+    assert issue.translation_placeholders["backup"] == full
+    assert issue.translation_placeholders["before"] == "12"
+    assert issue.translation_placeholders["now"] == "4"
+
+    # Also after a restart, and until really all are back.
+    ir.async_delete_issue(hass, DOMAIN, issue_id)
+    again = BackupManager(hass)
+    await again.automatic.async_start()
+    again.automatic.async_stop()
+    assert issues.async_get_issue(DOMAIN, issue_id) is not None
+    gateway.devices = devices[:11]
+    assert (await _night(ready))["outcome"] == "saved"
+    assert ready.store.exists(full)
+    gateway.devices = devices
+    assert (await _night(ready))["outcome"] == "saved"
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
+    assert not ready.store.exists(full)
+
+
+async def test_a_list_with_gaps_does_not_count_as_full(
+    hass: HomeAssistant,  # noqa: F811
+    gateway: FakeGateway,
+    ready: BackupManager,
+) -> None:
+    """What is only known from before is not in that backup."""
+    devices = [_actuator(f"0511A{number:03d}") for number in range(1, 13)]
+    gateway.devices = devices
+    auto = ready.automatic
+    await auto.async_set(True, at="05:30", keep_last=1, keep_months=0)
+    (full,) = (backup["id"] for backup in ready.store.describe_all())
+    entry_id = ready.gateways()[0]["entry_id"]
+    # Entries without a valid ID: the missing devices can be among them.
+    some = [{**device, "location": "Kitchen"} for device in devices[:3]]
+    for listed in ([*some, {"deviceId": "", "friendlyId": "?"}], devices[:3]):
+        gateway.devices = listed
+        assert (await _night(ready))["outcome"] == "saved"
+        fullest = (await auto.async_kept())[entry_id]
+        assert (fullest["backup_id"], fullest["devices"]) == (full, 12)
+        issue = ir.async_get(hass).async_get_issue(
+            DOMAIN, f"automatic_backups_kept_{entry_id}"
+        )
+        assert issue is not None and issue.translation_placeholders is not None
+        assert issue.translation_placeholders["now"] == "3"
+    assert ready.store.exists(full)
+
+
+async def test_deleting_the_full_backup_says_the_smaller_number_is_right(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    ready: BackupManager,
+) -> None:
+    """Then old ones go again."""
+    gateway.devices = [_actuator(f"0511A{number:03d}") for number in range(1, 5)]
+    auto = ready.automatic
+    await auto.async_set(True, at="05:30", keep_last=1, keep_months=0)
+    (full,) = (backup["id"] for backup in ready.store.describe_all())
+    entry_id = ready.gateways()[0]["entry_id"]
+    # Noted by a version that did not count the devices.
+    del (await auto._async_load())["gateways"][entry_id]["fullest"]
+    gateway.devices = gateway.devices[:1]
+    assert (await _night(ready))["outcome"] == "saved"
+    assert list(await auto.async_kept()) == [entry_id]
+    issues = ir.async_get(hass)
+    issue = issues.async_get_issue(DOMAIN, f"automatic_backups_kept_{entry_id}")
+    # Goes with the entry, like its other notices.
+    assert issue is not None and issue.data == {"config_entry_id": entry_id}
+
+    await ready.async_delete(full)
+    assert await auto.async_kept() == {}
+    issue_id = f"automatic_backups_kept_{entry_id}"
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
+    gateway.devices[0]["location"] = "Kitchen"
+    assert (await _night(ready))["outcome"] == "saved"
+    assert len(ready.store.describe_all()) == 1
+
+
+async def _made(manager: BackupManager, *backups: tuple[int, str]) -> dict[str, str]:  # noqa: F811
+    """Note automatic backups, each with its day and what it lacks."""
+    data = await manager.automatic._async_load()
+    known: dict[str, Any] = {"made": [], "incomplete": [], "gaps": []}
+    ids = {}
+    for day, lacks in backups:
+        backup_id = f"gateway-202612{day:02}-053000-00{day:02}-auto"
+        manager.store.folder.mkdir(mode=0o700, exist_ok=True)
+        manager.store.path(backup_id).write_bytes(b"backup")
+        known["made"].append(backup_id)
+        if lacks:
+            known[lacks].append(backup_id)
+        known["backup_id"] = backup_id
+        ids[f"{day}{lacks}"] = backup_id
+    data["gateways"]["entry"] = known
+    return ids
+
+
+async def test_the_backup_just_made_stays_whatever_its_date(
+    hass: HomeAssistant,
+) -> None:
+    """The clock can have been set back: then it looks like the oldest one."""
+    manager = BackupManager(hass)  # noqa: F811
+    ids = await _made(manager, (20, ""), (21, ""), (2, ""))
+    auto = manager.automatic
+    assert await auto._async_gone("entry", 1, 0) == [ids["20"]]
+    data = await auto._async_load()
+    data |= {"keep_last": 1, "keep_months": 0}
+    await auto.async_tidy_up("entry")
+    assert manager.store.exists(ids["2"])
+
+
+@pytest.mark.parametrize("lacks", ["incomplete", "gaps"])
+async def test_no_complete_backup_goes_after_one_that_lacks_something(
+    hass: HomeAssistant, lacks: str
+) -> None:
+    """Only after a complete one it is certain that they are not needed."""
+    manager = BackupManager(hass)  # noqa: F811
+    auto = manager.automatic
+    some = [(1, ""), (2, ""), (3, lacks), (4, lacks)]
+    ids = await _made(manager, *some)
+    assert await auto._async_gone("entry", 1, 0) == [ids[f"3{lacks}"]]
+    ids = await _made(manager, *some, (5, ""))
+    assert await auto._async_gone("entry", 1, 0) == [
+        ids["2"],
+        ids["1"],
+        ids[f"3{lacks}"],
+    ]
+
+
+async def test_one_backup_stays_in_any_case(hass: HomeAssistant) -> None:
+    """Also if the file asks for none."""
+    auto = BackupManager(hass).automatic
+    data = {**await auto._async_load(), "keep_last": 0, "keep_months": 0}
+    auto._repair(data)
+    assert (data["keep_last"], data["keep_months"]) == (1, 0)
 
 
 async def test_the_page_switches_it(
