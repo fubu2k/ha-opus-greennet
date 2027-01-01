@@ -3448,7 +3448,7 @@ class OpusGreenNetCoordinator:
         keys = {function.get("key") for function in functions}
         if background:
             priority = PRIORITY_BACKGROUND
-        elif KEY_QUERY in keys:
+        elif KEY_QUERY in keys and not urgent:
             priority = PRIORITY_QUERY
         else:
             priority = PRIORITY_COMMAND

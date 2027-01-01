@@ -61,9 +61,7 @@ async def test_a_failure_before_the_entities_is_cleaned_up_too(
 ) -> None:
     entry = await setup_bridge(hass, gateway)
     assert await hass.config_entries.async_unload(entry.entry_id)
-    with patch.object(
-        integration, "_remove_daily_read_entities", side_effect=TypeError
-    ):
+    with patch.object(integration, "ActuatorFinder", side_effect=TypeError):
         await hass.config_entries.async_setup(entry.entry_id)
     assert entry.state is ConfigEntryState.SETUP_ERROR
     assert not _background_work(gateway)
