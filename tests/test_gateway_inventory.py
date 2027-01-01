@@ -280,7 +280,7 @@ class Pairing:
             MagicMock(),
             firmware=lambda: "2.1.002",
             require_write_access=self._require,
-            setting_lock=lambda _: asyncio.Lock(),
+            setting_turn=lambda _: asyncio.Lock(),
             get_known_ids=lambda: self.known,
             show_listed=MagicMock(),
             on_auth_refused=self._refuse,

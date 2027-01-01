@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from custom_components.opus_greennet.api import (
@@ -17,6 +19,7 @@ from custom_components.opus_greennet.api import (
     OpusAuthError,
     OpusConnectionError,
 )
+from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.coordinator import (
     SIGNAL_DEVICE_STATE_UPDATE,
     CoverRun,
@@ -225,6 +228,74 @@ async def test_a_device_is_not_deleted_while_its_settings_are_written(
         assert not gateway.requests_to("DELETE", path)
     await asyncio.gather(deleting, return_exceptions=True)
     assert len(gateway.requests_to("DELETE", path)) == 1
+
+
+type Change = Callable[[HomeAssistant, OpusGreenNetCoordinator], Awaitable[object]]
+
+CHANGES: dict[str, Change] = {
+    "parameter": lambda _, c: c.async_set_device_parameter(
+        DEVICE, "autoOffTimer", 5, step=1
+    ),
+    "times": lambda _, c: c.async_set_blind_times(DEVICE, {"autoOffTimer": 5}),
+    "repeater": lambda _, c: c.async_set_device_option(
+        DEVICE, "repeaterState", "level1"
+    ),
+    "delete": lambda _, c: c.async_delete_gateway_device(DEVICE),
+    "action": lambda hass, _: hass.services.async_call(
+        DOMAIN,
+        "set_device_configuration",
+        {
+            "device_id": DEVICE,
+            "configuration": {
+                "configuration": {"parameters": [{"key": "autoOffTimer", "value": 5}]}
+            },
+        },
+        blocking=True,
+    ),
+}
+
+
+@pytest.mark.parametrize("change", CHANGES.values(), ids=CHANGES)
+@pytest.mark.parametrize("removed", ["in Home Assistant", "on the gateway"])
+async def test_a_change_is_not_made_to_a_device_added_again_while_it_waited(
+    hass: HomeAssistant, gateway: FakeGateway, change: Change, removed: str
+) -> None:
+    coordinator = await _coordinator(hass, gateway)
+    listed = device_object(
+        DEVICE,
+        "D2-01-01",
+        configuration={"parameters": [{"key": "autoOffTimer", "value": 0}]},
+    )
+    coordinator.async_show_listed_device(listed)
+    changing = {"PUT", "POST", "DELETE"}
+
+    async with coordinator.setting_lock(DEVICE):
+        waiting = asyncio.ensure_future(change(hass, coordinator))
+        await asyncio.sleep(0.05)
+        assert not waiting.done()
+        if removed == "on the gateway":
+            coordinator._inventory.mark_deleted({"deviceId": DEVICE})
+        else:
+            coordinator.async_forget_device(DEVICE)
+        coordinator.async_show_listed_device(listed)
+        assert coordinator.get_device(DEVICE) is not None
+
+    with pytest.raises(HomeAssistantError) as raised:
+        await waiting
+    assert raised.value.translation_key == "request_cancelled"
+    assert not [request for request in gateway.requests if request[0] in changing]
+
+
+@pytest.mark.parametrize("change", CHANGES.values(), ids=CHANGES)
+async def test_a_change_that_waited_is_made_to_the_same_device(
+    hass: HomeAssistant, gateway: FakeGateway, change: Change
+) -> None:
+    coordinator = await _coordinator(hass, gateway)
+    async with coordinator.setting_lock(DEVICE):
+        waiting = asyncio.ensure_future(change(hass, coordinator))
+        await asyncio.sleep(0.05)
+    await asyncio.gather(waiting, return_exceptions=True)
+    assert len([r for r in gateway.requests if r[0] in {"PUT", "DELETE"}]) == 1
 
 
 async def test_a_device_the_stream_told_of_is_not_created(

@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.opus_greennet.api import OpusAuthError
 from custom_components.opus_greennet.gateway import learn_mode as module
@@ -43,12 +43,13 @@ class Part:
         self.client = Client()
         self.firmware: object = "1.21.30"
         self.refused = 0
+        self.allowed = True
         self.learn = LearnMode(
             hass,
             self.client,  # type: ignore[arg-type]
             "AABBCCDD",
             firmware=lambda: self.firmware,
-            write_access_allowed=None,
+            write_access_allowed=lambda: self.allowed,
             on_auth_refused=self._count,
             mask=lambda text: text.replace("AABBCCDD", "**"),
         )
@@ -104,6 +105,32 @@ async def test_closing_drops_a_waiting_start_but_not_a_stop(
 
     assert part.client.sent == [START, STOP]
     assert part.learn.ends_at is None
+    assert running == []
+
+
+async def test_write_access_turned_off_while_waiting_stops_all_but_cleaning_up(
+    part: Part, running: list
+) -> None:
+    part.client.free.clear()
+    waiting = [
+        asyncio.ensure_future(part.learn.async_set(True)),
+        asyncio.ensure_future(part.learn.async_set(True)),
+        asyncio.ensure_future(part.learn.async_set(False)),
+        asyncio.ensure_future(part.learn.async_set(False, clean_up=True)),
+    ]
+    await asyncio.sleep(0.01)
+    part.allowed = False
+    part.client.free.set()
+    first, start, stop, clean_up = await asyncio.gather(
+        *waiting, return_exceptions=True
+    )
+
+    assert first is None
+    for refused in (start, stop):
+        assert isinstance(refused, ServiceValidationError)
+        assert refused.translation_key == "learn_mode_write_access_disabled"
+    assert clean_up is None
+    assert part.client.sent == [START, STOP]
     assert running == []
 
 

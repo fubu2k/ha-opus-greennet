@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from custom_components.opus_greennet.const import DOMAIN
@@ -136,7 +137,12 @@ async def test_stream_auth_failure_starts_reauth_once(
     assert [flow["context"]["source"] for flow in flows] == ["reauth"]
     # No further stream attempts with rejected credentials.
     attempts = len(gateway.requests_to("GET", "/devices/stream"))
-    await _probe(_coordinator(entry))
+    checks = len(gateway.requests_to("GET", "/system/uptime"))
+    for _ in range(3):
+        _coordinator(entry)._connection._async_health_tick(dt_util.utcnow())
+        await asyncio.sleep(0.05)
+    # The login is tried once more.
+    assert len(gateway.requests_to("GET", "/system/uptime")) == checks + 1
     assert len(gateway.requests_to("GET", "/devices/stream")) == attempts
     assert len(hass.config_entries.flow.async_progress_by_handler(DOMAIN)) == 1
 
@@ -200,6 +206,56 @@ async def test_health_probe_auth_failure_starts_reauth(
     assert not _coordinator(entry).available
     flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert [flow["context"]["source"] for flow in flows] == ["reauth"]
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_one_refused_request_does_not_take_the_devices_away(
+    hass: HomeAssistant, gateway: FakeGateway, status: int
+) -> None:
+    gateway.devices = [_switch()]
+    entry = await setup_bridge(hass, gateway)
+    coordinator = _coordinator(entry)
+    gateway.status[f"/devices/{SWITCH}/parameters"] = status
+    with pytest.raises(HomeAssistantError):
+        await coordinator.async_get_device_parameters(SWITCH)
+    assert not coordinator.available
+
+    await _probe(coordinator)
+    assert coordinator.available
+    await coordinator.async_turn_on(SWITCH)
+
+
+async def test_the_health_checks_run_again_after_the_new_login(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    def checks() -> int:
+        return len(gateway.requests_to("GET", "/system/uptime"))
+
+    async def tick() -> None:
+        _coordinator(entry)._connection._async_health_tick(dt_util.utcnow())
+        await asyncio.sleep(0.05)
+
+    gateway.devices = [_switch()]
+    entry = await setup_bridge(hass, gateway)
+    gateway.accept_auth = False
+    before = checks()
+    for _ in range(4):
+        await tick()
+    # The refused one and its second try.
+    assert checks() == before + 2
+
+    gateway.accept_auth = True
+    (flow,) = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    await hass.config_entries.flow.async_configure(flow["flow_id"])
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], gateway.config
+    )
+    assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    await wait_until(lambda: _coordinator(entry).available)
+    before = checks()
+    await tick()
+    assert checks() == before + 1
 
 
 async def test_periodic_device_list_refresh_updates_metadata_only(

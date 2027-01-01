@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping
+from contextlib import asynccontextmanager, contextmanager
 from decimal import Decimal
 from typing import Final
 
@@ -255,6 +255,19 @@ class DeviceSettings:
         """Return the lock that keeps two changes of a device's settings apart."""
         return self._locks.setdefault(device_id, asyncio.Lock())
 
+    @asynccontextmanager
+    async def setting_turn(self, device_id: str) -> AsyncIterator[None]:
+        """Hold the setting lock of a device, if it is still the same device then.
+
+        Waiting can take minutes. A device that was removed meanwhile may have
+        been added again with the same ID: a change meant for the earlier one is
+        cancelled.
+        """
+        validity = self._radio.validity(device_id)
+        async with self.setting_lock(device_id):
+            validity.after_answer()
+            yield
+
     async def async_read_and_show_settings(
         self, device_id: str, written: Iterable[str] = ()
     ) -> JsonObject:
@@ -330,7 +343,7 @@ class DeviceSettings:
                 raise request_error("device_not_found", device_id)
             if key == KEY_ROUTING_TIME:
                 self._require_reported_setting(device, key)
-            async with self.setting_lock(device_id):
+            async with self.setting_turn(device_id):
                 if key == KEY_REPEATER_STATE:
                     await self._async_set_repeater_state(device, option)
                 else:
@@ -373,7 +386,7 @@ class DeviceSettings:
         if device is None:
             raise request_error("device_not_found", device_id)
         self._require_reported_setting(device, key)
-        async with self.setting_lock(device_id):
+        async with self.setting_turn(device_id):
             if isinstance(value, (int, float)) and (
                 conflicts := device.setting_conflicts(key, value=value)
             ):
@@ -418,7 +431,7 @@ class DeviceSettings:
         if device is None:
             raise request_error("device_not_found", device_id)
         names = ", ".join(times)
-        async with self.setting_lock(device_id):
+        async with self.setting_turn(device_id):
             if before_write is not None:
                 before_write()
             document = await self._async_write_and_read_back(device_id, times)
