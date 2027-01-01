@@ -17,11 +17,13 @@ import re
 import secrets
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Final, NotRequired, TypedDict
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.storage import STORAGE_DIR
 from homeassistant.util.hass_dict import HassKey
 
 from ..const import CONF_EAG_ID, DOMAIN
@@ -981,3 +983,23 @@ async def async_remove_plans(hass: HomeAssistant, entry_id: str) -> None:
         for floor in floors:
             await _async_drop_image(hass, entry_id, floor["image"])
         await _store(hass, entry_id).async_remove()
+        await hass.async_add_executor_job(
+            _drop_rest, Path(hass.config.path(STORAGE_DIR)), entry_id
+        )
+
+
+def _drop_rest(folder: Path, entry_id: str) -> None:
+    """Delete what no plan names any more, because it could not be read.
+
+    Home Assistant keeps a damaged file under another name, also to this one.
+    """
+    names = (f"{STORE_KEY}_image.{entry_id}.", f"{STORE_KEY}.{entry_id}.corrupt")
+    for file in list(folder.glob("*")):
+        if not file.name.startswith(names):
+            continue
+        try:
+            file.unlink(missing_ok=True)
+        except OSError as err:
+            _LOGGER.warning(
+                "A picture of a floor could not be deleted: %s", type(err).__name__
+            )
