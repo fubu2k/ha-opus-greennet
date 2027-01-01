@@ -72,8 +72,9 @@ export const withJobs = (Base) => class extends Base {
       // Drawn anew meanwhile: the sign goes on where it was.
       sign.style.animationDelay = `-${Date.now() - this._ended.at}ms`;
     }
-    return el("div", { className: "head" }, sign,
-      el("div", { className: "tight" }, el("h2", {}, title), text && el("p", { className: "muted" }, text)), ...actions);
+    // Large letters move the buttons below the text instead of across it.
+    return el("div", { className: "head", style: "flex-wrap: wrap" }, sign,
+      el("div", { className: "tight", style: "min-width: min-content" }, el("h2", {}, title), text && el("p", { className: "muted" }, text)), ...actions);
   }
 
   /** A sign that the gateway waits for a device to be heard. */
@@ -202,12 +203,12 @@ export const withJobs = (Base) => class extends Base {
     const job = this._job;
     const own = job && job.id !== this._closedJob && job.backup_id === backup.id ? job : null;
     const again = () => { this._closedJob = job.id; this._render(); };
-    const head = el("div", { className: "head" },
+    const head = el("div", { className: "head about" },
       badge(backup.kind === "ha" ? "mdi:home-assistant" : "mdi:router-wireless"),
       el("div", { className: "tight" }, el("h1", {}, made(backup)),
         el("p", { className: "muted" }, this._summary(backup)), !(backup.encryption && (this._opened || this._details)) && this._checkLine(backup)),
-      this._iconButton("mdi:download", t("Download"), () => this._download(backup.id)),
-      this._iconButton("mdi:delete-outline", t("Delete"), () => this._delete(backup), this._busy));
+      el("div", { className: "row tools" }, this._iconButton("mdi:download", t("Download"), () => this._download(backup.id)),
+        this._iconButton("mdi:delete-outline", t("Delete"), () => this._delete(backup), this._busy)));
     if (backup.error) return [head, this._note("bad", backup.error)];
     const partial = (backup.partial || this._opened?.partial)
       && this._note("warn", t("This backup is incomplete: the gateway stopped answering while it was made. Values that could not be read by radio are the ones the gateway had stored."));
