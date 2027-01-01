@@ -319,7 +319,7 @@ async def test_waiting_requests_go_by_kind_then_by_age(
         coordinator.async_query_device_status(OTHER),
         coordinator.async_turn_on(DIMMER, brightness=40, is_dimmable=True),
         coordinator.async_query_device_status(DIMMER, urgent=True),
-        coordinator.async_set_cover_position(COVER, 0),
+        coordinator.async_set_cover_position(COVER, 50),
     ):
         waiting.append(asyncio.ensure_future(request))
         # Each one is in the queue before the next one asks.
@@ -1141,3 +1141,146 @@ async def test_reloading_during_a_request_starts_clean(
     await house.gateway.push({"header": {"content": "keepalive"}})
     await wait_until(lambda: house.gateway.stream_count == 1)
     assert house.state(SWITCH) == "off"
+
+
+async def _both(
+    house: House,
+    monkeypatch: pytest.MonkeyPatch,
+    older: tuple[str, str, str, dict[str, Any]],
+    newer: tuple[str, str, str, dict[str, Any]],
+    by_hand: Context,
+) -> list[object]:
+    """Let an automation and then somebody command an output behind a read."""
+    read = await _behind_a_read(house, monkeypatch)
+    calls = [
+        asyncio.ensure_future(house.call(*call[:3], context=context, **call[3]))
+        for call, context in ((older, Context()), (newer, by_hand))
+    ]
+    results = await _finish(*calls)
+    assert read.done()
+    return results
+
+
+@pytest.mark.parametrize(
+    ("older", "newer", "sent"),
+    [
+        (("switch", "turn_on", SWITCH, {}), ("switch", "turn_off", SWITCH, {}), OFF),
+        (
+            ("cover", "close_cover", COVER, {}),
+            ("cover", "open_cover", COVER, {}),
+            [{"key": "position", "value": "0"}],
+        ),
+        (("cover", "close_cover", COVER, {}), ("cover", "stop_cover", COVER, {}), STOP),
+    ],
+)
+async def test_the_newest_command_has_the_last_word(
+    house: House,
+    monkeypatch: pytest.MonkeyPatch,
+    by_hand: Context,
+    older: tuple[str, str, str, dict[str, Any]],
+    newer: tuple[str, str, str, dict[str, Any]],
+    sent: list[dict[str, str]],
+) -> None:
+    """A late automation must not undo what somebody asked for after it."""
+    before = house.state(older[2])
+    assert await _both(house, monkeypatch, older, newer, by_hand) == [None, None]
+    assert house.sent() == [sent]
+    assert house.coordinator._commands.diagnostics()["pending_commands"] == 0
+    if newer[1] == "stop_cover":
+        # Nothing is shown of a command that was not sent.
+        assert house.state(older[2]) == before
+
+
+@pytest.mark.parametrize("refused", [False, True])
+@pytest.mark.parametrize(
+    ("newer", "last"),
+    [
+        (
+            ("cover", "set_cover_position", COVER, {"position": 50}),
+            [{"key": "position", "value": "50"}],
+        ),
+        (("cover", "stop_cover", COVER, {}), STOP),
+    ],
+)
+async def test_opening_a_blind_is_never_left_out(
+    house: House,
+    monkeypatch: pytest.MonkeyPatch,
+    by_hand: Context,
+    newer: tuple[str, str, str, dict[str, Any]],
+    last: list[dict[str, str]],
+    refused: bool,
+) -> None:
+    """It can be for the wind or a door, and the newer command can fail."""
+    answer = house.gateway.status
+    if refused:
+        answer[_state(COVER)] = 500
+    results = await _both(
+        house, monkeypatch, ("cover", "open_cover", COVER, {}), newer, by_hand
+    )
+    if refused:
+        assert [_key(result) for result in results] == ["request_rejected"] * 2
+    else:
+        assert results == [None, None]
+    assert house.sent(COVER) == [[{"key": "position", "value": "0"}], last]
+
+
+@pytest.mark.parametrize(
+    ("older", "newer", "replaced"),
+    [
+        ({"angle": 30}, {}, False),
+        ({"angle": 30}, {"angle": 40}, True),
+        ({}, {"angle": 40}, True),
+        ({"repositioning": "firstUp"}, {}, False),
+    ],
+)
+async def test_a_late_position_goes_only_if_the_newer_one_says_as_much(
+    house: House,
+    monkeypatch: pytest.MonkeyPatch,
+    older: dict[str, Any],
+    newer: dict[str, Any],
+    replaced: bool,
+) -> None:
+    await _behind_a_read(house, monkeypatch)
+    send = house.coordinator.async_set_cover_position
+    await _finish(
+        asyncio.ensure_future(send(COVER, 50, **older)),
+        asyncio.ensure_future(send(COVER, 60, **newer)),
+    )
+    sent = house.sent(COVER)
+    assert sent[-1][0] == {"key": "position", "value": "60"}
+    assert len(sent) == (1 if replaced else 2)
+
+
+async def test_a_dimmer_switched_off_last_stays_off(
+    house: House, monkeypatch: pytest.MonkeyPatch, by_hand: Context
+) -> None:
+    older = ("light", "turn_on", DIMMER, {"brightness_pct": 40})
+    newer = ("light", "turn_off", DIMMER, {})
+    assert await _both(house, monkeypatch, older, newer, by_hand) == [None, None]
+    (command,) = house.sent(DIMMER)
+    assert {"key": "dimValue", "value": "0"} in command
+
+
+async def test_commands_for_other_outputs_are_all_sent(
+    house: House, monkeypatch: pytest.MonkeyPatch, by_hand: Context
+) -> None:
+    older = ("switch", "turn_on", SWITCH, {})
+    newer = ("cover", "stop_cover", COVER, {})
+    assert await _both(house, monkeypatch, older, newer, by_hand) == [None, None]
+    assert sorted(map(str, house.sent())) == sorted(map(str, [ON, STOP]))
+
+
+async def test_quick_commands_for_one_output_are_all_sent(house: House) -> None:
+    """Only a late command is replaced: on and off can be a pulse."""
+    house.gateway.delays[_state(OTHER)] = 0.1
+    await _finish(
+        *(
+            asyncio.ensure_future(house.call("switch", service, device))
+            for service, device in (
+                ("turn_on", OTHER),
+                ("turn_on", SWITCH),
+                ("turn_off", SWITCH),
+            )
+        )
+    )
+    assert house.sent(SWITCH) == [ON, OFF]

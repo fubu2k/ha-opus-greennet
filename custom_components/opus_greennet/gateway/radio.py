@@ -11,7 +11,7 @@ from typing import Final
 
 from homeassistant.exceptions import HomeAssistantError
 
-from ..api import PRIORITY_COMMAND, OpusApiError, PriorityLock, RadioHold
+from ..api import PRIORITY_COMMAND, BlindMove, OpusApiError, PriorityLock, RadioHold
 from ..wire import JsonObject
 from .errors import request_error
 from .radio_journal import RadioJournal
@@ -115,6 +115,10 @@ class RadioChannel:
         """Return a counter that is odd while a change of stored data is on its way."""
         return self._stored_changes
 
+    def validity(self, device_id: str) -> RequestValidity:
+        """Return what tells later whether work for a device is still wanted."""
+        return self._validity(device_id)
+
     def set_hold(self, hold: RadioHold) -> None:
         """Hold back requests that would delay a command that must follow soon.
 
@@ -134,7 +138,15 @@ class RadioChannel:
         else:
             self._slow_requests_allowed.set()
 
-    async def _async_take_slot(self, priority: int, *, long: bool) -> None:
+    async def _async_take_slot(
+        self,
+        priority: int,
+        *,
+        long: bool,
+        urgency: int,
+        device_id: str,
+        move: BlindMove,
+    ) -> None:
         """Wait for the single in-flight slot."""
         while True:
             # Taking over or deleting a device has the priority of a command, but
@@ -142,7 +154,9 @@ class RadioChannel:
             slow = long or priority > PRIORITY_COMMAND
             if slow:
                 await self._slow_requests_allowed.wait()
-            await self._queue.acquire(priority, long=long)
+            await self._queue.acquire(
+                priority, long=long, urgency=urgency, device_id=device_id, move=move
+            )
             if not slow or self._slow_requests_allowed.is_set():
                 return
             # Held back while it was queued: let the commands behind it pass.
@@ -158,23 +172,35 @@ class RadioChannel:
         values: Mapping[str, object] | None = None,
         before_send: Callable[[], None] | None = None,
         expires: bool = False,
+        urgency: int = 0,
+        move: BlindMove = BlindMove.NONE,
+        sent_late: Callable[[], bool] = lambda: False,
     ) -> JsonObject:
         """Run one radio request while owning the single in-flight slot.
 
         ``kind`` and ``values`` (what is sent, key and value) are recorded in the
         diagnostics journal and the debug log; ``kind`` also tells a command from
         everything else. ``expires`` drops a command that waited too long behind
-        something else than other commands.
+        something else than other commands. ``urgency`` lets it overtake others of
+        the same priority, except earlier ones for the same device. ``move`` lets a
+        blind that opens go before those that move elsewhere. ``sent_late`` tells
+        before the sending whether it must go out although it waited too long.
         """
         validity = self._validity(device_id)
         validity.before_sending()
         if expires and self._waiting_commands >= MAX_WAITING_COMMANDS:
             raise request_error("gateway_busy", device_id)
-        others = self._seconds_of_others()
+        others = self.seconds_of_others()
         queued_at = monotonic()
         self._waiting_commands += expires
         try:
-            await self._async_take_slot(priority, long=kind not in SHORT_REQUEST_KINDS)
+            await self._async_take_slot(
+                priority,
+                long=kind not in SHORT_REQUEST_KINDS,
+                urgency=urgency,
+                device_id=device_id,
+                move=move,
+            )
         finally:
             self._waiting_commands -= expires
         try:
@@ -191,7 +217,8 @@ class RadioChannel:
             validity.before_sending()
             if (
                 expires
-                and self._seconds_of_others() - others > COMMAND_MAX_QUEUE_SECONDS
+                and self.seconds_of_others() - others > COMMAND_MAX_QUEUE_SECONDS
+                and not sent_late()
             ):
                 raise request_error("command_expired", device_id)
             if before_send is not None:
@@ -239,11 +266,11 @@ class RadioChannel:
         finally:
             # Only whoever holds the slot sets these.
             self._stored_changes += self._stored_changes % 2
-            self._other_seconds = self._seconds_of_others()
+            self._other_seconds = self.seconds_of_others()
             self._other_since = None
             self._queue.release()
 
-    def _seconds_of_others(self) -> float:
+    def seconds_of_others(self) -> float:
         """Return how long the slot was held by anything but commands so far."""
         if self._other_since is None:
             return self._other_seconds

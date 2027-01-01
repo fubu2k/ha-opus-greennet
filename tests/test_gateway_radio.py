@@ -183,10 +183,11 @@ async def test_a_command_expires_behind_something_else(
     kept = await radio.ask("kept")
     clock[0] += module.COMMAND_MAX_QUEUE_SECONDS + 0.1
     await radio.answer("read")
+    # First of all: one that was sent would wait here for its answer for good.
+    assert radio.sent == ["read", "kept"]
     with pytest.raises(HomeAssistantError) as raised:
         await late
     assert _key(raised) == "command_expired"
-    assert radio.sent == ["read", "kept"]
     await radio.answer("kept")
     await asyncio.gather(read, kept)
     # What was waited for before does not count for the next one.

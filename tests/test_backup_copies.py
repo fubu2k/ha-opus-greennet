@@ -828,13 +828,14 @@ async def test_a_copy_with_a_newer_password_is_still_ours(
     first, second = [await _gateway_backup(ready) for _ in range(2)]
     before = {i: ready.store.read(i) for i in (first, second)}
     notes = json.loads(json.dumps(ready.copies._data))
-    await ready.async_executor(ready.store.relock_all, PASSWORD, NEW_PASSWORD)
-    await ready.copies.async_password_changes()
-    ready.copies.async_soon()
+    key = await ready.keys.async_get()
+    assert key is not None
+    await ready.async_key_change(PASSWORD, NEW_PASSWORD)
     await _copied(ready)
     assert (nas.folder / f"{first}.ogwp").read_bytes() != before[first]
 
     ready.copies._data = notes
+    await ready.keys.async_set(key)
     ready.store.path(first).write_bytes(before[first])
     ready.store.delete(second)
     await ready.copies.async_fetch(second)
@@ -845,9 +846,7 @@ async def test_a_copy_with_a_newer_password_is_still_ours(
     assert copy != before[first] and parse_gateway_backup(copy, NEW_PASSWORD)
     assert parse_gateway_backup(ready.store.read(second), NEW_PASSWORD)
     # A later change of the password reaches it again.
-    await ready.async_executor(ready.store.relock_all, PASSWORD, "noch-ein-kennwort")
-    await ready.copies.async_password_changes()
-    ready.copies.async_soon()
+    await ready.async_key_change(PASSWORD, "noch-ein-kennwort")
     await _copied(ready)
     assert (nas.folder / f"{first}.ogwp").read_bytes() == ready.store.read(first)
 
@@ -1038,6 +1037,29 @@ async def test_old_automatic_copies_go_and_nothing_else(
     assert (await _copied(ready))["error"] is None
     left = [f"{i}.ogwp" for i in (*ids[2:], by_hand)]
     assert sorted(nas.files) == sorted([*left, foreign])
+
+
+async def test_copies_of_a_gateway_that_lost_many_devices_stay(
+    ready: BackupManager,  # noqa: F811
+    nas: _Nas,
+) -> None:
+    """The fullest backup may only be left on the storage."""
+    await _limits(ready, 1, 0)
+    ids = [await _automatic(ready, day, month=1) for day in range(1, 4)]
+    ready.copies.async_soon()
+    await _copied(ready)
+    known = (await ready.automatic._async_load())["gateways"]["entry"]
+    known["fullest"] = {"backup_id": ids[2], "devices": 9, "short": True}
+    for backup_id in ids[:2]:
+        ready.store.delete(backup_id)
+    ready.copies.async_soon()
+    await _copied(ready)
+    assert len(nas.files) == 3
+
+    known["fullest"]["short"] = False
+    ready.copies.async_soon()
+    await _copied(ready)
+    assert len(nas.files) == 1
 
 
 async def test_a_copy_that_was_exchanged_is_not_removed(
@@ -1409,7 +1431,11 @@ async def test_notes_of_an_older_version_let_the_copy_follow(
     notes = json.loads(json.dumps(ready.copies._data))
     notes[copies.CHANGES] = changes
     del notes["copies"][NAS][backup_id][copies.CHANGES]
-    await ready.async_executor(ready.store.relock_all, PASSWORD, NEW_PASSWORD)
+    nas.connected = False
+    await ready.async_key_change(PASSWORD, NEW_PASSWORD)
+    await _copied(ready)
+    ready.copies.async_stop()
+    nas.connected = True
     await ready.copies._store.async_save(notes)
     later = BackupManager(hass)
     await later.copies._async_load()
@@ -1433,3 +1459,72 @@ async def test_a_new_password_keeps_settings_that_cannot_be_read(
     save.assert_not_called()
     again = BackupManager(hass)
     assert (await again.copies.async_info())["storage"] == NAS
+
+
+async def test_a_password_changed_without_the_notes_reaches_the_copies(
+    hass: HomeAssistant, ready: BackupManager, nas: _Nas
+) -> None:
+    """The count of changes is lost with a run that could not read the notes."""
+    backup_id = await _gateway_backup(ready)
+    file = ready.store.path(backup_id)
+    ready.copies.async_soon()
+    await _copied(ready)
+    later = BackupManager(hass)
+    with patch.object(
+        later.copies._store, "async_load", side_effect=HomeAssistantError("disk")
+    ):
+        await later.copies._async_load()
+    await later.async_key_change(PASSWORD, NEW_PASSWORD)
+    again = BackupManager(hass)
+    await again.copies._async_load()
+    with patch.object(again.keys, "async_get", side_effect=keys.KeyUnreadableError):
+        again.copies.async_soon()
+        info = await _copied(again)
+    # Not taken for a new password, nor for a damaged file here.
+    assert info["missing"] == 1 and "cannot be read" in info["error"]
+    assert parse_gateway_backup((nas.folder / file.name).read_bytes(), PASSWORD)
+    again.copies.async_soon()
+    info = await _copied(again)
+    again.copies.async_stop()
+    assert (info["missing"], info["error"]) == (0, None)
+    assert (nas.folder / file.name).read_bytes() == file.read_bytes()
+
+
+@pytest.mark.parametrize("noted", [copies.KEY, copies.CHANGES])
+async def test_a_damaged_lock_never_reaches_the_copy_after_an_update(
+    ready: BackupManager, nas: _Nas, noted: str
+) -> None:
+    """Notes from an older version do not tell that no password was changed."""
+    backup_id = await _gateway_backup(ready)
+    ready.copies.async_soon()
+    await _copied(ready)
+    file = ready.store.path(backup_id)
+    good = file.read_bytes()
+    del ready.copies._data["copies"][NAS][backup_id][noted]
+    place = keys.KEYS_BYTES + 5
+    file.write_bytes(good[:place] + bytes([good[place] ^ 1]) + good[place + 1 :])
+    assert keys.is_intact(file.read_bytes())
+    ready.copies.async_soon()
+    info = await _copied(ready)
+    told = noted == copies.CHANGES
+    assert info["missing"] == told and ("locked key" in str(info["error"])) == told
+    assert (nas.folder / file.name).read_bytes() == good
+
+
+async def test_an_old_password_on_a_storage_without_notes_is_told(
+    ready: BackupManager, nas: _Nas
+) -> None:
+    """Nothing tells which of the two passwords is the newer one."""
+    backup_id = await _gateway_backup(ready)
+    ready.copies._data["copies"].clear()
+    await ready.async_executor(ready.store.relock_all, PASSWORD, NEW_PASSWORD)
+    ready.copies.async_soon()
+    info = await _copied(ready)
+    assert info["missing"] == 1 and "has another password" in info["error"]
+    copy = nas.folder / ready.store.path(backup_id).name
+    assert parse_gateway_backup(copy.read_bytes(), PASSWORD)
+    copy.unlink()
+    ready.copies.async_soon()
+    info = await _copied(ready)
+    assert (info["missing"], info["error"]) == (0, None)
+    assert parse_gateway_backup(copy.read_bytes(), NEW_PASSWORD)
