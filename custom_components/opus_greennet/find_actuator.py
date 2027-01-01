@@ -283,6 +283,30 @@ class ActuatorFinder:
             if self._obstacle(output) is None
         }
 
+    def available_channels(self, device_id: str) -> list[tuple[int, str]]:
+        """Return the outputs of one device offered for a search.
+
+        Each comes with the name of its own, which is empty for a single output.
+        """
+        device = self._coordinator.get_device(device_id)
+        if device is None or not supports_finding(device):
+            return []
+        found = []
+        for channel in range(device.channel_count):
+            output = Output(device.device_id, channel)
+            if self._obstacle(output) is not None:
+                continue
+            entity = (
+                self._entity(
+                    device, f"{self._coordinator.eag_id}_{output.device_id}_ch{channel}"
+                )
+                if device.channel_count > 1
+                else None
+            )
+            name = (entity.name or entity.original_name) if entity else None
+            found.append((channel, name or ""))
+        return found
+
     def name(self, output: Output) -> str:
         """Return the name Home Assistant shows, with channel and room.
 
@@ -346,7 +370,10 @@ class ActuatorFinder:
             or self._coordinator.device_deleted_on_gateway(output.device_id)
         ):
             return FindResult.UNSUPPORTED
-        if output.key in self.excluded:
+        # Something that wakes the whole street is never switched to find it.
+        if output.key in self.chosen_exclusions or is_alarm(
+            self._entry, output.device_id, output.channel
+        ):
             return FindResult.EXCLUDED
         if _is_locked(device):
             return FindResult.LOCKED
