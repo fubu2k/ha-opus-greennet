@@ -28,7 +28,7 @@ Commands wait for one radio. By the time one is sent, a newer one may be waiting
 - A stop that nobody pressed belongs to one run. Check right before sending that this run is still the last one.
 - A stop overtakes other devices, never an earlier command for its own. Until the gateway has taken it, the run may go on: keep asking where it ends.
 
-See [the order of commands](../../tests/test_late_commands.py), [urgent commands](../../tests/test_urgent_commands.py) and [measuring a blind](../../tests/test_blind_times.py).
+See [the order of commands](../../tests/test_coordinator_behaviour.py), [urgent commands](../../tests/test_urgent_commands.py) and [measuring a blind](../../tests/test_blind_times.py).
 
 ## A stale response can invalidate a renewed session
 
