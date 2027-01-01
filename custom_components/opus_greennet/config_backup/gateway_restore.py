@@ -1065,9 +1065,19 @@ async def async_apply(
         )
 
     links_first = plan.links_first and plan.tables is not None
+    settings_failed = False
     if plan.parameters and not links_first:
+        before = len(errors)
         await write_settings()
+        settings_failed = len(errors) > before
     linked = False
+    if settings_failed and any(k.startswith("inbound remove ") for k in plan.changes):
+        # The settings may give the device its own rocker back. Without that and
+        # without the link it could not be switched at the wall any more.
+        errors.append(
+            tr("The links were not sent, because the settings are not written.")
+        )
+        plan.tables = None
     if plan.tables is not None and await _links_readable(coordinator, plan, errors):
         before = len(errors)
         links = _write_links(coordinator, plan, plan.tables)

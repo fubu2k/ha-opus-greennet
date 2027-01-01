@@ -620,6 +620,41 @@ async def _unreadable(*_: Any) -> bool:
     return False
 
 
+async def test_an_undo_keeps_the_link_if_the_own_rocker_stays_off(
+    hass: HomeAssistant, gateway: FakeGateway, setup: Setup
+) -> None:
+    """Without both, nothing at the wall would switch the lamp any more."""
+    jobs, entry = setup
+    _with_settings(gateway, LAMP)
+    await entry.runtime_data.coordinator.async_read_device_list()
+    lamp = Output(LAMP, None)
+    check_id, _ = await _check(setup, add=[lamp], uncouple=[lamp])
+    done = await _write(jobs, check_id)
+    assert _stored(gateway, LAMP)["functionRockerB"] == "inactive"
+
+    path = f"PUT /devices/{LAMP}/configuration"
+    gateway.status[path] = 502
+    for works in (False, True):
+        undo = jobs.async_gateway_check(
+            entry.entry_id, done["undo_id"], PASSWORD, [LAMP]
+        )
+        await _result(jobs)
+        gateway.requests.clear()
+        (device,) = (await _write(jobs, undo))["devices"] or [{"errors": []}]
+        linked = NEW in str(_inbound(gateway, LAMP))
+        rocker = _stored(gateway, LAMP)["functionRockerB"]
+        if works:
+            assert not linked and rocker != "inactive"
+            assert not device["errors"]
+        else:
+            assert linked and rocker == "inactive"
+            assert [
+                path for path in _writes(gateway) if "linkTables" in str(path)
+            ] == []
+            assert any("Verknüpfungen wurden nicht" in e for e in device["errors"])
+        gateway.status.pop(path, None)
+
+
 async def test_a_blind_keeps_its_rocker(gateway: FakeGateway, setup: Setup) -> None:
     """These settings are for switches and sockets only."""
     blind = Output(BLIND, None)

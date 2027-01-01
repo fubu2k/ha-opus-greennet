@@ -924,7 +924,9 @@ replacement gets new ones, with the names, area and labels it had before.
 
 Links are removed by sending the list without them, which firmware 1.21.30 accepts.
 The page reads the list back afterwards. If the gateway keeps the link, that is
-reported as not accepted.
+reported as not accepted. Settings are written before a link is removed. If they fail, the
+link stays: else an actuator that should get its own rocker back could be left without any
+button at the wall.
 
 The page never writes an empty list of links. The manufacturer's ConfigTool avoids it as
 well, because some actuators then send their answer to a wrong address. Whether this also
