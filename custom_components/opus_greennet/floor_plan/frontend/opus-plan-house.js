@@ -338,16 +338,19 @@ export const withHouse = (Base) => class extends Base {
       };
       let box = null;
       let way = null;
-      // Close to its corner, a little smaller if that is enough; only then further into the room.
-      for (const [size, near] of [[1, true], [0.9, true], [0.8, true], [1, false]]) {
-        if (size < 1 && full * size < 11) continue;
+      // Close to its corner, a little smaller if that is enough; then further into the room. 10px only where nothing else is left.
+      for (const [size, near] of [[1, true], [0.9, true], [0.8, true], [1, false], [Math.min(1, 10 / full), false]]) {
+        if (size < 1 && near && full * size < 11) continue;
         label.style.fontSize = `${full * size}px`;
         box = measure();
         way = WAYS.find(([x, y]) => (!near || x + y <= 24) && free(moved(box, x, y), null) && (!(x || y) || within(moved(box, x, y), room)));
         if (way) break;
       }
-      if (way) label.style.translate = `${way[0]}px ${way[1]}px`;
-      taken.push([null, moved(box, ...(way || [0, 0]))]);
+      // A name across a device would hide both of them. The room tells its name when it is opened.
+      label.classList.toggle("covered", !way);
+      if (!way) continue;
+      label.style.translate = `${way[0]}px ${way[1]}px`;
+      taken.push([null, moved(box, ...way)]);
     }
     const roll = this._frame.scrollWidth > this._frame.clientWidth + 1;
     const edge = boxOf(sheet.classList.contains("open") || roll ? sheet : this._frame);
