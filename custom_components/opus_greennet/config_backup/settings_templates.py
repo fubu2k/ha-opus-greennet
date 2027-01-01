@@ -15,10 +15,10 @@ from uuid import uuid4
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
 from ..const import DOMAIN
+from ..stores import Store
 from .gateway_engine import as_object, as_objects, as_text
 from .saved_device import setting_text
 from .settings_copy import copyable, shown_settings
