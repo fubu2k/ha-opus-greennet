@@ -80,7 +80,7 @@
       },
       "unencrypted_new": {
         "title": "Connect without encryption",
-        "description": "The gateway at {host}:{port} answers without HTTPS. Gateways with firmware before 2.0 know no other way: the user name and password go unencrypted through your network. Nothing was sent yet. If your gateway has WebUI 2026 (firmware 2.0 or newer), close this dialog: it has to answer on port 443."
+        "description": "No gateway with WebUI 2026 answered over HTTPS at {host}. No password was sent yet. If you continue, the user name and password go unencrypted through your network to {host}:{port}. Gateways with firmware before 2.0 know no other way. If your gateway has WebUI 2026 (firmware 2.0 or newer), close this dialog: it has to answer on its HTTPS port (443, unless it was changed)."
       },
       "unencrypted": {
         "title": "Use the gateway without encryption?",

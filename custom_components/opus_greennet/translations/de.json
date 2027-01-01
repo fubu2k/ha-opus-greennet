@@ -80,7 +80,7 @@
       },
       "unencrypted_new": {
         "title": "Ohne Verschlüsselung verbinden",
-        "description": "Das Gateway unter {host}:{port} antwortet ohne HTTPS. Gateways mit einer Firmware vor 2.0 kennen es nicht anders: Benutzername und Passwort gehen unverschlüsselt durch dein Netzwerk. Bisher wurde nichts gesendet. Hat dein Gateway die WebUI 2026 (Firmware 2.0 oder neuer), schließe diesen Dialog: Dann muss es auf Port 443 antworten."
+        "description": "Unter {host} hat kein Gateway mit WebUI 2026 über HTTPS geantwortet. Bisher wurde kein Passwort gesendet. Wenn du fortfährst, gehen Benutzername und Passwort unverschlüsselt durch dein Netzwerk an {host}:{port}. Gateways mit einer Firmware vor 2.0 kennen es nicht anders. Hat dein Gateway die WebUI 2026 (Firmware 2.0 oder neuer), schließe diesen Dialog: Dann muss es auf seinem HTTPS-Port antworten (443, falls er nicht geändert wurde)."
       },
       "unencrypted": {
         "title": "Gateway ohne Verschlüsselung verwenden?",
