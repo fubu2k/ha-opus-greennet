@@ -40,7 +40,16 @@ UNREADABLE = (errno.EACCES, errno.EPERM, errno.EIO)
 
 
 class StorageError(Exception):
-    """The storage cannot be used right now; the text is meant for the user."""
+    """The storage cannot be used right now; the text is meant for the user.
+
+    ``state`` is what Home Assistant told about its connection, if that was asked.
+    """
+
+    state: str | None = None
+
+
+class StorageAwayError(StorageError):
+    """The storage itself cannot be reached or opened."""
 
 
 class StorageFileError(StorageError):
@@ -59,6 +68,7 @@ class Storage:
     type: str
     usage: str
     read_only: bool
+    state: str | None = None
 
     @property
     def usable(self) -> bool:
@@ -96,10 +106,38 @@ async def async_storages(hass: HomeAssistant) -> list[Storage]:
             tr("Home Assistant does not tell which network storages there are.")
         ) from err
     return [
-        Storage(mount.name, str(mount.type), str(mount.usage), bool(mount.read_only))
+        Storage(
+            mount.name,
+            str(mount.type),
+            str(mount.usage),
+            bool(mount.read_only),
+            str(mount.state) if mount.state else None,
+        )
         for mount in info.mounts
         if str(mount.type) in NETWORK_TYPES and NAME_RE.fullmatch(mount.name)
     ]
+
+
+def state_text(state: str | None) -> str | None:
+    """Return what the state of a storage in Home Assistant means, if that helps.
+
+    In the past tense: the page shows it until the next attempt.
+    """
+    if state == "failed":
+        return tr(
+            "Home Assistant could not connect it. Check that the storage is switched "
+            "on, and its address, user and password under Settings > System > Storage."
+        )
+    if state in ("inactive", "deactivating"):
+        return tr(
+            "Home Assistant reported it as not connected. Look at it under Settings > "
+            "System > Storage."
+        )
+    if state in ("activating", "reloading"):
+        return tr("Home Assistant was just connecting it.")
+    if state == "active":
+        return tr("Home Assistant itself reported it as connected.")
+    return None
 
 
 def reason(err: OSError) -> str:
@@ -124,7 +162,7 @@ def _folder(name: str, *, create: bool = False) -> Iterator[int | None]:
         root = os.open(SHARE / name, flags)
         opened.append(root)
         if _is_local(root):
-            raise StorageError(tr("The network storage is not connected."))
+            raise StorageAwayError(tr("The network storage is not connected."))
         if create:
             with suppress(FileExistsError):
                 os.mkdir(FOLDER, 0o700, dir_fd=root)
@@ -136,7 +174,7 @@ def _folder(name: str, *, create: bool = False) -> Iterator[int | None]:
         opened.append(folder)
         yield folder
     except OSError as err:
-        kind = StorageFileError if err.errno in FULL else StorageError
+        kind = StorageFileError if err.errno in FULL else StorageAwayError
         raise kind(
             tr("The network storage cannot be used: {reason}", reason=reason(err))
         ) from err
@@ -235,7 +273,7 @@ def probe(name: str) -> None:
     file = f"probe{PART}"
     with _folder(name, create=True) as folder:
         if folder is None:
-            raise StorageError(tr("The network storage is not connected."))
+            raise StorageAwayError(tr("The network storage is not connected."))
         _remove(folder, file)
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
         os.close(os.open(file, flags, 0o600, dir_fd=folder))
@@ -281,7 +319,7 @@ def write(name: str, file: str, data: bytes, replaces: str | None) -> str:
     part = file + PART
     with _folder(name, create=True) as folder:
         if folder is None:
-            raise StorageError(tr("The network storage is not connected."))
+            raise StorageAwayError(tr("The network storage is not connected."))
         if (there := _read(folder, file)) is not None:
             if (found := digest_of(there)) == digest:
                 return digest
