@@ -660,11 +660,11 @@ async def test_a_network_storage_that_is_only_off_for_a_moment(
     assert backups.copies.failing is None
     # Several attempts in a row, one for each new backup, are still a moment.
     for _ in range(4):
-        backups.copies._async_failed("off")
+        backups.copies._async_failed("off", None)
         assert (await _look(hass, "backup_state")).state == "ok"
     assert backups.copies._failed_since is not None
     backups.copies._failed_since -= copies.LASTING
-    backups.copies._async_failed("off")
+    backups.copies._async_failed("off", None)
     backups.copies._starting = False
     state = await _shows(hass, "backup_state", "not_copied")
 
