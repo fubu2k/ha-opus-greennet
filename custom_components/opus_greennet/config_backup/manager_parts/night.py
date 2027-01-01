@@ -293,7 +293,12 @@ class NightlyBackup(Templates):
                     before[undo.KEY][undo.HOME] = {"old": home.old, "new": home.new}
                 mark = firmware_mark(gateway_engine.firmware(before))
                 undo_id = await self._async_keep(
-                    say, "gateway", before, mark=mark, seal=seal_state
+                    say,
+                    "gateway",
+                    before,
+                    mark=mark,
+                    seal=seal_state,
+                    undoable=not any(plan.first_link for plan in changed),
                 )
             results = []
             moved, stopped = False, False

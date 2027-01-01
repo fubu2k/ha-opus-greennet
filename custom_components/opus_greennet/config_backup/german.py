@@ -102,6 +102,7 @@ GERMAN: dict[str, str] = {
     "The backup is too large to be stored.": "Die Sicherung ist zu groß zum Speichern.",
     "The present state could not be saved, so nothing was changed: {err}": "Der jetzige Stand ließ sich nicht sichern, darum wurde nichts geändert: {err}",
     "The present state is saved, so this can be undone.": "Der jetzige Stand ist gesichert, das lässt sich also rückgängig machen.",
+    "The present state is saved.": "Der jetzige Stand ist gesichert.",
     "What the restore has changed could not be determined.": "Was das Zurückspielen geändert hat, ließ sich nicht feststellen.",
     "The backup from before writing also holds what was not written in the end.": "Die Sicherung von vor dem Schreiben enthält auch, was am Ende nicht geschrieben wurde.",
     "{name} cannot be read and was left alone.": "{name} lässt sich nicht lesen und blieb unverändert.",
