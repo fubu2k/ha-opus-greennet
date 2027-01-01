@@ -230,7 +230,7 @@
       },
       "room": {
         "title": "Which area is this room?",
-        "description": "The gateway has a room named **{room}**. No area has exactly this name. Which one is meant? The choices are the areas its devices are already in, and areas with a similar name. An area is only preselected when most devices of the room are already in it.\n\nDevices of this room per area today (– = no area): {areas}\n\nA name with a + is an area that is not there yet. It is only created if you select a device for it at the end.",
+        "description": "The gateway has a room named **{room}**. No area has exactly this name. Which one is meant? The choices are the areas its devices are already in, and areas with a similar name. An area is only preselected when most devices of the room are already in it.\n\nDevices of this room per area today (– = no area): {areas}\n\nA new area, also one with a + before its name, is only created if you select a device for it at the end.",
         "data": {
           "area": "Area for this room"
         },
@@ -1461,6 +1461,24 @@
             "title": "{name} may still be switched over",
             "description": "\"Find actuator\" switched {name_markdown} over briefly and then sent the previous state again, but the actuator did not confirm it.\n\nBefore the search it was **on at {level} %**. Check the actuator and set that state yourself if necessary. Then select Submit to dismiss this message; this sends nothing."
           }
+        }
+      }
+    },
+    "long_gateway_entity_ids": {
+      "title": "Entity IDs of the gateway contain its whole EURID",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Shorten the entity IDs",
+            "description": "Some entities of the gateway got their ID from an early version, with the whole EURID of the gateway in it. It should not appear in screenshots or posts.\n\nSelect Submit to rename these entities. Only the last four characters of the EURID stay:\n\n{entities}\n\nNo automation, script or dashboard was found that uses them. Templates, YAML files and other systems are not searched completely. Names, settings and history stay. Nothing is sent to the gateway."
+          },
+          "used": {
+            "title": "Shorten the entity IDs",
+            "description": "Some entities of the gateway got their ID from an early version, with the whole EURID of the gateway in it. It should not appear in screenshots or posts.\n\n**These automations, scripts or dashboards use them:**\n\n{users}\n\nHome Assistant does not change them for you. Enter the new IDs there after renaming. Templates, YAML files and other systems are not searched completely.\n\nSelect Submit to rename the entities. Only the last four characters of the EURID stay:\n\n{entities}\n\nNames, settings and history stay. Nothing is sent to the gateway. Close this dialog to change nothing."
+          }
+        },
+        "abort": {
+          "entry_gone": "This gateway is no longer set up. Nothing was renamed."
         }
       }
     }
