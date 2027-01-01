@@ -2264,11 +2264,15 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const states = this._statesOf(id);
         // A switch that is shown as a light counts once, as the light.
         const shown = states.some(({ entity_id: entity }) => entity.startsWith("light."));
+        const told = [];
         for (const { entity_id: entity, attributes } of states) {
           if (entity.startsWith("switch.") && (group !== "light" || shown)) continue;
           if (/^(light|switch|cover|lock|siren|alarm_control_panel)\./.test(entity) || (entity.startsWith("event.") && attributes.device_class === "doorbell") || this._isHandle(entity)
-            || (entity.startsWith("binary_sensor.") && [...WINGS, ...HAZARDS].includes(attributes.device_class) && this._hass.entities?.[entity]?.translation_key !== "past_leak_detection")) owner.set(entity, id);
+            || (entity.startsWith("binary_sensor.") && [...WINGS, ...HAZARDS].includes(attributes.device_class) && this._hass.entities?.[entity]?.translation_key !== "past_leak_detection")) told.push(entity);
         }
+        // Two lamps or blinds at one device go their own ways, so each has its own line.
+        const apart = told.length > 1 && ["light", "cover"].includes(group);
+        for (const entity of told) owner.set(entity, { id, part: apart ? entity : null });
       }
       let past = [];
       try {
@@ -2281,7 +2285,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
             const before = last;
             last = state;
             const deed = ["unknown", "unavailable"].includes(before) ? null : this._deed(entity, state);
-            if (deed) past.push({ id: owner.get(entity), group: this._groupOf(owner.get(entity)), deed, at: (lc ?? lu) * 1000 });
+            if (deed) past.push({ ...owner.get(entity), group: this._groupOf(owner.get(entity).id), deed, at: (lc ?? lu) * 1000 });
           }
         }
         past.sort((a, b) => b.at - a.at);
@@ -2297,17 +2301,18 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     /** Many lamps that go off together are one event. */
     _events() {
       const events = [];
+      const isSame = (one) => (other) => one.id === other.id && one.part === other.part;
       for (const one of this._past || []) {
         const last = events.at(-1);
         if (last && last.group === one.group && last.deed === one.deed && last.at - one.at < 60000) {
-          if (!last.ids.includes(one.id)) last.ids.push(one.id);
-        } else events.push({ ...one, ids: [one.id] });
+          if (!last.who.some(isSame(one))) last.who.push(one);
+        } else events.push({ ...one, who: [one] });
       }
       // Doors, locks and alarms keep every line. Of a lamp or a blind the last state matters.
       const lines = [];
       for (const one of events) {
-        const same = ["light", "cover"].includes(one.group) && one.ids.length === 1
-          && lines.find(({ ids, first }) => ids.length === 1 && ids[0] === one.id && first - one.at < AGAIN_MS);
+        const same = ["light", "cover"].includes(one.group) && one.who.length === 1
+          && lines.find(({ who, first }) => who.length === 1 && isSame(one)(who[0]) && first - one.at < AGAIN_MS);
         if (same) {
           same.times += 1;
           same.first = one.at;
@@ -2333,6 +2338,14 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return list;
     }
 
+    /** A device by its name; one of its outputs also by its own. */
+    _whoName({ id, part }) {
+      const name = this._nameOf(id);
+      const state = part && this._hass.states[part];
+      const own = state && this._entityName(state, this._device(id)?.name || name);
+      return own && own !== name ? `${name} · ${own}` : name;
+    }
+
     _pastCard() {
       const words = this._say;
       const all = this._events().slice(0, MOST_EVENTS);
@@ -2340,13 +2353,14 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const short = all.length > FIRST_EVENTS + 1;
       const events = short && !this._older ? all.slice(0, FIRST_EVENTS) : all;
       const { off, closed, locked, calm, alarm } = words.deeds;
-      const say = ({ ids, group, deed, at, times }) => {
-        const one = ids.length === 1;
-        const names = ids.map((id) => this._nameOf(id));
-        const about = one ? [deed, times > 1 && this._fill(words.changes, { number: times }), this._device(ids[0])?.area] : [deed, names.length > 3 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ")];
-        const node = el(one ? "button" : "div", { className: `event ${deed === alarm ? "raised" : [off, closed, locked, calm].includes(deed) ? "" : `on is-${group}`}`, ...(one ? { type: "button", onclick: () => this._goTo(ids[0]) } : {}) },
-          icon(one ? this._iconOf(ids[0]) : GROUPS[group][0]), el("span", {}, el("b", {}, one ? names[0] : `${words.groups[group]} (${ids.length})`), el("small", {}, about.filter(Boolean).join(" · "))), el("time", {}, this._whenOf(at)));
-        if (one) node.dataset.focus = `past ${at} ${ids[0]}`;
+      const say = ({ who, group, deed, at, times }) => {
+        const one = who.length === 1;
+        const [{ id, part }] = who;
+        const names = who.map((each) => this._whoName(each));
+        const about = one ? [deed, times > 1 && this._fill(words.changes, { number: times }), this._device(id)?.area] : [deed, names.length > 3 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ")];
+        const node = el(one ? "button" : "div", { className: `event ${deed === alarm ? "raised" : [off, closed, locked, calm].includes(deed) ? "" : `on is-${group}`}`, ...(one ? { type: "button", onclick: () => this._goTo(id) } : {}) },
+          icon(one ? this._iconOf(id) : GROUPS[group][0]), el("span", {}, el("b", {}, one ? names[0] : `${words.groups[group]} (${who.length})`), el("small", {}, about.filter(Boolean).join(" · "))), el("time", {}, this._whenOf(at)));
+        if (one) node.dataset.focus = `past ${at} ${part || id}`;
         return node;
       };
       const today = new Date().toDateString();
