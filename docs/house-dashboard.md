@@ -81,7 +81,8 @@ open in the group, a grey one that nothing is. Red is only used for an alarm.
 
 **All good?** is for leaving the house or going to bed. It lists only what still needs a look: an alarm, open windows,
 doors and water taps, locks that are not locked, lights, a running oven, coffee maker, TV or speaker. The lights go off
-from there with one tap. A window, door or lock that does not tell its state is listed as not known, never as shut.
+from there with one tap. Lights of the same name are listed with their room. A window, door or lock that does not tell
+its state is listed as not known, never as shut.
 Sockets, blinds and heating are not judged. Only devices on your plans are checked, or all of them if there is no plan.
 
 **What happened?** lists the last events of 24 hours from the history of Home Assistant: lights, blinds, windows, doors,
