@@ -450,15 +450,20 @@ async def test_the_first_link_comes_with_a_warning(
 ) -> None:
     """It cannot be taken back completely, so this is said before writing."""
     jobs, _ = setup
-    _, check = await _check(setup, add=[Output(LAMP, None)])
+    check_id, check = await _check(setup, add=[Output(LAMP, None)])
     assert check["devices"][0]["first_link"] is False
+    jobs.async_gateway_restore(check_id)
+    assert any("rückgängig" in line for line in (await _finish(jobs))["lines"])
     check_id, check = await _check(setup, add=[Output(SOCKET, None)])
     (device,) = check["devices"]
     assert device["changes"] and not device["manual"]
     assert len(device["notes"]) == 1 and "erste Verknüpfung" in device["notes"][0]
     # The question before writing must not promise an undo then.
     assert device["first_link"] is True
-    await _write(jobs, check_id)
+    jobs.async_gateway_restore(check_id)
+    log = (await _finish(jobs))["lines"]
+    assert any("Stand ist gesichert." in line for line in log)
+    assert not any("rückgängig" in line for line in log)
     assert len(_inbound(gateway, SOCKET)) == 1
 
 

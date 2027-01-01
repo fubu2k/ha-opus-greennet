@@ -960,8 +960,12 @@ class BackupManager:
         *,
         mark: str = "",
         seal: Seal = bytes,
+        undoable: bool = True,
     ) -> str:
-        """Save the state before something is written; without it nothing is."""
+        """Save the state before something is written; without it nothing is.
+
+        ``undoable`` is off if an undo cannot take all of it back.
+        """
 
         def save() -> str:
             data = json.dumps(document, ensure_ascii=False).encode(errors="replace")
@@ -976,7 +980,10 @@ class BackupManager:
             backup_id = await self.async_executor(save)
         except (BackupFileError, OSError) as err:
             raise _not_saved(err) from err
-        text = tr("The present state is saved, so this can be undone.")
+        if undoable:
+            text = tr("The present state is saved, so this can be undone.")
+        else:
+            text = tr("The present state is saved.")
         say(f"{GOOD}{text}")
         return backup_id
 
@@ -1903,7 +1910,12 @@ class BackupManager:
                     before[undo.KEY][undo.HOME] = {"old": home.old, "new": home.new}
                 mark = firmware_mark(gateway_engine.firmware(before))
                 undo_id = await self._async_keep(
-                    say, "gateway", before, mark=mark, seal=seal_state
+                    say,
+                    "gateway",
+                    before,
+                    mark=mark,
+                    seal=seal_state,
+                    undoable=not any(plan.first_link for plan in changed),
                 )
             results = []
             moved, stopped = False, False
