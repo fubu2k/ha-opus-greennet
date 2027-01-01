@@ -89,6 +89,8 @@ class OpusFloorPlanPanel extends withPlacing(withLinks(withHouse(withRooms(HTMLE
     this._reading = 0;
     // Changes that were not sent yet, by device or floor.
     this._unsent = new Map();
+    // Which floor a change is about, to send along what of it was known.
+    this._changes = new WeakMap();
   }
 
   set hass(hass) {
@@ -1037,23 +1039,35 @@ class OpusFloorPlanPanel extends withPlacing(withLinks(withHouse(withRooms(HTMLE
   /** The parts of the walls with nothing behind them, or those between two rooms; lengths count in heights of the sheet. */
   _outerWalls(floor, inner = false) {
     if (isOutside(floor.name) || !floor.rooms.length) return [];
+    const key = JSON.stringify([this._ratio(floor), floor.rooms]);
+    // By content, not by floor: every reading and every trial brings new objects.
+    this._wallsKnown ??= new Map();
+    const walls = this._wallsKnown.get(key) ?? this._bothWalls(floor);
+    this._wallsKnown.delete(key);
+    this._wallsKnown.set(key, walls);
+    if (this._wallsKnown.size > 24) this._wallsKnown.delete(this._wallsKnown.keys().next().value);
+    return walls[inner ? 1 : 0];
+  }
+
+  /** The outer walls and those between two rooms; every place is looked at once for both. */
+  _bothWalls(floor) {
     const ratio = this._ratio(floor);
     const box = around(floor.rooms.flatMap(({ box: [left, top, right, bottom] }) => [[left, top], [right, bottom]]));
     const big = Math.max((box[2] - box[0]) * ratio, box[3] - box[1]);
     const free = ([x, y]) => !floor.rooms.some((room) => inside(room, [x / ratio, y]));
     const open = this._openAround(floor);
-    return floor.rooms.flatMap((room) => {
-      const corners = cornersOf(room);
-      return wallsOf(corners).flatMap(([a, b]) => {
+    const found = [[], []];
+    for (const room of floor.rooms) {
+      for (const [a, b] of wallsOf(cornersOf(room))) {
         const way = [(b[0] - a[0]) * ratio, b[1] - a[1]];
         const long = Math.hypot(...way);
-        if (long < 0.06 * big) return [];
+        if (long < 0.06 * big) continue;
         const along = way.map((value) => value / long);
         const out = [along[1], -along[0]];
         const at = (far) => [a[0] * ratio + along[0] * far, a[1] + along[1] * far];
         // A window stands in a straight wall, not in a round corner.
         const [first, last] = [(a[2] || 0) + 0.01 * big, long - (b[2] || 0) - 0.01 * big];
-        const parts = [];
+        const both = [[], []];
         const steps = 48;
         for (let step = 0; step < steps; step += 1) {
           const [from, to] = [step, step + 1].map((edge) => first + (last - first) * edge / steps);
@@ -1061,15 +1075,17 @@ class OpusFloorPlanPanel extends withPlacing(withLinks(withHouse(withRooms(HTMLE
           // Between two rooms a gap may be left; behind it is still a room.
           const outer = [0.004, JOIN_GAP / 2, JOIN_GAP, 0.045, 0.06].every((off) => free([x + out[0] * off, y + out[1] * off]))
             && open([x + out[0] * 0.06, y + out[1] * 0.06]);
-          if (to <= from || outer === inner) continue;
+          if (to <= from) continue;
+          const parts = both[outer ? 0 : 1];
           const before = parts.at(-1);
           if (before && Math.abs(before[1] - from) < 1e-9) before[1] = to;
           else parts.push([from, to]);
         }
-        return parts.filter(([from, to]) => to - from >= 0.06 * big)
-          .map(([from, to]) => ({ key: this._keyOf(floor, room), from, long: to - from, along, out, big, start: at(from) }));
-      });
-    });
+        both.forEach((parts, which) => found[which].push(...parts.filter(([from, to]) => to - from >= 0.06 * big)
+          .map(([from, to]) => ({ key: this._keyOf(floor, room), from, long: to - from, along, out, big, start: at(from) }))));
+      }
+    }
+    return found;
   }
 
   /** Where blinds, windows and doors are shown: in the outer wall of their room that is nearest. What is saved stays as it is. */

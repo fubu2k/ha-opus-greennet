@@ -18,7 +18,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
-from ..alarm_outputs import is_alarm
+from ..alarm_outputs import async_is_alarm_anywhere
 from ..const import (
     CONF_EAG_ID,
     CONF_FIND_EXCLUDED,
@@ -218,7 +218,7 @@ def async_choice(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, Any]
                 "eeps": sorted(accepted) if accepted is not None else None,
                 # Never chosen together with all others, a siren for example.
                 "excluded": f"{device.device_id}_{channel}" in excluded
-                or is_alarm(entry, device.device_id, channel),
+                or async_is_alarm_anywhere(hass, device.device_id, channel),
                 "switch": switch,
                 "settings": {
                     key: value
