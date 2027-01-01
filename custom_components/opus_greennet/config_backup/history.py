@@ -15,10 +15,10 @@ from typing import Any
 from homeassistant.util import dt as dt_util
 
 from ..const import CONF_EAG_ID, DOMAIN
-from ..coordinator import mask_gateway_identifiers
+from ..coordinator import gateway_mask
 from . import gateway_engine, ha_engine, undo, undo_home
 from .errors import JobError, sendable
-from .gateway_engine import source_eurid
+from .gateway_engine import source_eurid, source_serial
 from .gateway_history import (
     Change,
     DeviceChange,
@@ -35,9 +35,6 @@ from .manager import BackupManager, _load_blueprint, _masked
 from .saved_device import async_places, device_labels, saved_devices
 from .store import STAMP, BackupFileError, parse_gateway_backup, parse_ha_backup
 from .texts import tr
-
-# A placeholder such as "0" for the serial number is also in dates and IDs.
-MIN_SERIAL = 6
 
 type Places = Mapping[str, tuple[str | None, str | None]]
 
@@ -139,11 +136,7 @@ def _gateway_result(
 
 def _identifiers(backup: Mapping[str, Any]) -> list[Any]:
     """Return what must not be shown of the gateway a backup came from."""
-    info = gateway_engine.as_object(
-        gateway_engine.as_object(backup.get("system_info")).get("systemInfo")
-    )
-    serial = gateway_engine.as_text(info.get("serialNumber")) or ""
-    return [source_eurid(backup), serial if len(serial) >= MIN_SERIAL else None]
+    return [source_eurid(backup), source_serial(backup)]
 
 
 async def _async_gateway(
@@ -191,7 +184,7 @@ async def _async_gateway(
             **_gateway_result(found, places),
         }
         ids = [*hidden, *_identifiers(old), *_identifiers(new)]
-        return _masked(result, lambda text: mask_gateway_identifiers(text, *ids))
+        return _masked(result, gateway_mask(*ids))
 
     return await manager.async_executor(compare)
 
@@ -219,10 +212,7 @@ async def _async_home_assistant(
         backups = [_opened(manager, choice, parse) for choice in choices]
         (older, old), (newer, new) = _in_order(choices, backups, map(created, backups))
         ids = hidden | ha_engine.gateway_ids(old) | ha_engine.gateway_ids(new)
-
-        def mask(text: str) -> str:
-            return mask_gateway_identifiers(text, *ids)
-
+        mask = gateway_mask(*ids)
         items, notes = compare_ha_backups(old, new, _load_blueprint, mask)
         result = {
             "kind": "ha",
