@@ -59,6 +59,10 @@ SHOWN_ID_CHARS = 4
 UNUSED_VALUES = frozenset({"", "0", "false"})
 
 
+# Python refuses very long numbers, and a longer one is no channel.
+MAX_CHANNEL_DIGITS = 3
+
+
 def _reception(device: EnOceanDevice) -> tuple[int | None, str | None]:
     """Return the signal strength and how to rate it, like the system check."""
     if (dbm := usable_dbm(device)) is None:
@@ -80,7 +84,9 @@ def _channel(value: str | None) -> int | str | None:
     """Return the channel counted from 1 like the entities, or its own text."""
     if value is None:
         return None
-    return int(value) + 1 if value.isascii() and value.isdigit() else value
+    if value.isascii() and value.isdigit() and len(value) <= MAX_CHANNEL_DIGITS:
+        return int(value) + 1
+    return value
 
 
 def _link_details(linked: LinkedDevice) -> dict[str, Any]:
