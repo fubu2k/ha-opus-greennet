@@ -137,6 +137,8 @@ class DevicePlan:
     place: str = ""
     # The gateway lists a wrong secure code: waiting does not help then.
     wrong_code: bool = False
+    # The device has no link yet: an undo cannot take this one back completely.
+    first_link: bool = False
 
     def set_value(self, key: str, name: str, before: str, after: str) -> None:
         """Note a value that is to be written."""
@@ -187,6 +189,7 @@ class DevicePlan:
             "notes": self.notes,
             "open": list(self.open.values()),
             "wrong_code": self.wrong_code,
+            "first_link": self.first_link,
         }
 
 
@@ -783,6 +786,7 @@ async def async_plan(
         plan.name, plan.parameters, plan.tables = None, {}, None
         plan.changes = {}
         plan.notes.clear()
+        plan.first_link = False
         plan.errors.append(tr("Nothing is written to this device. Please check again."))
     return plan
 
@@ -1104,6 +1108,7 @@ async def _plan_links(
             links, changes = current[side], {}
         elif saved.edit is not None and changes and not current[side]:
             # Said before writing: this cannot be taken back completely.
+            plan.first_link = True
             plan.notes.append(
                 tr(
                     "This is the first link of this device. The page cannot take it "
@@ -1184,6 +1189,7 @@ def _drop_links(plan: DevicePlan) -> None:
     plan.tables = None
     plan.changes = plan.without(["links"]).changes
     plan.notes.clear()
+    plan.first_link = False
 
 
 async def async_apply(

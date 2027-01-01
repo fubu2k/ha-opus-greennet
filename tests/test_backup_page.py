@@ -28,11 +28,12 @@ const load = (name) => import(`${{folder}}/opus-backup-${{name}}.js`);
 const tools = await load("tools");
 const {{ withJobs }} = await load("jobs");
 const {{ withView }} = await load("view");
+const links = await import(`${{folder}}/opus-link-edit.js`);
 Object.assign(tools.shared, {{ german: false, locale: {{ language: "en" }} }});
 const text = (...nodes) => nodes.flat(9).filter(Boolean)
   .map((node) => node.textContent).join(" ");
-const answer = () => {{ {script} }};
-console.log(JSON.stringify(answer()));
+const answer = async () => {{ {script} }};
+console.log(JSON.stringify(await answer()));
 """
     done = subprocess.run(
         [node, "--input-type=module", "-e", code],
@@ -109,3 +110,53 @@ def test_a_word_of_a_file_is_only_a_word(german: bool) -> None:
 """)
     assert all(name in shown for name in names)
     assert "native code" not in shown
+
+
+@pytest.mark.parametrize("german", [True, False])
+@pytest.mark.parametrize("first", [True, False])
+def test_an_undo_is_only_promised_where_it_takes_all_back(
+    first: bool, german: bool
+) -> None:
+    """The page cannot take back the first link of a device completely."""
+    job = {
+        "id": "check",
+        "result": {
+            "devices": [
+                {"name": name, "changes": ["new"], "manual": [], "first_link": mark}
+                for name, mark in (("Lamp", False), ("Socket", first))
+            ]
+        },
+    }
+    asked = _run(f"""
+      const {{ GERMAN, LinkEditView }} = links;
+      const t = (key, values = {{}}) => (({json.dumps(german)} && GERMAN[key]) || key)
+        .replace(/\\{{(\\w+)\\}}/g, (_, name) => values[name]);
+      let asked;
+      const page = {{ _confirm: (title, lines) => {{ asked = lines; }} }};
+      const view = Object.assign(Object.create(LinkEditView.prototype),
+        {{ _kit: {{ t }}, _page: page }});
+      view._write({json.dumps(job)}, {{ title: "Gateway" }});
+      return asked;
+    """)
+    (line,) = (text for text in asked if "first" in text or "Vorher" in text)
+    assert ("rückgängig machen" in line or "can undo" in line) is not first
+    assert line.endswith(": Socket.") is first
+
+
+def test_the_floor_plan_asks_with_the_same_sentence() -> None:
+    """Links can be made there as well."""
+    plan = Path(config_backup.__file__).parents[1] / "floor_plan" / "frontend"
+    shown = _run(f"""
+      const {{ withLinks }} = await import(
+        {json.dumps((plan / "opus-plan-links.js").as_uri())});
+      const page = Object.create(withLinks(class {{}}).prototype);
+      const t = (key, {{ names = "" }} = {{}}) => key.replace("{{names}}", names);
+      const device = {{ name: "Socket", changes: ["new"], errors: [],
+        first_link: true }};
+      const job = {{ result: {{ missing: [], devices: [device] }} }};
+      Object.assign(page, {{ _texts: {{ links: {{}} }}, _words: t, _button: () => null,
+        _savedFirst: (devices) => links.savedFirst(devices, t),
+        _link: {{ allowed: true, job }} }});
+      return text(page._checkedParts());
+    """)
+    assert "That applies to: Socket." in shown and "can undo" not in shown
