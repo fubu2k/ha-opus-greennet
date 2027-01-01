@@ -273,7 +273,7 @@ const STYLE = `
   button:disabled { opacity: .5; cursor: default; }
   button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--primary-color);
     outline-offset: 2px; }
-  button.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  button.primary { background: color-mix(in srgb, var(--primary-color) 82%, #000); color: var(--text-primary-color, #fff); }
   button.plain { background: transparent; color: var(--secondary-text-color); }
   button.big { width: 100%; min-height: 88px; border-radius: 20px; font-size: 22px; }
   .stop { position: sticky; bottom: 12px; z-index: 1; width: 100%; min-height: 60px; border-radius: 20px;
