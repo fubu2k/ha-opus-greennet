@@ -1301,7 +1301,13 @@ def _coordinator(**answers: Any) -> Any:
         mocks[name] = (
             AsyncMock(side_effect=answer) if failed else AsyncMock(return_value=answer)
         )
-    return SimpleNamespace(hass=None, mask_gateway_identifiers=str, **mocks)
+    # The gateway lists the device without links of its own.
+    client = SimpleNamespace(
+        async_get=AsyncMock(return_value={"device": {"deviceId": DEVICE}})
+    )
+    return SimpleNamespace(
+        hass=None, mask_gateway_identifiers=str, client=client, **mocks
+    )
 
 
 def test_the_summary_survives_odd_devices() -> None:
