@@ -167,14 +167,14 @@ const STYLE = `
   .modes { position: relative; }
   .modes.slide button, .modes.slide button[aria-pressed=true] { position: relative; z-index: 1; background: none; transition: color .22s; }
   .modes.slide::before { content: ""; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; width: var(--field-width, 0);
-    transform: translateX(var(--field-left, 0)); border-radius: 22px; background: var(--primary-color); }
+    transform: translateX(var(--field-left, 0)); border-radius: 22px; background: color-mix(in srgb, var(--primary-color) 82%, #000); }
   .modes.slide.moving::before { transition: transform .26s cubic-bezier(.4, 0, .2, 1), width .26s cubic-bezier(.4, 0, .2, 1); }
   .waiting { animation: breathe 1.6s ease-in-out infinite; }
   @keyframes breathe { 50% { opacity: .45; } }
   @media (prefers-reduced-motion: reduce) { .waiting { animation: none; } }
   @media (prefers-reduced-motion: reduce) { .modes.slide.moving::before, .modes.slide button { transition: none; } }
   .modes button { min-height: 44px; padding: 6px 12px; border: 0; border-radius: 22px; background: transparent; line-height: 1.25; }
-  .modes button[aria-pressed=true] { background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 600; }
+  .modes button[aria-pressed=true] { background: color-mix(in srgb, var(--primary-color) 82%, #000); color: var(--text-primary-color, #fff); font-weight: 600; }
   .runs { display: grid; gap: 14px 24px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
   .runs h3 { margin-bottom: 6px; }
   section { display: grid; gap: 10px; }
@@ -194,7 +194,7 @@ const STYLE = `
   .auto ha-icon { flex: none; color: var(--secondary-text-color); }
   .plain { padding-left: 20px; display: grid; gap: 6px; }
   .btn { justify-self: start; min-height: 44px; padding: 0 20px; border-radius: 22px; border: 0; font-weight: 500;
-    background: var(--primary-color); color: var(--text-primary-color, #fff); }
+    background: color-mix(in srgb, var(--primary-color) 82%, #000); color: var(--text-primary-color, #fff); }
   a:focus-visible, button:focus-visible { outline: 3px solid var(--primary-color); outline-offset: 2px; }
   @media (max-width: 600px) { main { padding: 14px 10px 40px; } .card { padding: 14px; border-radius: 18px; } }
   /* A finger needs 44 px; a mouse keeps the denser controls. */
