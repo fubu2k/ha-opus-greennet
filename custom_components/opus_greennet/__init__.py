@@ -544,6 +544,7 @@ async def async_setup_entry(
         await coordinator.async_unload()
         raise
 
+    entities = False
     try:
         version = coordinator.gateway_info.get("version")
         if generation == GENERATION_LEGACY:
@@ -588,34 +589,49 @@ async def async_setup_entry(
             hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _save_usage_on_stop)
         )
         _remove_daily_read_entities(hass, eag_id)
+        entities = True
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         async_setup_write_access_notice(hass, entry)
         _flag_missing_devices(hass, entry, coordinator)
         async_blind_times(hass).async_entry_loaded(entry)
+        try:
+            await async_load_names(hass, entry)
+        except (OSError, HomeAssistantError, NotImplementedError) as err:
+            # Only the link plan and the system check say less without them.
+            _LOGGER.warning(
+                "The names of unknown wall switches could not be loaded: %s",
+                type(err).__name__,
+            )
+        try:
+            await async_load_accepted(hass, entry)
+        except (OSError, HomeAssistantError, NotImplementedError) as err:
+            # The system check then shows everything that stands out.
+            _LOGGER.warning(
+                "The accepted findings of the system check could not be loaded: %s",
+                type(err).__name__,
+            )
+        await async_watch_presses(hass, entry)
+        async_update_long_entity_ids_issue(hass, entry)
     except BaseException:
+        if entities:
+            await _async_unload_entities(hass, entry)
         await coordinator.async_unload()
         raise
-    try:
-        await async_load_names(hass, entry)
-    except (OSError, HomeAssistantError, NotImplementedError) as err:
-        # Only the link plan and the system check say less without them.
-        _LOGGER.warning(
-            "The names of unknown wall switches could not be loaded: %s",
-            type(err).__name__,
-        )
-    try:
-        await async_load_accepted(hass, entry)
-    except (OSError, HomeAssistantError, NotImplementedError) as err:
-        # The system check then shows everything that stands out.
-        _LOGGER.warning(
-            "The accepted findings of the system check could not be loaded: %s",
-            type(err).__name__,
-        )
-    await async_watch_presses(hass, entry)
-    async_update_long_entity_ids_issue(hass, entry)
 
     _LOGGER.info("Opus GreenNet Bridge setup complete: %s", log_eurid(eag_id))
     return True
+
+
+async def _async_unload_entities(
+    hass: HomeAssistant, entry: OpusGreenNetConfigEntry
+) -> None:
+    """Unload what a failed setup already added; else no later setup can add it."""
+    for platform in PLATFORMS:
+        try:
+            await hass.config_entries.async_forward_entry_unload(entry, platform)
+        except ValueError:
+            # This one had not been set up yet.
+            continue
 
 
 # Entities of the daily settings read of v1.2.0b1, which was removed again.
