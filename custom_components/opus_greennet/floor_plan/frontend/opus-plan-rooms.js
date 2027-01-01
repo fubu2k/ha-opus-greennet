@@ -153,6 +153,7 @@ export const withRooms = (Base) => class extends Base {
         box[0] += 0.38 * bend / ratio;
         box[1] += 0.38 * bend;
         const label = el("div", { className: `label${over ? " on" : ""}${this._open !== null && this._keyOf(floor, room) !== this._open ? " far" : ""}` }, name);
+        label._room = room.box;
         label.style.left = `${box[0] * 100}%`;
         label.style.top = `${box[1] * 100}%`;
         // A name may run on beside a slanted wall, as far as it stays in the room.
