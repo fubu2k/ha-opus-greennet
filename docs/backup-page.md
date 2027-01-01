@@ -231,8 +231,10 @@ backup. **Check again** does that at once.
 
 **If the storage is off,** the backup in Home Assistant is made and counts all the same.
 The copy is made up for after 5 minutes, then after 30, then every hour. A notification
-gives the reason, once per reason. Home Assistant keeps an empty local folder for a
-storage that is not connected. The page notices that and writes nothing there.
+gives the reason, once per reason. The card also says what Home Assistant told about the
+connection at that attempt: that it could not connect the storage, was just connecting
+it, or saw it as connected or not connected. Home Assistant keeps an empty local folder
+for a storage that is not connected. The page notices that and writes nothing there.
 
 If the storage is full, the page still tidies up there and then tries again.
 
