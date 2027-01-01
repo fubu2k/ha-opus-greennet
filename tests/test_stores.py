@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -14,8 +13,8 @@ from homeassistant.helpers import storage
 from homeassistant.util.file import WriteError
 from homeassistant.util.json import SerializationError
 
-from custom_components.opus_greennet.const import DOMAIN
 from custom_components.opus_greennet.stores import Store
+from tests.source_files import INTEGRATION, ROOT
 
 
 @pytest.mark.parametrize("error", [WriteError("full"), SerializationError("odd")])
@@ -54,7 +53,7 @@ async def test_another_error_still_reaches_the_caller(hass: HomeAssistant) -> No
 
 def test_every_file_is_saved_this_way() -> None:
     """The store of Home Assistant itself ends the work when the disk is full."""
-    own = Path(__file__).parents[1] / "custom_components" / DOMAIN
+    own = ROOT / INTEGRATION
     assert [
         path.relative_to(own).as_posix()
         for path in sorted(own.rglob("*.py"))
