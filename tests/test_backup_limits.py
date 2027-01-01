@@ -324,3 +324,44 @@ def test_what_hangs_together_is_found_at_once() -> None:
         assert groups == {} and len(notes) == 2
 
     assert _seconds(work) < PATIENCE
+
+
+@pytest.mark.parametrize(
+    ("text", "secret"),
+    [
+        ("?a=1&key=2", True),
+        ("x&key=2", True),
+        ("key=2", False),
+        ("a key=2", False),
+        ("?key", False),
+        ("#x?token_id=1", True),
+        ("key?size=1", False),
+        ("?size=key", False),
+        ("?a=key=2", False),
+        ("rtsp://user@camera", True),
+        ("rtsp://camera/a@b", False),
+    ],
+)
+def test_an_address_with_a_secret_is_recognised(text: str, secret: bool) -> None:
+    (change,) = _renamed(text)["changes"]
+    assert (change["new"] is None) is secret
+
+
+def _renamed(title: str) -> dict[str, Any]:
+    """Return the difference between two backups of a renamed gateway."""
+    old, new = (
+        HOME | {"gateways": [{"entry_id": "a", "title": name}], "unread": []}
+        for name in ("Haus", title)
+    )
+    found: dict[str, Any] = compare_ha_backups(old, new)[0]["Gateways"][0]
+    return found
+
+
+def test_a_text_without_end_is_searched_in_one_pass() -> None:
+    """No text of a file may hold up Home Assistant."""
+
+    def work() -> None:
+        for text in ("?key", "?", "://", "a", "://a", "&key?", " ?key"):
+            _renamed(text * 700)
+
+    assert _seconds(work) < 1.0

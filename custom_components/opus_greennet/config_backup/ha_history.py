@@ -40,11 +40,27 @@ CONTEXT = 40
 SECRET_RE = re.compile(
     r"passw|passcode|pwd|psw|secret|token|credential|key|code|pin$", re.I
 )
-# An address with a login or a token in it, in whatever field it is.
-SECRET_URL_RE = re.compile(
-    r"://[^/\s@]+@|[?&#][^=&\s]*(pas|pw|psw|psk|pin|code|secret|token|credential|key|auth|sig)[^=&\s]*=",
-    re.I,
+# An address with a login or a token in it, in whatever field it is. Each place of a
+# text is only looked at once: a file can hold one of any length.
+LOGIN_RE = re.compile(r"://[^/\s@]++@")
+VALUE_NAME_RE = re.compile(r"(?<![^=&\s])([^=&\s]++)=")
+SECRET_NAME_RE = re.compile(
+    r"pas|pw|psw|psk|pin|code|secret|token|credential|key|auth|sig", re.I
 )
+
+
+def _has_secret(text: str) -> bool:
+    """Tell an address with a login, or with a value whose name stands for a secret."""
+    if LOGIN_RE.search(text):
+        return True
+    for found in VALUE_NAME_RE.finditer(text):
+        name, start = found[1], found.start()
+        if start == 0 or text[start - 1] != "&":
+            # The values of an address begin behind one of these.
+            name = "".join(re.split("[?#]", name, maxsplit=1)[1:])
+        if SECRET_NAME_RE.search(name):
+            return True
+    return False
 
 
 def _field_name(name: str) -> str:
@@ -155,7 +171,7 @@ class PlainComparison(Comparison):
             hidden
             or SECRET_RE.search(name) is not None
             # Before they are cut: the end of an address may be the secret one.
-            or any(SECRET_URL_RE.search(str(value)) for value in (old, new))
+            or any(_has_secret(str(value)) for value in (old, new))
             # Too much for a line. Beside a text it would look as if it were empty.
             or any(
                 text is None and value not in (None, "", [], {})
