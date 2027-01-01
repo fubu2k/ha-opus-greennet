@@ -558,24 +558,28 @@ def blueprint_values(config: Any) -> dict[str, Any]:
     return values if isinstance(values, dict) else {}
 
 
+def blueprint_inputs(blueprint: Any) -> list[tuple[str, dict[str, Any]]]:
+    """Return the inputs of a parsed blueprint and its sections, by name."""
+
+    def named(group: Any) -> list[tuple[str, dict[str, Any]]]:
+        pairs = group.items() if isinstance(group, dict) else ()
+        return [(str(name), item) for name, item in pairs if isinstance(item, dict)]
+
+    head = blueprint.get("blueprint") if isinstance(blueprint, dict) else None
+    inputs = named(head.get("input") if isinstance(head, dict) else None)
+    # A section has inputs of its own, but no further sections.
+    return inputs + [pair for _, item in inputs for pair in named(item.get("input"))]
+
+
 def place_inputs(blueprint: Any) -> dict[str, str]:
     """Return the inputs of a parsed blueprint that take areas, floors or labels."""
     found: dict[str, str] = {}
-    head = blueprint.get("blueprint") if isinstance(blueprint, dict) else None
-    groups = [head.get("input") if isinstance(head, dict) else None]
-    for group in groups:
-        for name, item in group.items() if isinstance(group, dict) else ():
-            if not isinstance(item, dict):
-                continue
-            selector: Any = item.get("selector")
-            if not isinstance(selector, dict):
-                selector = {}
+    for name, item in blueprint_inputs(blueprint):
+        selector = item.get("selector")
+        if isinstance(selector, dict):
             for kind in PLACE_KEYS:
                 if kind.removesuffix("_id") in selector:
-                    found[str(name)] = kind
-            if group is groups[0]:
-                # A section has inputs of its own.
-                groups.append(item.get("input"))
+                    found[name] = kind
     return found
 
 

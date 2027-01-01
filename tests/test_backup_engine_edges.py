@@ -11,6 +11,8 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.util.yaml import Input
+from yaml.constructor import SafeConstructor
 
 from custom_components.opus_greennet.config_backup import ha_engine, undo_home
 from custom_components.opus_greennet.config_backup.ha import common
@@ -40,7 +42,10 @@ from custom_components.opus_greennet.config_backup.ha_engine import (
     used_actions,
     yaml_actions,
 )
-from custom_components.opus_greennet.config_backup.manager import _load_yaml
+from custom_components.opus_greennet.config_backup.manager import (
+    _load_yaml,
+    _yaml_tags,
+)
 from custom_components.opus_greennet.config_backup.store import parse_ha_backup
 
 OPTIONS = "/api/config/config_entries/options/flow"
@@ -224,7 +229,12 @@ def _restorer(
     restorer = Restorer(
         client,
         {**saved, **(backup or {})},
-        argparse.Namespace(apply=apply, overwrite=overwrite, load_yaml=load_yaml),
+        argparse.Namespace(
+            apply=apply,
+            overwrite=overwrite,
+            load_yaml=load_yaml,
+            yaml_tags=load_yaml and _yaml_tags,
+        ),
     )
     restorer.snap = _snapshot(**snapshot)
     return restorer
@@ -1427,6 +1437,21 @@ async def test_a_blueprint_is_searched_as_text_without_a_loader() -> None:
         ("? [1, 2]\n: 1\nb: !includ%65 secrets.yaml\n", "could not be checked"),
         ("a: !!python/name:os.system x\n", "could not be checked"),
         ("a: [\n", "could not be checked"),
+        # Home Assistant follows the first of two equal keys as well.
+        ("a: !include_dir_list /\na: 1\n", "with !include_dir_list"),
+        ("a: !!pairs [x: !include secrets.yaml]\n", "could not be checked"),
+        ("a: !!omap [x: !include secrets.yaml]\n", "could not be checked"),
+        ("a: !!set {? !env_var HOME}\n", "could not be checked"),
+        ("a: &a {x: *a}\n", "could not be checked"),
+        pytest.param(
+            "a: " + "[" * 250 + "]" * 250, "could not be checked", id="nested"
+        ),
+        pytest.param(
+            f"a: &a {'x' * 100_000}\nb: [{'*a, ' * 1000}]\n",
+            "could not be checked",
+            id="repeated",
+        ),
+        pytest.param(f"a: 1 # {' ' * 5_000_000}\n", "could not be checked", id="long"),
     ],
 )
 async def test_a_blueprint_that_hides_a_tag_is_not_written(
@@ -1438,6 +1463,101 @@ async def test_a_blueprint_that_hides_a_tag_is_not_written(
     assert home.sent_to("blueprint/save") == []
     assert restorer.report.counts == {} and restorer.report.actions == set()
     assert reason in restorer.report.errors[0]
+
+
+def _nested(merge: bool) -> str:
+    """Return a few lines that stand for a hundred million values."""
+    lines = ["a0: &a0 {k: 1}"]
+    for n in range(1, 9):
+        parts = ", ".join([f"*a{n - 1}"] * 10)
+        lines.append(
+            f"a{n}: &a{n} " + (f"{{<<: [{parts}]}}" if merge else f"[{parts}]")
+        )
+    return "\n".join(lines)
+
+
+@pytest.mark.parametrize("merge", [False, True])
+async def test_a_blueprint_too_large_with_its_aliases_is_not_written(
+    merge: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Home Assistant would write all of it out."""
+    copied = 0
+    flatten = SafeConstructor.flatten_mapping
+
+    def counted(self: Any, node: Any) -> None:
+        nonlocal copied
+        flatten(self, node)
+        copied += len(node.value)
+        assert copied < 300_000
+
+    monkeypatch.setattr(SafeConstructor, "flatten_mapping", counted)
+    home = _Home({"blueprint/list": {}})
+    restorer = await _restore_blueprint(
+        home, content=_nested(merge), load_yaml=_load_yaml
+    )
+    assert home.sent_to("blueprint/save") == []
+    assert "could not be checked" in restorer.report.errors[0]
+
+
+def test_ordinary_yaml_of_a_blueprint_is_read_as_before() -> None:
+    """Anchors, merge keys, inputs and equal keys are in use."""
+    text = """
+blueprint: {name: A, domain: script, input: {lamp: {selector: {area: {}}}}}
+base: &base {action: light.turn_on, target: &to {area_id: !input lamp}}
+sequence:
+  - <<: *base
+    target: *to
+  - {<<: [*base, {data: {a: 1}}], alias: B}
+mode: single
+mode: queued
+since: 2026-01-01
+"""
+    parsed = _load_yaml(text)
+    target = {"area_id": Input("lamp")}
+    assert parsed["mode"] == "queued"
+    assert parsed["sequence"] == [
+        {"action": "light.turn_on", "target": target},
+        {
+            "action": "light.turn_on",
+            "target": target,
+            "data": {"a": 1},
+            "alias": "B",
+        },
+    ]
+    assert _yaml_tags(text) == set()
+    assert place_inputs(parsed) == {"lamp": "area_id"}
+
+
+def test_large_blueprints_are_read() -> None:
+    """Those of this project, and one many times as large as any in use."""
+    files = list(Path("blueprints").rglob("*.yaml"))
+    assert files
+    step = """
+  - alias: Step
+    if: [{condition: template, value_template: "{{ is_state('light.a', 'on') }}"}]
+    then: [{action: light.turn_off, target: {entity_id: !input lamp}}]
+"""
+    for text in (*(f.read_text("utf-8") for f in files), "a:" + step * 5000):
+        assert _load_yaml(text) is not None and _yaml_tags(text) == set()
+
+
+def test_sections_of_a_blueprint_are_searched_once() -> None:
+    """A group of inputs that contains itself has an end."""
+
+    class _Group(dict[str, Any]):
+        looks = 0
+
+        def items(self) -> Any:
+            self.looks += 1
+            assert self.looks < 10
+            return super().items()
+
+    area = {"selector": {"area": {}}}
+    group = _Group(room=area)
+    group["part"] = {"input": group}
+    assert place_inputs({"blueprint": {"input": group}}) == {"room": "area_id"}
+    sections = {"part": {"input": {"room": area, "deeper": {"input": {"x": area}}}}}
+    assert place_inputs({"blueprint": {"input": sections}}) == {"room": "area_id"}
 
 
 async def test_the_list_of_blueprints_is_read_once() -> None:

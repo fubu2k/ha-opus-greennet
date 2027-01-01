@@ -44,6 +44,7 @@ from .common import (
     _masked,
     _not_saved,
     _say_checked,
+    _yaml_tags,
 )
 from .state import PageState
 
@@ -224,6 +225,7 @@ class Jobs(PageState):
             integration=DOMAIN,
             config_dir=self.hass.config.config_dir,
             load_yaml=_load_yaml,
+            yaml_tags=_yaml_tags,
             load_blueprint=_load_blueprint,
             **values,
         )

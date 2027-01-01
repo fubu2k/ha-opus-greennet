@@ -322,7 +322,7 @@ def test_a_crafted_blueprint_does_not_stall_the_comparison() -> None:
     """Nested aliases would make the defaults an endless task."""
     lines = ["blueprint:", "  name: A", "  x0: &a0 {k: 1}"]
     lines += [f"  x{n}: &a{n} [*a{n - 1}, *a{n - 1}]" for n in range(1, 60)]
-    assert manager._load_blueprint("\n".join(lines))["blueprint"]["name"] == "A"
+    assert manager._load_blueprint("\n".join(lines)) is None
 
 
 # -- files -------------------------------------------------------------------------

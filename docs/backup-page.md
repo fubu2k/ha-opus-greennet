@@ -476,7 +476,9 @@ and scripts in YAML files are not changed; the check names the IDs to replace th
 Some blueprints are left to you, with a notice: those without content in the
 backup (nothing is downloaded, neither for a backup nor for a restore; the notice
 names the source), those that read other files, secrets or environment variables,
-and those whose YAML cannot be checked. One that is there but that Home Assistant
+and those whose YAML cannot be checked. That includes lists and mappings that contain
+themselves, the types `!!set`, `!!pairs` and `!!omap`, and blueprints with more than
+200,000 values once repeated parts are written out. One that is there but that Home Assistant
 cannot read is replaced only with **Overwrite what exists**.
 
 In an installation in daily use only one entity name was restored. A full restore ran in

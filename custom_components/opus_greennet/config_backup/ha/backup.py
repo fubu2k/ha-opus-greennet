@@ -147,18 +147,6 @@ class UnreadTag:
     value: str
 
 
-def unread_tags(config: Any, seen: set[int] | None = None) -> set[str]:
-    """Return the tags in parsed YAML that were left unread."""
-    if isinstance(config, UnreadTag):
-        return {config.tag}
-    seen = set() if seen is None else seen
-    if not isinstance(config, (dict, list)) or id(config) in seen:
-        return set()
-    seen.add(id(config))
-    items = [*config, *config.values()] if isinstance(config, dict) else config
-    return {tag for item in items for tag in unread_tags(item, seen)}
-
-
 # An address in the text of a card: written out, without "http:" or without both.
 # A browser takes a backslash for a slash. "www." is a link also right after a sign
 # that makes the text bold or a table.

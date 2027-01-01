@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from ..texts import tr
@@ -12,7 +12,6 @@ from .backup import (
     embedded_pages,
     read_blueprint,
     same_yaml,
-    unread_tags,
     used_actions,
     valid_blueprint_path,
     yaml_actions,
@@ -757,9 +756,9 @@ class ContentRestore(HelperRestore):
 
     def blueprint_tags(self, text: str) -> set[str]:
         """Return the tags of a blueprint that Home Assistant would follow."""
-        load = getattr(self.args, "load_yaml", None)
-        if load is not None:
-            return unread_tags(load(text))
+        find: Callable[[str], set[str]] | None = getattr(self.args, "yaml_tags", None)
+        if find is not None:
+            return find(text)
         return set(UNREAD_TAG_RE.findall(text))
 
     async def save_blueprint(
