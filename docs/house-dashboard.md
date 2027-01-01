@@ -61,6 +61,7 @@ a floor plan, it takes the place of the list.
 Tap **Lights** in **In the house now**. The list tells which lamps are on, room by room, and a tap on one
 leads to it. **All lights off** switches off every lamp that is on the plans, on all floors, **Off** beside a room those
 of that room. A lamp that was not put on a plan is not switched.
+Two lamps at one device are two lines, each in the room its entity has in Home Assistant.
 Only lamps go off: a socket stays on, also one that is called a lamp, unless Home Assistant shows it as a light.
 
 ## Scenes
@@ -87,7 +88,7 @@ Sockets, blinds and heating are not judged. Only devices on your plans are check
 
 **What happened?** lists the last events of 24 hours from the history of Home Assistant: lights, blinds, windows, doors,
 locks and alarms. What happens together, for example all lights going off, is one line, and so is a lamp or a blind that
-changes again within 15 minutes each time. The six newest are there at once, the older ones by a tap. Every user of Home Assistant can
+changes again within 15 minutes each time. Two lamps or blinds at one device have a line each, with their own names. The six newest are there at once, the older ones by a tap. Every user of Home Assistant can
 open it and sees the devices this user may see. Without the recorder of Home Assistant there is no list.
 
 **Find a device** looks through the names, rooms, floors and kinds of the devices on your plans. **Show** opens the floor
@@ -116,6 +117,7 @@ and devices of other brands below it. **Done** leads back to the list.
 A wall switch or sensor that is linked with several devices without Home Assistant carries their number. Tap it, and
 lines lead to everything it controls; the card names each device with its rocker, also on other floors. Tapping a
 lamp shows its switches and what else they control. A wall switch that is no device in Home Assistant is only named in the card.
+Where a device has several outputs, the card says which one the switch controls. Wall switches without a name are numbered.
 Some blinds, lamps and sockets carry a rocker that controls something else. The line of the chosen device then says
 **Switch** and the rocker, because the rocker controls the device, not the blind. Where there is no room for the word, the card tells it.
 
