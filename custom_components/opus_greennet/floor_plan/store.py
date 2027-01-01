@@ -23,12 +23,11 @@ from typing import Any, Final, NotRequired, TypedDict
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import STORAGE_DIR
 from homeassistant.util.hass_dict import HassKey
 
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import OpusGreenNetCoordinator
-from ..stores import Store
+from ..stores import STORAGE_DIR, Store
 
 _LOGGER = logging.getLogger(__name__)
 

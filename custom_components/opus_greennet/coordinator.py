@@ -1085,9 +1085,7 @@ class OpusGreenNetCoordinator:
         """Set the heater mode for a climate device."""
         return await self._commands.async_set_climate_mode(device_id, mode)
 
-    # ──────────────────────────────────────────────────────────────────────
     # ReCom service requests
-    # ──────────────────────────────────────────────────────────────────────
 
     async def async_get_device_configuration(
         self, device_id: str, *, priority: int = PRIORITY_QUERY

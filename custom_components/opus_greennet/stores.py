@@ -14,6 +14,9 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.file import WriteError
 from homeassistant.util.json import SerializationError
 
+# The folder of these files below the configuration folder.
+STORAGE_DIR = storage.STORAGE_DIR
+
 _LOGGER = logging.getLogger(__name__)
 
 
