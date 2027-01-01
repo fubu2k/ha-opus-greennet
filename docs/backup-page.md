@@ -314,7 +314,7 @@ device ID, last message and signal strength at the time of the backup, settings 
 links. The same rules apply to what is left out. The file is made for Excel: a German
 page writes semicolons, an English one commas. Device IDs, and names that Excel would take
 for a number or a date, are written as `="05…"`; another program may show that as it is. A name that begins
-like a formula gets an apostrophe in front.
+like a formula gets an apostrophe in front, also behind a comma or semicolon in it.
 
 Both files are named after the day of the backup and the gateway as it is called in
 Home Assistant, for example `2026-12-24_Opus-GreenNet-C3D4_Emergency-sheet.pdf` and
