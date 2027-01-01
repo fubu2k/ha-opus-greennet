@@ -502,7 +502,7 @@ export const withView = (Base) => class extends Base {
     const known = backup.encryption ? this._selected === backup.id && this._details : backup;
     if (!known) return t("Encrypted");
     const { devices, helpers, configs } = known.counts;
-    const left = known.skipped.length ? t(", without {parts}", { parts: known.skipped.map((key) => t(PARTS[key] || key)).join(t(" and ")) }) : "";
+    const left = known.skipped.length ? t(", without {parts}", { parts: known.skipped.map((key) => t(Object.hasOwn(PARTS, key) ? PARTS[key] : key)).join(t(" and ")) }) : "";
     return `${version(backup, known)} · ${count(devices, "device", "devices")}, ${count(helpers, "helper", "helpers")}, ` +
       `${count(configs, "automation or script", "automations and scripts")}${left}`;
   }

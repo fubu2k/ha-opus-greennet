@@ -27,6 +27,11 @@ ISSUE_TOO_MANY_DEVICES = "too_many_devices"
 MAX_OFFERED_DEVICES = 200
 
 
+def deleted_issue_id(config_entry_id: str | None, device_id: str) -> str:
+    """Return the ID of the notice that a device was deleted or is missing."""
+    return f"{ISSUE_DEVICE_DELETED}_{config_entry_id}_{device_id}"
+
+
 class DeviceNotices:
     """Show what the user should know or decide about a device.
 
@@ -57,7 +62,7 @@ class DeviceNotices:
         ir.async_create_issue(
             self._hass,
             DOMAIN,
-            self._deleted_issue_id(device_id),
+            deleted_issue_id(self._config_entry_id, device_id),
             is_fixable=False,
             severity=ir.IssueSeverity.WARNING,
             translation_key=key,
@@ -69,7 +74,9 @@ class DeviceNotices:
     @callback
     def clear_deleted(self, device_id: str) -> None:
         """Remove the notice about a deleted or missing device."""
-        ir.async_delete_issue(self._hass, DOMAIN, self._deleted_issue_id(device_id))
+        ir.async_delete_issue(
+            self._hass, DOMAIN, deleted_issue_id(self._config_entry_id, device_id)
+        )
 
     @callback
     def show_too_many(self, most: int) -> None:
@@ -129,9 +136,6 @@ class DeviceNotices:
         if (issue_id := self._adoption_issue_id(device_id)) is not None:
             self._offered.discard(issue_id)
             ir.async_delete_issue(self._hass, DOMAIN, issue_id)
-
-    def _deleted_issue_id(self, device_id: str) -> str:
-        return f"{ISSUE_DEVICE_DELETED}_{self._config_entry_id}_{device_id}"
 
     def _adoption_issue_id(self, device_id: str) -> str | None:
         if self._config_entry_id is None:

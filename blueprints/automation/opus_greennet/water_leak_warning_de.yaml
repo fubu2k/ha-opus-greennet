@@ -35,14 +35,18 @@ blueprint:
         Sirene, Licht an oder eine Steckdose aus. Nicht die Steckdose einer Pumpe oder
         eines Gefrierschranks wählen. Die Variable trigger.to_state enthält den Melder;
         nach einem Start von Home Assistant nennt ihr Name alle Melder, die Wasser
-        melden. Schlägt eine Aktion fehl, laufen die folgenden dieser Liste in der
+        melden, und ihre Zeiten sind Text: Zum Rechnen
+        trigger.to_state.last_changed | as_datetime schreiben. Schlägt eine Aktion fehl, laufen die folgenden dieser Liste in der
         Runde nicht mehr. Sirene oder Steckdose gehören deshalb ins nächste Feld.
         Voreingestellt ist eine Benachrichtigung in Home Assistant.
       default:
         - action: persistent_notification.create
           data:
             title: Wasser gemeldet
-            message: "{{ trigger.to_state.name }} meldet Wasser."
+            # This message is Markdown, and a name must not change how it looks.
+            message: >-
+              {{ trigger.to_state.name | regex_replace('([!-/:-@\\[-`{-~])', '\\\\\\1') }}
+              meldet Wasser.
       selector:
         action:
     protection:
@@ -129,10 +133,16 @@ actions:
                   {%- endif -%}
                   {%- endfor -%}
                   {%- set first = ns.left[0] if ns.left else wet[0][0] -%}
+                  {%- set names = ns.left | map('state_attr', 'friendly_name')
+                                  | reject('none') | join(', ') or first -%}
+                  {%- set changed = ((wet | selectattr(0, 'eq', first) | first)[1]
+                                     | as_datetime).isoformat() -%}
                   {{ {'id': 'start', 'entity_id': first, 'from_state': none,
-                      'to_state': {'entity_id': first, 'state': 'on',
-                                   'name': ns.left | map('state_attr', 'friendly_name')
-                                           | reject('none') | join(', ') or first}} }}
+                      'to_state': {'entity_id': first, 'state': 'on', 'name': names,
+                                   'attributes': {'friendly_name': names, 'device_class': 'moisture'},
+                                   'last_changed': changed,
+                                   'last_updated': states[first].last_updated.isoformat()
+                                                   if states[first] else changed}} }}
         - alias: Warnen
           parallel:
             - alias: Sirene oder Abschalten

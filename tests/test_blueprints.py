@@ -33,7 +33,7 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import extract_inputs, load_yaml_dict
 
-from custom_components.opus_greennet.const import BUTTON_KEYS
+from custom_components.opus_greennet.const import BUTTON_KEYS, markdown_text
 from tests.ha_helpers import wait_until
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -363,6 +363,32 @@ async def test_a_window_closed_within_the_waiting_time_sends_nothing(
     assert not messages
 
 
+@pytest.mark.parametrize(
+    ("stays_for", "told"),
+    [({"seconds": 1}, "0:00:01 (1.0)"), ({"seconds": 0}, "0:00:00 (0.0)")],
+)
+async def test_the_message_can_name_the_waiting_time(
+    hass: HomeAssistant, stays_for: dict[str, int], told: str
+) -> None:
+    hass.states.async_set(_HANDLE, "closed")
+    messages = _record(hass, "notify", "phone")
+    text = "{{ waiting_time }} ({{ waiting_seconds }})"
+    await _use(
+        hass,
+        "window_handle_notification.yaml",
+        {
+            "handle_sensor": _HANDLE,
+            "stays_for": stays_for,
+            "notification": [{"action": "notify.phone", "data": {"message": text}}],
+        },
+    )
+    hass.states.async_set(_HANDLE, "tilted")
+    await wait_until(lambda: bool(messages))
+    assert messages[0].data["message"] == told
+    hass.states.async_set(_HANDLE, "closed")
+    await _settle()
+
+
 async def test_a_window_tilted_during_an_outage_is_noticed_after_it(
     hass: HomeAssistant,
 ) -> None:
@@ -595,7 +621,8 @@ async def test_a_leak_reported_before_the_start_is_warned_about(
         hass.bus.async_fire(event)
     await _settle()
     assert len(messages) == 1
-    assert "Basement, Kitchen" in messages[0].data["message"]
+    # The notification is Markdown and shows the comma alone.
+    assert "Basement\\, Kitchen" in messages[0].data["message"]
 
     # Another reload leaves the warning to the run that is active.
     hass.bus.async_fire("automation_reloaded")
@@ -609,6 +636,43 @@ async def test_a_leak_reported_before_the_start_is_warned_about(
     hass.states.async_set(SECOND_LEAK, "off")
     await _settle()
     assert _runs(hass) == 0
+
+
+@pytest.mark.parametrize("name", WATER_LEAK)
+async def test_a_message_of_your_own_also_works_at_the_start(
+    hass: HomeAssistant, name: str
+) -> None:
+    """What a trigger of a sensor offers is there after a start, too."""
+    messages = _record(hass, "notify", "phone")
+    notes = _record(hass, "persistent_notification", "create")
+    hass.states.async_set(
+        LEAK, "on", {"friendly_name": "Oma's cellar", "device_class": "moisture"}
+    )
+    texts = {
+        "name": "{{ trigger.to_state.attributes.friendly_name }}",
+        "kind": "{{ trigger.to_state.attributes.device_class }}",
+        "changed": "{{ trigger.to_state.last_changed | as_timestamp }}",
+        "updated": "{{ (trigger.to_state.last_updated | as_datetime).isoformat() }}",
+    }
+    await _use(
+        hass,
+        name,
+        {
+            "leak_sensors": [LEAK],
+            "warning": [{"action": "notify.phone", "data": texts}],
+        },
+        state=CoreState.starting,
+    )
+    hass.bus.async_fire("homeassistant_started")
+    await _settle()
+    assert not notes
+    (message,) = messages
+    state = hass.states.get(LEAK)
+    assert state is not None
+    assert message.data["name"] == "Oma's cellar"
+    assert message.data["kind"] == "moisture"
+    assert message.data["changed"] == pytest.approx(state.last_changed.timestamp())
+    assert message.data["updated"] == state.last_updated.isoformat()
 
 
 async def test_a_reload_does_not_repeat_a_warning_that_was_given_once(
@@ -1340,3 +1404,35 @@ async def test_a_new_finding_does_not_hold_up_an_older_one(
     _system(hass, "attention", 1, devices=["Dose", "Lampe"], devices_since=since)
     await _look(hass)
     assert [m["message"] for m in messages] == ["These devices stand out: Dose"]
+
+
+@pytest.mark.parametrize(
+    ("name", "inputs", "expected"),
+    [
+        (
+            "water_leak_warning.yaml",
+            {"leak_sensors": ["sensor.named"]},
+            "{} reports a water leak.",
+        ),
+        (
+            "water_leak_warning_de.yaml",
+            {"leak_sensors": ["sensor.named"]},
+            "{} meldet Wasser.",
+        ),
+        (
+            "window_handle_notification.yaml",
+            {"handle_sensor": "sensor.named", "handle_states": ["on"]},
+            "{}: on",
+        ),
+    ],
+)
+async def test_a_device_name_is_no_markdown_in_the_notification(
+    hass: HomeAssistant, name: str, inputs: dict[str, Any], expected: str
+) -> None:
+    messages = _record(hass, "persistent_notification", "create")
+    shown = "Küche 1 [x](http://192.0.2.1) ![](a) <b>*_`~\\"
+    hass.states.async_set("sensor.named", "off", {"friendly_name": shown})
+    await _use(hass, name, inputs)
+    hass.states.async_set("sensor.named", "on", {"friendly_name": shown})
+    await wait_until(lambda: messages)
+    assert messages[0].data["message"] == expected.format(markdown_text(shown))

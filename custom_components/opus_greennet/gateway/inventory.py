@@ -12,7 +12,15 @@ from homeassistant.helpers import device_registry as dr
 
 from .. import protocol
 from ..api import EventLoopPauses, OpusApiError, OpusAuthError, OpusGatewayClient
-from ..const import DOMAIN, log_eurid, log_text
+from ..const import (
+    DEFAULT_CHANNEL,
+    DOMAIN,
+    KEY_UNLOCK,
+    UNLOCK_ALLOWED,
+    UNLOCK_NOT_ALLOWED,
+    log_eurid,
+    log_text,
+)
 from ..enocean_device import DeviceProfile, EnOceanDevice
 from ..radio_path import Reception
 from ..wire import JsonObject, WireFunction, WireMapping, as_object, object_items
@@ -398,6 +406,8 @@ class DeviceInventory:
             # A device list refreshes metadata and state, never a previous
             # rocker occurrence.
             device.clear_button_occurrence()
+            if not authoritative and requested_at is not None:
+                self._take_unlock_answer(device, data, requested_at)
         self._record_last_movement_times(device_id, data)
         listed_state = False
         functions = self._without_stale(
@@ -587,6 +597,54 @@ class DeviceInventory:
             return
         if (data := as_object(document.get("device"))) is not None:
             self.apply_device(data, authoritative=True, requested_at=requested_at)
+
+    @staticmethod
+    def _take_unlock_answer(
+        device: EnOceanDevice, data: JsonObject, requested_at: float
+    ) -> None:
+        """Apply the answer stored for a handle, unless it changed since then.
+
+        The handle asks for it at its next use, so no telegram reports a change.
+        """
+        if not device.has_autolock:
+            return
+        channel = device.get_or_create_channel(DEFAULT_CHANNEL)
+        if channel.unlock_allowed_at >= requested_at:
+            return
+        for function in protocol.device_state_functions(data):
+            if function.get("key") == KEY_UNLOCK and function.get("value") in (
+                UNLOCK_ALLOWED,
+                UNLOCK_NOT_ALLOWED,
+            ):
+                channel.set_unlock_allowed(function["value"] == UNLOCK_ALLOWED)
+
+    @callback
+    def read_unlock_answer(self, device_id: str) -> None:
+        """Read which answer the gateway stores for a handle (no radio)."""
+        if not self._closed:
+            self._create_task(
+                self._async_read_unlock_answer(device_id), "stored answer"
+            )
+
+    async def _async_read_unlock_answer(self, device_id: str) -> None:
+        requested_at = monotonic()
+        try:
+            document = await self._client.async_get(
+                OpusGatewayClient.device_path(device_id)
+            )
+        except OpusApiError as err:
+            _LOGGER.debug(
+                "The stored answer for OPUS device %s could not be read (%s)",
+                device_id,
+                type(err).__name__,
+            )
+            return
+        device = self._devices.get(device_id)
+        data = as_object(document.get("device"))
+        if self._closed or device is None or data is None:
+            return
+        self._take_unlock_answer(device, data, requested_at)
+        self._show(device)
 
     def _create_task(
         self, coroutine: Coroutine[object, object, None], name: str

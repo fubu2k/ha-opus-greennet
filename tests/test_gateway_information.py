@@ -68,10 +68,14 @@ async def test_what_is_kept_is_limited_as_a_whole(
 
 
 def test_an_endless_identifier_is_not_searched() -> None:
-    with patch.object(module.re, "sub", wraps=module.re.sub) as search:
-        text = module.mask_gateway_identifiers("ab AABB0011", "AABB0011", "1" * 65)
-        assert text == "ab <gateway-id>"
-        assert len(search.call_args.args[0]) < 20
+    endless = "1" * 65
+    with patch.object(module.re, "compile", wraps=module.re.compile) as search:
+        text = module.mask_gateway_identifiers(
+            f"AABB0011 S-012345678 {endless}", "AABB0011", "S-012345678", endless
+        )
+    assert text == f"<gateway-id> <gateway-id> {endless}"
+    assert search.call_args_list
+    assert all(len(call.args[0]) < 20 for call in search.call_args_list)
 
 
 def test_only_parts_that_fit_the_text_are_compared() -> None:

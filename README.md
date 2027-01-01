@@ -173,6 +173,11 @@ its own and allow only Home Assistant and the computer you manage it from to
 connect to it (TCP port 8080, with WebUI 2026 port 443), not tablets, guests or
 other smart devices.
 
+If you also limit what the gateway itself may reach, keep name resolution (DNS,
+port 53 over UDP and TCP) and time synchronisation (NTP, UDP port 123) open to your
+router or the servers you use. The integration does not need either of them, but the
+gateway's clock does.
+
 ### Write access to device settings
 
 Settings that change an actuator (the number and select entities except *Travel
@@ -221,8 +226,10 @@ are in [docs/how-it-works.md](docs/how-it-works.md#vendor-documentation).
   port you entered), an earlier gateway on its HTTP port (8080 by default).
   An entry still on 8080 also checks 443 when it looks for a WebUI 2026
   gateway, so keep both open during the switch. Setting up any gateway
-  checks 443 first: if a firewall silently drops that request, the setup
-  stops there and says so. Discovery uses mDNS
+  checks 443 before a password is sent, also when you enter another port
+  (not if you submit the saved connection unchanged).
+  If a firewall silently drops that request, the setup stops there and says
+  so (with port 8080 or 443). Discovery uses mDNS
   (UDP 5353). Across VLANs, allow only these from Home Assistant to the
   gateway, let the replies back (established/related) and reflect mDNS, or
   enter the address by hand.
@@ -237,7 +244,11 @@ are in [docs/how-it-works.md](docs/how-it-works.md#vendor-documentation).
   you to confirm it before anything is sent to the gateway, also when a gateway
   of an earlier generation is updated. If it changes (factory reset, replaced
   device), or when you add a configured gateway again, the entry asks you to
-  confirm the new certificate; nothing is sent to it before.
+  confirm the new certificate; nothing is sent to it before. A gateway at a new
+  address that says it is a configured one, with another certificate, replaces
+  that one only after a question of its own.
+- A gateway that answers without HTTPS gets the password only after you confirmed
+  that it goes unencrypted through your network.
 - The access token is requested by Home Assistant and kept in memory only; the
   password is stored in the entry like before. A rejected token is requested
   again with the next request; the request that met the rejection is not
@@ -266,8 +277,10 @@ Home Assistant sends its credentials only to private addresses (`10/8`, `172.16/
 (`fc00::/7`), loopback, carrier-grade NAT (`100.64/10`, used by VPN meshes) and
 the networks Home Assistant itself is attached to (so a global IPv6 address on
 your home network works too). A host name must resolve only to such addresses. For remote access use a VPN,
-not a port forward. Entries that already use a public address keep working and
-log a warning at setup.
+not a port forward. Entries that already use a public IP address keep working and
+log a warning at setup. A host name is checked with every new connection: only
+its local addresses are used, and if it has none, the gateway is unavailable and
+a notice appears under **Settings → System → Repairs**.
 
 **Upgrading from an MQTT version (0.x)** requires confirming the address
 and credentials. Discovery can suggest a local address. The integration keeps

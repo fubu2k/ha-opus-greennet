@@ -34,6 +34,22 @@
           "password": "API password. For gateways before WebUI 2026 this is by default the gateway's EURID in capital letters, as printed on the gateway. For a gateway with WebUI 2026 enter the password of that user; Home Assistant never creates users on the gateway."
         }
       },
+      "reauth_announced": {
+        "title": "Is this gateway {eag_id}?",
+        "description": "Gateway {eag_id} has to be connected directly. Exactly one OPUS gateway announced itself in your network, at {announced}. Any device can do that, and nobody has checked the address yet. Compare it with the address of your gateway, for example in your router, before you enter the password: a gateway before WebUI 2026 gets it unencrypted. Your devices and entities will be kept. Before WebUI 2026 the password is by default the gateway's EURID in capital letters.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "IP address or host name of the OPUS gateway in your network.",
+          "port": "Port of the gateway's REST API: 8080 for gateways before WebUI 2026. A gateway with WebUI 2026 is recognised automatically and uses port 443 (HTTPS).",
+          "username": "API user of the gateway (admin by default). For a gateway with WebUI 2026 enter a user of its web interface (role admin or installer).",
+          "password": "API password. For gateways before WebUI 2026 this is by default the gateway's EURID in capital letters, as printed on the gateway. For a gateway with WebUI 2026 enter the password of that user; Home Assistant never creates users on the gateway."
+        }
+      },
       "reconfigure": {
         "title": "Change the connection to gateway {eag_id}",
         "description": "Update the address or API credentials of gateway {eag_id}. After upgrading to WebUI 2026, enter port 443 and the username and password you use to sign in to the web interface. The old API password is often the gateway EURID.",
@@ -58,9 +74,17 @@
         "title": "Confirm the gateway certificate",
         "description": "The gateway at {host} uses WebUI 2026 and presents a self-signed certificate that Home Assistant cannot check. It will be remembered, and later connections accept only this certificate. Nothing was sent to the gateway yet. Fingerprint (SHA-256): {fingerprint}. Continue only if this is your gateway; compare the fingerprint with the one in the gateway's web interface if you can."
       },
+      "certificate_known": {
+        "title": "Replace the certificate of a configured gateway?",
+        "description": "The gateway at {host} says that it is gateway {eag_id}. That one is already configured, with a different certificate. This happens after a factory reset or when the gateway was replaced, but any other device can claim the same. If you continue, Home Assistant looks for gateway {eag_id} at this address from now on and accepts only the new certificate. Fingerprint (SHA-256): {fingerprint}. Continue only if you expect the change."
+      },
+      "unencrypted_new": {
+        "title": "Connect without encryption",
+        "description": "No gateway with WebUI 2026 answered over HTTPS at {host}. No password was sent yet. If you continue, the user name and password go unencrypted through your network to {host}:{port}. Gateways with firmware before 2.0 know no other way. If your gateway has WebUI 2026 (firmware 2.0 or newer), close this dialog: it has to answer on its HTTPS port (443, unless it was changed)."
+      },
       "unencrypted": {
         "title": "Use the gateway without encryption?",
-        "description": "Gateway {eag_id} was connected over HTTPS until now. At {host}:{port} it answers without. This happens after a return to an earlier firmware, but also when another device answers at this address. If you continue, the user name and password go unencrypted through your network, and Home Assistant no longer checks the certificate. If the gateway has WebUI 2026, close this dialog and enter port 443 instead.",
+        "description": "Gateway {eag_id} was connected over HTTPS until now. At {host} no gateway with WebUI 2026 answered over HTTPS. This happens after a return to an earlier firmware, but also when another device answers at this address. If you continue, the user name and password go unencrypted to {host}:{port}, and Home Assistant no longer checks the certificate. If the gateway has WebUI 2026, close this dialog and enter its HTTPS port (443, unless it was changed).",
         "data": {
           "unencrypted": "Send the password unencrypted"
         },
@@ -90,6 +114,7 @@
       "unsupported_gateway": "The device at this address did not answer like an OPUS gateway.",
       "setup_required": "The gateway has no user yet. Set up the user in the gateway's WebUI first, then try again.",
       "address_not_checked": "The address could not be checked, so nothing was changed. Try again, or set it up as a new gateway.",
+      "webui_2026_there": "The gateway at this address has WebUI 2026 and needs another login. The stored password was not sent. Set it up as a new gateway with the user of its web interface: your devices and entities are kept.",
       "another_gateway": "The gateway you chose is not at this address, or its password was changed. Nothing was changed. Choose again, or set it up as a new gateway.",
       "wrong_gateway": "This address belongs to a different gateway than {eag_id}.",
       "unknown": "Unexpected error",
@@ -1438,7 +1463,7 @@
   "issues": {
     "non_local_gateway_address": {
       "title": "The gateway address is not in the local network",
-      "description": "The address of this gateway is outside the local network. The gateway only speaks unencrypted HTTP, so its login can be read on the way. The integration keeps working, but re-authentication and reconfiguration only accept a local address.\n\nOpen the Opus GreenNet Bridge integration, choose Reconfigure from its menu and enter the gateway's address in your local network, or reach the gateway through a VPN. The notice disappears when the integration is loaded again with a local address."
+      "description": "The address of this gateway is outside the local network. The gateway only speaks unencrypted HTTP, so its login can be read on the way. With an IP address the integration keeps working. A host name is only connected to its local addresses; if it has none, the gateway stays unavailable. Re-authentication and reconfiguration only accept a local address.\n\nOpen the Opus GreenNet Bridge integration, choose Reconfigure from its menu and enter the gateway's address in your local network, or reach the gateway through a VPN. The notice disappears when the integration is loaded again with a local address, or when the host name leads only to local addresses again."
     },
     "legacy_port_sunset": {
       "title": "The gateway will soon stop answering on its HTTP port",

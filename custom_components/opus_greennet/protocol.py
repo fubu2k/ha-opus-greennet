@@ -831,23 +831,28 @@ def configuration_keys(data: WireMapping) -> frozenset[str] | None:
     )
 
 
-def _written_settings(config: WireMapping) -> list[tuple[str, JsonValue]] | None:
+def _setting_place(parameter: JsonObject) -> tuple[str, str]:
+    """Return which setting of which channel this is."""
+    return str(parameter.get("key")), str(parameter.get("channel"))
+
+
+def _written_settings(
+    config: WireMapping,
+) -> dict[tuple[str, str], JsonValue] | None:
     """Return the settings a configuration to be written holds; None if malformed."""
     configuration = as_object(config.get("configuration"))
     parameters = configuration.get("parameters") if configuration else None
     if not isinstance(parameters, list) or not parameters:
         return None
-    settings: list[tuple[str, JsonValue]] = []
-    places: set[tuple[str, str]] = set()
+    settings: dict[tuple[str, str], JsonValue] = {}
     for parameter in map(as_object, parameters):
         if parameter is None:
             return None
         key, value = parameter.get("key"), parameter.get("value")
         if not (isinstance(key, str) and key and isinstance(value, str | int | float)):
             return None
-        places.add((key, str(parameter.get("channel"))))
-        settings.append((key, value))
-    return settings if len(places) == len(settings) else None
+        settings[_setting_place(parameter)] = value
+    return settings if len(settings) == len(parameters) else None
 
 
 def configuration_shape_problem(config: WireMapping) -> str | None:
@@ -865,23 +870,33 @@ def configuration_shape_problem(config: WireMapping) -> str | None:
 
 
 def configuration_limit_problem(
-    config: WireMapping, catalog: WireMapping
+    config: WireMapping, catalog: WireMapping, stored: WireMapping | None = None
 ) -> str | None:
     """Return which setting has a value the device does not take, or None.
 
     ``catalog`` is what the device reports about its settings
     (``GET /devices/{id}/parameters``). A setting without values there is not
-    judged.
+    judged. Neither is a value that stays as it is in ``stored``, the
+    configuration read from the device: some hold one their catalog does not name.
     """
     choices: dict[str, list[JsonObject]] = {}
     for entry in object_items(catalog.get("parameters")):
-        if isinstance(key := entry.get("key"), str):
-            choices.setdefault(key, []).extend(object_items(entry.get("values")))
-    for key, value in _written_settings(config) or ():
-        if (listed := choices.get(key)) and not any(
-            _takes(choice, value) for choice in listed
+        if isinstance(key := entry.get("key"), str) and (
+            values := object_items(entry.get("values"))
         ):
-            return f"the device does not take this value for {key}"
+            default: JsonObject = {"value": entry.get("defaultValue")}
+            choices.setdefault(key, []).extend([*values, default])
+    held = as_object((stored or {}).get("configuration")) or {}
+    present: dict[tuple[str, str], JsonObject] = {
+        _setting_place(parameter): {"value": parameter.get("value")}
+        for parameter in object_items(held.get("parameters"))
+    }
+    for place, value in (_written_settings(config) or {}).items():
+        listed = choices.get(place[0])
+        if listed and not any(
+            _takes(choice, value) for choice in [*listed, present.get(place, {})]
+        ):
+            return f"the device does not take this value for {place[0]}"
     return None
 
 

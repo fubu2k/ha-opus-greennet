@@ -21,8 +21,13 @@ from ..const import (
     EEP_MAPPINGS,
     SUCCESSOR_PRODUCT_IDS,
 )
-from ..protocol import MAX_SERIAL_NUMBER
-from .gateway_engine import Places, as_object, firmware, source_eurid, stored_notes
+from .gateway_engine import (
+    Places,
+    firmware,
+    source_eurid,
+    source_serial,
+    stored_notes,
+)
 from .saved_device import (
     PARAMETER_NAMES,
     ROCKER_VALUES,
@@ -45,8 +50,6 @@ from .texts import LANGUAGE, day_text, tr, when_text
 RAMP = "rampingTime"
 HEATING_EEPS = ("A5-20-", "D1-4B-0", "D2-34-", "D2-35-")
 ID_LENGTH = 8
-# A short serial number would also be found in the middle of other texts.
-MIN_SECRET = 6
 DAY_RE = re.compile(r"\d{4}-\d\d-\d\d")
 # How far apart the numbers on a floor plan are at least; one is 34 wide.
 MARK_DISTANCE = 38
@@ -55,15 +58,7 @@ SPREAD_ROUNDS = 100
 
 def gateway_secrets(backup: Mapping[str, Any]) -> list[str]:
     """Return what identifies the gateway of a backup and must not be printed."""
-    info = as_object(as_object(backup.get("system_info")).get("systemInfo"))
-    serial = str(info.get("serialNumber") or "").strip()
-    # A text such as "unknown" is no serial number.
-    found = (source_eurid(backup), serial if re.search(r"\d", serial) else None)
-    return [
-        value
-        for value in found
-        if value and MIN_SECRET <= len(value) <= MAX_SERIAL_NUMBER
-    ]
+    return [value for value in (source_eurid(backup), source_serial(backup)) if value]
 
 
 def masked_texts(value: Any, mask: Callable[[str], str]) -> Any:

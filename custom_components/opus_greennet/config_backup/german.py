@@ -84,6 +84,16 @@ GERMAN: dict[str, str] = {
     "Damaged templates that are left out: {count}": "Beschädigte Vorlagen, die wegbleiben: {count}",
     "The backup is damaged (storage_helpers).": "Die Sicherung ist beschädigt (storage_helpers).",
     "The content is not a gateway backup.": "Der Inhalt ist keine Gateway-Sicherung.",
+    "The backup holds more values than can be read.": "Die Sicherung enthält mehr Werte, als gelesen werden können.",
+    "The backup holds more than {count} entries of one kind ({key}).": "Die Sicherung enthält mehr als {count} Einträge einer Art ({key}).",
+    "The backup holds a name that is too long ({key}).": "Die Sicherung enthält einen zu langen Namen ({key}).",
+    "The backup holds more than {count} links for one device. No device can have that many.": "Die Sicherung enthält mehr als {count} Verknüpfungen für ein Gerät. So viele kann kein Gerät haben.",
+    "The log is too long. What came after this is missing.": "Das Protokoll ist zu lang. Was danach kam, fehlt.",
+    "Further notes from the backup: {count}": "Weitere Hinweise aus der Sicherung: {count}",
+    "{name} (according to the backup)": "{name} (laut Sicherung)",
+    "Neither the gateway nor Home Assistant knows these buttons or sensors: {names}. Once linked, they control this device directly by radio. Only go on if you know them.": "Weder das Gateway noch Home Assistant kennt diese Taster oder Sensoren: {names}. Sind sie verknüpft, steuern sie dieses Gerät direkt per Funk. Mach nur weiter, wenn du sie kennst.",
+    "{file} has another password on the network storage than here. It was left alone. If the password here is the right one, delete the file there: it is then copied again.": "{file} hat auf dem Netzwerkspeicher ein anderes Passwort als hier. Die Datei wurde in Ruhe gelassen. Wenn das Passwort hier das richtige ist, lösch sie dort: Dann wird sie neu kopiert.",
+    "{file} is another one than its copy, but the key for backups cannot be read. The copy was left alone.": "{file} ist eine andere Datei als ihre Kopie, aber der Schlüssel für Sicherungen ist nicht lesbar. Die Kopie wurde in Ruhe gelassen.",
     "The gateway backup is damaged.": "Die Gateway-Sicherung ist beschädigt.",
     "Unknown backup.": "Unbekannte Sicherung.",
     "The backup cannot be read.": "Die Sicherung ist nicht lesbar.",
@@ -720,12 +730,24 @@ GERMAN: dict[str, str] = {
     ),
     "shows the web page {url}": "zeigt die Webseite {url}",
     "loads a picture or style from {url}": "lädt ein Bild oder einen Stil von {url}",
+    "has a text that is only put together when it is shown and can load pictures from addresses not listed here": (
+        "enthält einen Text, der erst beim Anzeigen entsteht und Bilder von Adressen "
+        "laden kann, die hier nicht stehen"
+    ),
+    "uses the web address {url}": "nutzt die Webadresse {url}",
+    "uses an address that is only known when it runs": (
+        "nutzt eine Adresse, die erst beim Ausführen entsteht"
+    ),
     "has the web address {url} in a text": "enthält in einem Text die Adresse {url}",
     "opens the web page {url}": "öffnet die Webseite {url}",
     "uses the add-on {name}, which may run code": (
         "nutzt die Erweiterung {name}, die Code ausführen kann"
     ),
     "an action from an input (!input)": "eine Aktion aus einer Eingabe (!input)",
+    "fires the event {name}": "löst das Ereignis {name} aus",
+    "fires an event from an input (!input)": (
+        "löst ein Ereignis aus einer Eingabe aus (!input)"
+    ),
     "{domain}: {type} (device action)": "{domain}: {type} (Geräteaktion)",
     "an action whose name is only known when it runs": "eine Aktion, deren Name erst beim Ausführen entsteht",
     "No entries of the integration '{integration}' found.": "Keine Einträge der Integration '{integration}' gefunden.",

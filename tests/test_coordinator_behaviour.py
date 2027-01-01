@@ -1170,7 +1170,7 @@ async def _both(
             ("cover", "open_cover", COVER, {}),
             [{"key": "position", "value": "0"}],
         ),
-        (("cover", "open_cover", COVER, {}), ("cover", "stop_cover", COVER, {}), STOP),
+        (("cover", "close_cover", COVER, {}), ("cover", "stop_cover", COVER, {}), STOP),
     ],
 )
 async def test_the_newest_command_has_the_last_word(
@@ -1189,6 +1189,66 @@ async def test_the_newest_command_has_the_last_word(
     if newer[1] == "stop_cover":
         # Nothing is shown of a command that was not sent.
         assert house.state(older[2]) == before
+
+
+@pytest.mark.parametrize("refused", [False, True])
+@pytest.mark.parametrize(
+    ("newer", "last"),
+    [
+        (
+            ("cover", "set_cover_position", COVER, {"position": 50}),
+            [{"key": "position", "value": "50"}],
+        ),
+        (("cover", "stop_cover", COVER, {}), STOP),
+    ],
+)
+async def test_opening_a_blind_is_never_left_out(
+    house: House,
+    monkeypatch: pytest.MonkeyPatch,
+    by_hand: Context,
+    newer: tuple[str, str, str, dict[str, Any]],
+    last: list[dict[str, str]],
+    refused: bool,
+) -> None:
+    """It can be for the wind or a door, and the newer command can fail."""
+    answer = house.gateway.status
+    if refused:
+        answer[_state(COVER)] = 500
+    results = await _both(
+        house, monkeypatch, ("cover", "open_cover", COVER, {}), newer, by_hand
+    )
+    if refused:
+        assert [_key(result) for result in results] == ["request_rejected"] * 2
+    else:
+        assert results == [None, None]
+    assert house.sent(COVER) == [[{"key": "position", "value": "0"}], last]
+
+
+@pytest.mark.parametrize(
+    ("older", "newer", "replaced"),
+    [
+        ({"angle": 30}, {}, False),
+        ({"angle": 30}, {"angle": 40}, True),
+        ({}, {"angle": 40}, True),
+        ({"repositioning": "firstUp"}, {}, False),
+    ],
+)
+async def test_a_late_position_goes_only_if_the_newer_one_says_as_much(
+    house: House,
+    monkeypatch: pytest.MonkeyPatch,
+    older: dict[str, Any],
+    newer: dict[str, Any],
+    replaced: bool,
+) -> None:
+    await _behind_a_read(house, monkeypatch)
+    send = house.coordinator.async_set_cover_position
+    await _finish(
+        asyncio.ensure_future(send(COVER, 50, **older)),
+        asyncio.ensure_future(send(COVER, 60, **newer)),
+    )
+    sent = house.sent(COVER)
+    assert sent[-1][0] == {"key": "position", "value": "60"}
+    assert len(sent) == (1 if replaced else 2)
 
 
 async def test_a_dimmer_switched_off_last_stays_off(

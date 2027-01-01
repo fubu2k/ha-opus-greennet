@@ -10,8 +10,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
+from custom_components.opus_greennet.api import BlindMove
 from custom_components.opus_greennet.const import DOMAIN
-from custom_components.opus_greennet.gateway.commands import command_urgency
+from custom_components.opus_greennet.gateway.commands import (
+    blind_move,
+    command_urgency,
+)
 from tests.fake_gateway import EURID, FakeGateway, device_object
 from tests.ha_helpers import setup_bridge, wait_for_entity, wait_until
 
@@ -96,7 +100,7 @@ async def test_opening_goes_before_closing_others_but_after_a_stop(
     [
         ([{"key": "stop", "value": "true"}], 2),
         ([{"key": "channel", "value": "1"}, {"key": "stop", "value": "true"}], 2),
-        ([{"key": "position", "value": "0"}], 1),
+        ([{"key": "position", "value": "0"}], 0),
         ([{"key": "lockingMode", "value": "block"}], 1),
         ([{"key": "lockingMode", "value": "unblock"}], 0),
         ([{"key": "position", "value": "100"}], 0),
@@ -105,6 +109,60 @@ async def test_opening_goes_before_closing_others_but_after_a_stop(
 )
 def test_what_is_urgent(functions: list[dict[str, str]], urgency: int) -> None:
     assert command_urgency(functions) == urgency
+
+
+@pytest.mark.parametrize(
+    ("functions", "move"),
+    [
+        ([{"key": "position", "value": "0"}], BlindMove.OPENS),
+        (
+            [{"key": "channel", "value": "1"}, {"key": "position", "value": "0"}],
+            BlindMove.OPENS,
+        ),
+        ([{"key": "position", "value": "100"}], BlindMove.MOVES),
+        ([{"key": "angle", "value": "0"}], BlindMove.MOVES),
+        ([{"key": "stop", "value": "true"}], BlindMove.NONE),
+        ([{"key": "lockingMode", "value": "unblock"}], BlindMove.NONE),
+        ([{"key": "switch", "value": "on"}], BlindMove.NONE),
+        ([{"key": "dimValue", "value": "0"}], BlindMove.NONE),
+        ([{"key": "temperatureSetpoint", "value": "20"}], BlindMove.NONE),
+        ([{"key": "unlock", "value": "allowed"}], BlindMove.NONE),
+    ],
+)
+def test_what_moves_a_blind(functions: list[dict[str, str]], move: BlindMove) -> None:
+    assert blind_move(functions) is move
+
+
+async def test_a_light_keeps_its_turn_when_all_blinds_open(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    light = "0511C001"
+    gateway.devices = [
+        device_object(one, "D2-05-00", states=[{"key": "position", "value": "100"}])
+        for one in BLINDS
+    ] + [device_object(light, "D2-01-01", states=[{"key": "switch", "value": "off"}])]
+    for device in (*BLINDS, light):
+        gateway.delays[f"/devices/{device}/state"] = 0.03
+    await setup_bridge(hass, gateway)
+    blinds = [
+        await wait_for_entity(hass, "cover", f"{EURID}_{blind}") for blind in BLINDS
+    ]
+    lamp = await wait_for_entity(hass, "switch", f"{EURID}_{light}")
+    gateway.requests.clear()
+
+    first = _call(hass, "close_cover", blinds[0])
+    await wait_until(lambda: len(_sent(gateway)) == 1)
+    switched = asyncio.ensure_future(
+        hass.services.async_call(
+            "switch", "turn_on", {"entity_id": lamp}, blocking=True
+        )
+    )
+    await asyncio.sleep(0)
+    opening = _call(hass, "open_cover", blinds[1:])
+    await asyncio.gather(first, switched, opening)
+
+    assert _sent(gateway)[1] == (light, {"switch": "on"})
+    assert len(_sent(gateway)) == len(BLINDS) + 1
 
 
 # ── the same stop or question while the first one waits ─────────────────────
@@ -185,6 +243,41 @@ async def test_a_stop_is_sent_although_the_one_it_waited_with_is_gone(
     await asyncio.gather(first, *others)
     assert gone.cancelled()
     assert _sent(gateway)[1:] == [(BLINDS[0], STOP)]
+
+
+async def test_a_stop_keeps_its_place_when_who_gave_it_first_is_gone(
+    hass: HomeAssistant, gateway: FakeGateway, blinds: list[str]
+) -> None:
+    """Sent after the newer command, it would stop what that one started."""
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    first = await _occupied(hass, gateway)
+    gone, other = [
+        asyncio.ensure_future(coordinator.async_stop_cover(BLINDS[0])) for _ in range(2)
+    ]
+    await asyncio.sleep(0)
+    closing = _call(hass, "close_cover", blinds[0])
+    await asyncio.sleep(0.005)
+    gone.cancel()
+    await asyncio.gather(first, other, closing)
+    assert _sent(gateway)[1:] == [(BLINDS[0], STOP), (BLINDS[0], {"position": "100"})]
+
+
+async def test_a_question_nobody_waits_for_any_more_is_not_sent(
+    hass: HomeAssistant, gateway: FakeGateway, blinds: list[str]
+) -> None:
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    first = await _occupied(hass, gateway)
+    asked = [
+        asyncio.ensure_future(coordinator.async_query_device_status(BLINDS[0]))
+        for _ in range(2)
+    ]
+    await asyncio.sleep(0)
+    for one in asked:
+        one.cancel()
+    await asyncio.gather(*asked, return_exceptions=True)
+    await first
+    assert len(_sent(gateway)) == 1
+    assert not coordinator._commands._shared
 
 
 async def test_a_refusal_counts_for_everyone_who_waited(

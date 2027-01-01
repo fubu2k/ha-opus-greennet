@@ -32,6 +32,7 @@ from ..stores import Store
 from . import storage
 from .automatic import expendable
 from .errors import JobError
+from .keys import KeyUnreadableError
 from .storage import (
     StorageAwayError,
     StorageConflictError,
@@ -68,6 +69,9 @@ NOTED = {"content", "sha256", "file", "made"}
 # Counts the password changes here, and tells of each copy up to which one it is known
 # to be in step. Notes from an older version lack it and count as not in step.
 CHANGES = "password_changes"
+# Which key was in use here when that was so. Each new password brings another one, and
+# unlike these notes the key is known to have reached the disk.
+KEY = "key"
 
 
 def _job_error(err: StorageError) -> JobError:
@@ -457,6 +461,14 @@ class StorageCopies:
         self._stop_retry = async_call_later(self._hass, delay, again)
         self._manager.async_state_changed()
 
+    async def _async_key_name(self) -> str | None:
+        """Tell the present key from those before; None if it cannot be read."""
+        try:
+            sealing = await self._manager.keys.async_get()
+        except KeyUnreadableError:
+            return None
+        return sealing.key.public.hex() if sealing else ""
+
     async def _async_sync(self, name: str) -> str | None:
         """Copy what is missing and tidy up; return what did not work."""
         await self._async_usable(name)
@@ -467,6 +479,7 @@ class StorageCopies:
         # First this: a password that changes from here on makes another round.
         changes = self._data[CHANGES]
         local = await self._manager.async_executor(store.encrypted_files)
+        key = await self._async_key_name()
         problems: list[str] = []
         for backup_id in copies.keys() & made.keys():
             # Its file can have been copied before it was noted as automatic.
@@ -482,7 +495,7 @@ class StorageCopies:
                 and there.get(file) == local[backup_id][1]
             ):
                 if copy:
-                    copy[CHANGES] = changes
+                    copy |= {CHANGES: changes, KEY: key}
                 continue
             try:
                 data = await self._manager.async_executor(store.read, backup_id)
@@ -514,7 +527,18 @@ class StorageCopies:
                 and copy["content"] == storage.content_digest(data)
                 and copy["sha256"] != storage.digest_of(data)
                 and copy.get(CHANGES) == self._data[CHANGES]
+                and key in (None, copy.get(KEY))
             ):
+                if key is None:
+                    # Whether the password is another one is not known.
+                    problems.append(
+                        tr(
+                            "{file} is another one than its copy, but the key for "
+                            "backups cannot be read. The copy was left alone.",
+                            file=file,
+                        )
+                    )
+                    continue
                 # Only the locked key is another one, but no password was changed here.
                 # The signature does not cover it, so it can be damaged: keep the copy.
                 copy["file"] = list(local[backup_id])
@@ -541,6 +565,7 @@ class StorageCopies:
                 "file": list(local[backup_id]),
                 "made": list(made[backup_id]) if backup_id in made else known_made,
                 CHANGES: changes,
+                KEY: key,
             }
             there[file] = len(data)
             await self._store.async_save(self._data)

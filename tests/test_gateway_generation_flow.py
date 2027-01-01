@@ -46,6 +46,7 @@ from custom_components.opus_greennet.discovery import (
     async_read_gateway_id,
     gateway_login_state,
 )
+from tests.ha_helpers import submit_connection
 
 EAG_ID = "AABB0011"
 FINGERPRINT = "ab" * 32
@@ -123,7 +124,7 @@ async def _user(hass: HomeAssistant, user_input: dict[str, Any]) -> dict[str, An
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
-    return await hass.config_entries.flow.async_configure(result["flow_id"], user_input)
+    return await submit_connection(hass, result["flow_id"], user_input)
 
 
 async def _confirm_first_contact(
@@ -346,7 +347,8 @@ async def test_the_default_port_is_asked_without_credentials_before_basic_auth(h
         result = await _user(hass, USER_INPUT)
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert order == ["detect", "read"]
+    # It is asked again after the user agreed to go on without HTTPS.
+    assert order == ["detect", "detect", "read"]
 
 
 async def test_a_wrong_password_on_the_old_port_is_not_looked_up_again(hass):
@@ -354,12 +356,85 @@ async def test_a_wrong_password_on_the_old_port_is_not_looked_up_again(hass):
     detect = AsyncMock(return_value=None)
     with (
         patch(f"{CONFIG_FLOW}.async_detect_webui_2026", detect),
-        _read(OpusAuthError("x")),
+        _read(OpusAuthError("x")) as read,
     ):
         result = await _user(hass, USER_INPUT)
 
     assert result["errors"] == {"base": "invalid_auth"}
-    detect.assert_awaited_once()
+    read.assert_awaited_once()
+    # Once before and once after the question about the missing HTTPS.
+    assert detect.await_count == 2
+
+
+async def _first_form(hass, user_input):
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    return await hass.config_entries.flow.async_configure(result["flow_id"], user_input)
+
+
+async def test_a_new_gateway_without_https_is_named_before_the_password_goes_out(hass):
+    """One click for a gateway that knows no other way, and a stop for the rest."""
+    with _detect(None), _read(OpusAuthError("x"), EAG_ID) as read:
+        result = await _first_form(hass, USER_INPUT)
+        assert result["step_id"] == "unencrypted_new"
+        shown = result["description_placeholders"]
+        assert shown == {"host": "192.168.1.5", "port": "8080"}
+        read.assert_not_awaited()
+        flow_id = result["flow_id"]
+        result = await hass.config_entries.flow.async_configure(flow_id, {})
+        assert result["errors"] == {"base": "invalid_auth"}
+        # A mistyped password is no reason to ask again.
+        result = await hass.config_entries.flow.async_configure(flow_id, USER_INPUT)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_only_a_new_password_is_asked_about_at_an_earlier_gateway(hass):
+    """The one it has already travels unencrypted. A new one may be the WebUI's."""
+    entry = await _add(hass, dict(LEGACY_DATA))
+    flow = await _reauth(hass, entry)
+    with _detect(None), _read(OpusAuthError("x")) as read:
+        result = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], {**USER_INPUT, "username": "admin", "password": EAG_ID}
+        )
+        assert result["errors"] == {"base": "invalid_auth"}
+        result = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], USER_INPUT
+        )
+        assert result["step_id"] == "unencrypted_new"
+        assert read.await_count == 1
+
+
+async def test_a_gateway_that_claims_to_be_a_configured_one_does_not_replace_it(hass):
+    """Any device can name that EURID; its certificate is another one."""
+    entry = await _add(hass, {**WEBUI_DATA, "host": "192.168.1.9"})
+    endpoint = GatewayEndpoint(443, OTHER_FINGERPRINT)
+    with _detect(endpoint), _read(EAG_ID, EAG_ID):
+        result = await _first_form(hass, USER_INPUT)
+        assert result["step_id"] == "certificate_new"
+        flow_id = result["flow_id"]
+        result = await hass.config_entries.flow.async_configure(flow_id, {})
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "certificate_known"
+        assert result["description_placeholders"] == {
+            "fingerprint": ":".join(["CD"] * 32),
+            "eag_id": EAG_ID,
+            "host": "192.168.1.5",
+        }
+        assert dict(entry.data) == {**WEBUI_DATA, "host": "192.168.1.9"}
+        result = await hass.config_entries.flow.async_configure(flow_id, {})
+    assert result["reason"] == "already_configured"
+    assert entry.data["host"] == "192.168.1.5"
+    assert entry.data["certificate_fingerprint"] == OTHER_FINGERPRINT
+
+
+async def test_a_configured_gateway_with_its_certificate_moves_without_a_question(hass):
+    entry = await _add(hass, {**WEBUI_DATA, "host": "192.168.1.9"})
+    with _detect(ENDPOINT), _read(EAG_ID):
+        result = await _first_form(hass, USER_INPUT)
+        result = await _confirm_first_contact(hass, result)
+    assert result["reason"] == "already_configured"
+    assert entry.data["host"] == "192.168.1.5"
 
 
 # ── reauthentication and reconfiguration ───────────────────────────────────
@@ -691,6 +766,31 @@ async def test_the_default_port_stands_for_not_chosen(hass, entered, tried):
     assert found == GatewayEndpoint(tried, FINGERPRINT)
     assert probe.await_args.args[1:] == ("192.168.1.5", tried)
     assert read.await_args.args == ("192.168.1.5", tried)
+
+
+@pytest.mark.parametrize("entered", [80, 8099, 9090])
+@pytest.mark.parametrize(
+    ("https", "expected"),
+    [(True, GatewayEndpoint(443, FINGERPRINT)), (False, None), (None, None)],
+)
+async def test_the_https_port_is_asked_besides_any_other_port(
+    hass, entered, https, expected
+):
+    """An updated gateway still speaks plain HTTP on its old ports for a while."""
+    probe = AsyncMock(
+        side_effect=lambda _session, _host, port: https if port == 443 else False
+    )
+    with (
+        patch(f"{DISCOVERY}.async_get_clientsession", return_value=MagicMock()),
+        patch(f"{DISCOVERY}.async_probe_webui_2026_status", probe),
+        patch(
+            f"{DISCOVERY}.async_read_certificate_fingerprint",
+            AsyncMock(return_value=FINGERPRINT),
+        ),
+    ):
+        found = await async_detect_webui_2026(hass, "192.168.1.5", entered, strict=True)
+    assert found == expected
+    assert [call.args[2] for call in probe.await_args_list] == [entered, 443]
 
 
 async def test_no_certificate_is_read_from_a_device_that_is_not_a_gateway(hass):
@@ -1033,3 +1133,83 @@ async def test_a_known_gateway_at_another_address_keeps_https_until_agreed(hass)
     assert result["reason"] == "already_configured"
     assert entry.data["host"] == "192.168.1.5"
     assert "generation" not in entry.data
+
+
+# ── the saved connection of an earlier gateway, submitted again ─────────────
+
+
+def _ports_answer(answers: dict[int, bool | None]):
+    """Let the real detection find these answers at the HTTPS probe."""
+    probe = AsyncMock(side_effect=lambda _session, _host, port: answers[port])
+    return probe, (
+        patch(f"{CONFIG_FLOW}.async_detect_webui_2026", async_detect_webui_2026),
+        patch(f"{DISCOVERY}.async_probe_webui_2026_status", probe),
+        patch(
+            f"{DISCOVERY}.async_read_certificate_fingerprint",
+            AsyncMock(return_value=FINGERPRINT),
+        ),
+    )
+
+
+async def _reconfigure(
+    hass: HomeAssistant, entry: ConfigEntry, user_input: dict[str, Any]
+) -> dict[str, Any]:
+    flow = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "entry_id": entry.entry_id,
+        },
+    )
+    return await hass.config_entries.flow.async_configure(flow["flow_id"], user_input)
+
+
+SAVED = {**LEGACY_DATA, "port": 8081}
+
+
+@pytest.mark.parametrize(
+    ("changed", "asked"),
+    [
+        ({}, []),
+        ({"host": " 192.168.1.5 "}, []),
+        ({"host": "192.168.1.6"}, [8081, 443]),
+        ({"port": 8082}, [8082, 443]),
+        ({"username": "installateur"}, [8081, 443]),
+        ({"password": PASSWORD}, [8081, 443]),
+    ],
+)
+async def test_only_a_changed_connection_is_asked_about_https(hass, changed, asked):
+    """Another gateway can answer on port 443 of the same address."""
+    entry = await _add(hass, dict(SAVED))
+    probe, patches = _ports_answer({8081: False, 8082: False, 443: True})
+    user_input = {key: value for key, value in SAVED.items() if key != "eag_id"}
+    with patches[0], patches[1], patches[2], _read(EAG_ID):
+        result = await _reconfigure(hass, entry, {**user_input, **changed})
+
+    assert [call.args[2] for call in probe.await_args_list] == asked
+    if asked:
+        assert result["step_id"] == "certificate_new"
+    else:
+        assert result["reason"] == "reconfigure_successful"
+        assert entry.data == SAVED
+
+
+@pytest.mark.parametrize("https", [True, False, None])
+async def test_a_saved_connection_that_is_gone_is_looked_for_over_https(hass, https):
+    """The gateway may have been updated, and its old port closed."""
+    entry = await _add(hass, dict(LEGACY_DATA))
+    probe, patches = _ports_answer({443: https})
+    user_input = {key: value for key, value in LEGACY_DATA.items() if key != "eag_id"}
+    with (
+        patches[0],
+        patches[1],
+        patches[2],
+        _read(OpusConnectionError("refused")) as read,
+    ):
+        result = await _reconfigure(hass, entry, user_input)
+
+    assert read.await_count == probe.await_count == 1
+    if https:
+        assert result["step_id"] == "certificate_new"
+    else:
+        assert result["errors"] == {"base": "cannot_connect"}

@@ -319,7 +319,12 @@ def _functions(**values: str) -> list[dict[str, str]]:
         ({"switch": "on"}, {"dimValue": "40"}, False),
         ({"switch": "off"}, {"dimValue": "40", "rampingMode": "1"}, True),
         ({"dimValue": "40"}, {"switch": "on"}, True),
-        ({"position": "0"}, {"position": "100", "angle": "50"}, True),
+        # Only by one that sets the same; the slats would stay as they are.
+        ({"position": "0"}, {"position": "100", "angle": "50"}, False),
+        ({"position": "0"}, {"position": "100"}, True),
+        ({"position": "30", "angle": "0"}, {"position": "100", "angle": "50"}, True),
+        # Opening a blind is never dropped.
+        ({"position": "100"}, {"position": "0"}, False),
         ({"position": "0"}, {"angle": "50"}, False),
         ({"angle": "0"}, {"angle": "50"}, True),
         ({"angle": "0"}, {"position": "50"}, False),

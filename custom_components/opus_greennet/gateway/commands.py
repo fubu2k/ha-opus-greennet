@@ -24,6 +24,7 @@ from ..api import (
     PRIORITY_BACKGROUND,
     PRIORITY_COMMAND,
     PRIORITY_QUERY,
+    BlindMove,
     OpusApiError,
     OpusAuthError,
     OpusGatewayClient,
@@ -33,6 +34,7 @@ from ..api import (
     response_status,
 )
 from ..const import (
+    DEFAULT_CHANNEL,
     KEY_ANGLE,
     KEY_CHANNEL,
     KEY_DIMMER,
@@ -79,7 +81,7 @@ RADIO_FAILURE_CODES: Final = frozenset({4000, 4001, 4002})
 
 
 # What goes before the other commands that wait: a stop first, then what keeps a
-# blind from moving or moves it out of the way of the wind and of a door.
+# blind from moving.
 URGENCY_STOP: Final = 2
 URGENCY_PROTECT: Final = 1
 
@@ -143,9 +145,17 @@ def command_urgency(functions: Sequence[WireFunction]) -> int:
     sent = {(function.get("key"), str(function.get("value"))) for function in functions}
     if (KEY_STOP, "true") in sent:
         return URGENCY_STOP
-    if (KEY_POSITION, "0") in sent or (KEY_LOCKING_MODE, LOCKING_MODE_BLOCK) in sent:
+    if (KEY_LOCKING_MODE, LOCKING_MODE_BLOCK) in sent:
         return URGENCY_PROTECT
     return 0
+
+
+def blind_move(functions: Sequence[WireFunction]) -> BlindMove:
+    """Return whether a command moves a blind, and whether it opens it fully."""
+    sent = {function.get("key"): str(function.get("value")) for function in functions}
+    if sent.get(KEY_POSITION) == "0":
+        return BlindMove.OPENS
+    return BlindMove.MOVES if {KEY_POSITION, KEY_ANGLE} & set(sent) else BlindMove.NONE
 
 
 def command_replaces(
@@ -154,17 +164,21 @@ def command_replaces(
     """Return whether nothing of an older command is left after a newer one.
 
     Both are for the same output. What blocks, unblocks or stops is never
-    replaced, and neither is a brightness by switching on.
+    replaced, and neither is a brightness by switching on. Opening a blind is not
+    either: it can be for the wind or a door, and the newer one can still fail.
     """
+    if blind_move(older) is BlindMove.OPENS:
+        return False
     new = {function.get("key"): function.get("value") for function in newer}
     old = {function.get("key") for function in older} - {KEY_CHANNEL}
-    moving = {KEY_POSITION, KEY_ANGLE, KEY_REPOSITIONING}
-    if new.get(KEY_STOP) == "true" or (KEY_POSITION in new and KEY_POSITION in old):
-        return old <= moving
+    if new.get(KEY_STOP) == "true":
+        return old <= {KEY_POSITION, KEY_ANGLE, KEY_REPOSITIONING}
     if KEY_DIMMER in new or new.get(KEY_SWITCH) == "off":
         return old <= {KEY_SWITCH, KEY_DIMMER, KEY_RAMPING_MODE}
     return old <= set(new) & {
+        KEY_POSITION,
         KEY_ANGLE,
+        KEY_REPOSITIONING,
         KEY_SWITCH,
         KEY_TEMPERATURE_SETPOINT,
         KEY_HEATER_MODE,
@@ -200,6 +214,8 @@ class _Sending:
     others: float
     # It is the newer one of two for an output, and the older one was late.
     send_late: bool = False
+    # Called when the request goes out, not while it waits.
+    on_sending: Callable[[], None] | None = None
     # How often each of these fields had been reported right before sending.
     revisions: dict[tuple[int, str], int] = field(default_factory=dict)
     # The movements of blinds this request started, by channel.
@@ -210,11 +226,18 @@ class _Sending:
     sent_at: float | None = None
     # Whether the request was counted as started, which has to be taken back.
     in_flight: bool = False
-    # How it ended, for whoever asks for the same while it waits.
-    priority: int = PRIORITY_COMMAND
-    delivery: CommandDelivery | None = None
-    error: HomeAssistantError | None = None
-    ended: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+@dataclass(eq=False)
+class _Shared:
+    """A stop or status query that everybody who asks for it waits for."""
+
+    sending: _Sending
+    priority: int
+    # Raises if the request would not be sent any more.
+    still_valid: Callable[[], None]
+    task: asyncio.Task[CommandDelivery]
+    callers: int = 0
 
 
 class DeviceCommands:
@@ -232,6 +255,7 @@ class DeviceCommands:
         usage: UsageCounter,
         get_device: Callable[[str], EnOceanDevice | None],
         show: Callable[[EnOceanDevice], None],
+        read_unlock_answer: Callable[[str], None],
     ) -> None:
         """Initialize without a command. ``show`` tells the entities of a device."""
         self._client = client
@@ -243,13 +267,13 @@ class DeviceCommands:
         self._usage = usage
         self._get_device = get_device
         self._show = show
+        self._read_unlock_answer = read_unlock_answer
         # Number and value of the last command sent, by device and channel.
         self._last_commands: dict[tuple[str, int], tuple[int, str | None]] = {}
         # The commands that wait for the radio or are on their way, oldest first.
         self._pending: dict[str, list[_Sending]] = {}
-        # The stops and status queries among those and others that wait, which
-        # can stand for a further one (``_same_waiting``).
-        self._shared: dict[str, list[_Sending]] = {}
+        # The stops and status queries that somebody waits for (``_same_waiting``).
+        self._shared: dict[str, list[_Shared]] = {}
         self._request_numbers = itertools.count(1)
         # Never reused, also not after a refused command.
         self._command_numbers = itertools.count(1)
@@ -269,6 +293,7 @@ class DeviceCommands:
         background: bool = False,
         urgent: bool = False,
         still_needed: Callable[[], bool] | None = None,
+        on_sending: Callable[[], None] | None = None,
     ) -> CommandDelivery:
         """Send state functions to a device and wait for the acknowledgement.
 
@@ -276,7 +301,7 @@ class DeviceCommands:
         sent when no user command or interactive query is waiting. ``urgent``
         gives a query the priority of a command.
         ``still_needed`` is checked right before sending; a superseded request
-        is dropped without being sent.
+        is dropped without being sent. ``on_sending`` is called when it goes out.
         A command given by hand that waited too long behind a long request is
         dropped. One of an automation and a stop are sent late rather than never,
         unless a newer command for the same output waits by then: that one is sent
@@ -296,23 +321,83 @@ class DeviceCommands:
             priority = PRIORITY_QUERY
         else:
             priority = PRIORITY_COMMAND
-        # One that can be dropped because nobody needs it stands for itself only.
-        shared = still_needed is None and bool(keys & {KEY_STOP, KEY_QUERY})
-        while shared and (same := self._same_waiting(device_id, functions, priority)):
-            await same.ended.wait()
-            if same.delivery is not None:
-                return same.delivery
-            if same.error is not None and same.in_flight:
-                raise same.error
-            # It was never sent, or whoever gave it has gone: this one counts.
-            for channel_id in protocol.stopped_channels(functions):
-                self._feedback.prepare_stop(device_id, channel_id)
-        sending = self._prepare(device_id, functions, still_needed)
-        sending.priority = priority
+        # One with a condition of its own stands for itself only.
+        if (
+            still_needed is not None
+            or on_sending is not None
+            or not keys & {KEY_STOP, KEY_QUERY}
+        ):
+            sending = self._prepare(device_id, functions, still_needed)
+            sending.on_sending = on_sending
+            return await self._async_run(sending, priority)
+        shared = self._same_waiting(device_id, functions, priority)
+        if shared is None:
+            sending = self._prepare(device_id, functions, None)
+            # Queued at once, like a command without a task of its own.
+            task = asyncio.create_task(
+                self._async_run(sending, priority), eager_start=True
+            )
+            shared = _Shared(
+                sending, priority, self._radio.validity(device_id).before_sending, task
+            )
+            self._shared.setdefault(device_id, []).append(shared)
+        return await self._async_result(shared)
+
+    async def _async_result(self, shared: _Shared) -> CommandDelivery:
+        """Wait for a request together with everybody else who asked for it.
+
+        It keeps its place while anybody waits for it, whoever asked first.
+        """
+        shared.callers += 1
+        try:
+            await asyncio.wait({shared.task})
+        finally:
+            shared.callers -= 1
+            if not shared.callers:
+                self._forget(shared)
+                if shared.task.cancel():
+                    await asyncio.wait({shared.task})
+        return shared.task.result()
+
+    def _forget(self, shared: _Shared) -> None:
+        device_id = shared.sending.device_id
+        left = [one for one in self._shared[device_id] if one is not shared]
+        if left:
+            self._shared[device_id] = left
+        else:
+            del self._shared[device_id]
+
+    def _same_waiting(
+        self, device_id: str, functions: Sequence[WireFunction], priority: int
+    ) -> _Shared | None:
+        """Return the same stop or status query if that still waits for the radio.
+
+        After a command that was given in between it would come too early, and one
+        from before an outage is not sent any more.
+        """
+        pending = self._pending.get(device_id)
+        newest = pending[-1].number if pending else 0
+        for shared in self._shared.get(device_id, ()):
+            sending = shared.sending
+            if (
+                sending.number >= newest
+                and not sending.in_flight
+                and not shared.task.done()
+                and shared.priority == priority
+                and list(sending.functions) == list(functions)
+            ):
+                try:
+                    shared.still_valid()
+                except HomeAssistantError:
+                    continue
+                return shared
+        return None
+
+    async def _async_run(self, sending: _Sending, priority: int) -> CommandDelivery:
+        """Queue one request, send it and note what came of it."""
+        device_id, functions = sending.device_id, sending.functions
         if not sending.is_query:
             self._pending.setdefault(device_id, []).append(sending)
-        if shared:
-            self._shared.setdefault(device_id, []).append(sending)
         try:
             try:
                 response = await self._async_send(sending, priority)
@@ -323,47 +408,19 @@ class DeviceCommands:
                 )
                 return CommandDelivery.REPLACED
             except HomeAssistantError as err:
-                sending.error = err
                 self._note_failure(sending, err)
                 raise
             for channel_id in protocol.stopped_channels(functions):
                 self._feedback.stop_accepted(device_id, channel_id)
             delivery = self._classify(sending, response)
             self._plan_checks(sending, delivery)
-            sending.delivery = delivery
         except BaseException:
             self._withdraw(sending)
             raise
         else:
             return delivery
         finally:
-            if shared:
-                self._shared[device_id].remove(sending)
-                if not self._shared[device_id]:
-                    del self._shared[device_id]
             self._finish(sending)
-            sending.ended.set()
-
-    def _same_waiting(
-        self, device_id: str, functions: Sequence[WireFunction], priority: int
-    ) -> _Sending | None:
-        """Return the same stop or status query if that still waits for the radio.
-
-        After a command that was given in between it would come too early.
-        """
-        pending = self._pending.get(device_id)
-        newest = pending[-1].number if pending else 0
-        return next(
-            (
-                sending
-                for sending in self._shared.get(device_id, ())
-                if sending.number >= newest
-                and not sending.in_flight
-                and sending.priority == priority
-                and list(sending.functions) == list(functions)
-            ),
-            None,
-        )
 
     def _prepare(
         self,
@@ -429,6 +486,8 @@ class DeviceCommands:
         sending.in_flight = True
         self._sent.request_started(device_id)
         sending.sent_at = sent_at = monotonic()
+        if sending.on_sending is not None:
+            sending.on_sending()
         if sending.is_query:
             default = protocol.channel_from_functions(functions)
             if default is not None:
@@ -478,6 +537,7 @@ class DeviceCommands:
             values=journal_values(functions),
             before_send=lambda: self._remember_feedback(sending),
             urgency=command_urgency(functions),
+            move=blind_move(functions),
             sent_late=lambda: sending.send_late,
             expires=COMMANDED_BY_HAND.get()
             and not any(
@@ -699,13 +759,20 @@ class DeviceCommands:
         )
 
     async def async_set_handle_unlock(
-        self, device_id: str, *, allowed: bool
+        self,
+        device_id: str,
+        *,
+        allowed: bool,
     ) -> CommandDelivery:
         """Unlock (``allowed``) or lock (``notAllowed``) a HOPPE AutoLock handle.
 
         The handle sleeps between uses; the gateway then queues the answer
         (201, SoftSmartAck) until the handle wakes up, e.g. when its button
         is pressed.
+
+        Other reports of the handle say nothing about the stored answer. Without
+        a clear result it is unknown until the gateway was asked: an unlocked
+        handle must not look locked.
         """
         functions: list[WireFunction] = [
             {
@@ -713,7 +780,35 @@ class DeviceCommands:
                 "value": UNLOCK_ALLOWED if allowed else UNLOCK_NOT_ALLOWED,
             }
         ]
-        return await self.async_send_command(device_id, functions)
+        device = self._get_device(device_id)
+        if device is None:
+            return await self.async_send_command(device_id, functions)
+        channel = device.get_or_create_channel(DEFAULT_CHANNEL)
+        sent_with: float | None = None
+
+        def sending() -> None:
+            nonlocal sent_with
+            sent_with = channel.unlock_allowed_at
+
+        try:
+            delivery = await self.async_send_command(
+                device_id, functions, on_sending=sending
+            )
+        except (HomeAssistantError, asyncio.CancelledError) as err:
+            if sent_with is not None and not (
+                isinstance(err, HomeAssistantError) and certainly_refused(err)
+            ):
+                channel.set_unlock_allowed(None)
+                self._read_unlock_answer(device_id)
+            raise
+        # The gateway stores the answer at once (200/201/202), even while the
+        # handle sleeps; it takes effect at the handle's next request.
+        if sent_with is None or sent_with == channel.unlock_allowed_at:
+            channel.set_unlock_allowed(allowed)
+        else:
+            # It reported one meanwhile, and only it knows which was later.
+            self._read_unlock_answer(device_id)
+        return delivery
 
     async def async_set_cover_locking_mode(
         self,

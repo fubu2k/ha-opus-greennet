@@ -252,14 +252,16 @@ pretty-printed JSON documents back to back without delimiters
 - One radio request (`PUT …/state`, ReCom) in flight at a time
   (`PriorityLock`): commands (0) before queries (10) before background status
   checks (20), FIFO within a priority. Among commands a Stop goes first, then a
-  blockage (`block`) and fully opening a blind (`position` 0), which protects it
-  from wind and frees a door. None overtakes an earlier command for the same
-  device: that one moves up with it. System and device-list reads bypass the
-  queue. **[Code][Test]**
+  blockage (`block`). Fully opening a blind (`position` 0), which can be for the
+  wind or a door, takes the turn of a waiting movement (`position` or `angle`);
+  switches, dimmers, heating and locks keep theirs. None overtakes an earlier
+  command for the same device: that one moves up with it. System and device-list
+  reads bypass the queue. **[Code][Test]**
 - A command that waited more than 8 seconds behind something else than commands
   is not sent if a newer one for the same output waits and leaves nothing of it;
-  the newer one is sent however long it waited. Stop, blockage and the answer of
-  an AutoLock handle are never replaced. **[Code][Test]**
+  the newer one is sent however long it waited. A position with an angle or a
+  reference run is only replaced by one that sets these too. Stop, blockage,
+  fully opening a blind and the answer of an AutoLock handle are never replaced. **[Code][Test]**
 - A queued background status check is dropped before sending if feedback or a
   newer command made it unnecessary (`superseded`). **[Code][Test]**
 - A rejected repeat of an accepted blind movement preserves the original
@@ -384,8 +386,9 @@ had registered. **[HW][Test]**
   **[Code][Test]**
 - Entries of the former MQTT transport contain only `eag_id`. Their setup raises
   `ConfigEntryAuthFailed` (`gateway_address_required`); the reauthentication
-  flow asks for the address and keeps entry, devices and entities.
-  **[Code][Test]**
+  flow asks for the address and keeps entry, devices and entities. An address
+  that was only announced is suggested with a warning and never stored before
+  the gateway answered there as the configured one. **[Code][Test]**
 - Reauthentication and reconfiguration reject an address that answers with a
   different EURID (`wrong_gateway`); setup does the same for a stored address.
   **[Code][Test]**
@@ -400,19 +403,26 @@ had registered. **[HW][Test]**
   addresses; a name that does not resolve is `cannot_connect`. A zeroconf
   announcement or mDNS search result outside it is ignored
   (`not_local_address`), so stored or default credentials are never tried on it.
-  Entries stored with a public address still set up, log a warning and show
-  the repair notice. Every setup of such an entry (earlier generation only)
-  checks again, a host name by **all** the addresses it resolves to then, so a
-  name that later resolves elsewhere is noticed; the entry is not blocked. A
+  Entries stored with a public IP address still set up, log a warning and show
+  the repair notice. A host name of an entry of the earlier generation is judged
+  again at every setup and with every new connection, by **all** the addresses
+  it resolves to then. The connection uses only the local ones
+  (`async_get_basic_session`); without one it fails before anything is sent. A
   name that does not resolve (or not within `RESOLVE_HOST_SECONDS`) raises no
   notice **[Code][Test]**.
 - The config flow never sends credentials in clear text to a TLS service. The
   ports 443 and the port of a configured WebUI 2026 gateway are not tried over
   plain HTTP. Manual setup checks `GET /auth/setup-status` without
-  credentials on port 443 for default port 8080, or on the custom port entered.
-  Ambiguous HTTPS replies stop the flow. Legacy entries require confirmation
-  before using an address announced over mDNS
-  **[Code][Test]**.
+  credentials on port 443 for default port 8080, or on the custom port entered
+  and then on 443. Ambiguous HTTPS replies stop the flow, except on 443 behind
+  a custom port that speaks plain HTTP. A user name or password that has not
+  gone unencrypted before is sent over plain HTTP only after a dialog that
+  names the address (`unencrypted_new`). Legacy entries require confirmation
+  before using an address announced over mDNS, and their stored password is
+  not sent to one where a WebUI 2026 gateway answers **[Code][Test]**.
+- A gateway at a new address that reports the EURID of an entry pinned to
+  another certificate replaces address and certificate only after a dialog of
+  its own (`certificate_known`) **[Code][Test]**.
 - A running entry of the earlier generation whose gateway fails three health
   probes in a row is asked, at most every ten minutes, whether a WebUI 2026
   gateway answers at its address (`GET /auth/setup-status`, certificate
