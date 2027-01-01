@@ -50,6 +50,10 @@ same distance.
   you set at the start. If nobody has tapped 10 seconds later, a stop follows. For
   motors without a stored time only that stop ends a run that takes too long; most
   of them switch off at their own end stops.
+- If Home Assistant sends the blind somewhere else meanwhile, for example up
+  because of wind, the measuring does not stop that run: not when the longest time
+  is over, and not when it is cancelled or interrupted. **Stop** always stops the
+  blind.
 - **The earlier values come back** when you cancel, when a step fails, when
   nothing is pressed for 10 minutes and when the gateway entry is reloaded or
   Home Assistant stops. They are saved on disk before anything is written, so a

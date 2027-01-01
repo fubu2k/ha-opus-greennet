@@ -18,6 +18,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util.hass_dict import HassKey
 
+from ..admin_stream import async_still_admin
 from ..bridge_page import Tab, async_add_tab, async_serve_module, async_tabs_changed
 from ..const import DOMAIN
 from ..listeners import async_listen_while_set_up
@@ -148,6 +149,8 @@ def _handle_subscribe(
     @callback
     def _send(*_args: object) -> None:
         nonlocal sent
+        if not async_still_admin(connection, msg["id"]):
+            return
         sent = times.async_state()
         connection.send_event(msg["id"], sendable(sent))
 
@@ -168,8 +171,9 @@ def _handle_subscribe(
 
     @callback
     def _entry_changed(*_args: object) -> None:
-        _follow()
-        _send()
+        if async_still_admin(connection, msg["id"]):
+            _follow()
+            _send()
 
     ends = (
         times.async_listen(_send),
