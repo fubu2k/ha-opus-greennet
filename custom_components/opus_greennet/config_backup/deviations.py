@@ -21,11 +21,11 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
 from ..page_log import device_text, safe_text
+from ..stores import Store
 from .errors import JobError
 from .fingerprint import OWN, Fingerprint, fingerprint, hashed, merge
 from .gateway_restore import DevicePlan, part_of, unexpected_links
