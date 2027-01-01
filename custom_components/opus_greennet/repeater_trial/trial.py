@@ -27,7 +27,6 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from ..blind_times import DATA_BLIND_TIMES
@@ -42,6 +41,7 @@ from ..coordinator import CommandDelivery, certainly_refused
 from ..page_log import error_text
 from ..protocol import repeater_state_function
 from ..radio_path import heard
+from ..stores import Store
 from ..system_check import gateway_ids
 from ..system_check.checks import (
     can_be_watched,
@@ -468,7 +468,7 @@ class RepeaterTrial:
                 "chosen": None,
             }
             await self._async_save()
-            # A failed save is only logged by Home Assistant, so look. Without it
+            # A failed save is only logged (see stores.py), so look. Without it
             # a restart would leave the repeater as the trial has set it.
             disk: Store[dict[str, Trial | None]] = Store(self.hass, 1, STORE_KEY)
             if (await disk.async_load() or {}).get("trial") != self.trial:
