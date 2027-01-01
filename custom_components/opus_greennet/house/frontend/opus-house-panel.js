@@ -165,7 +165,7 @@ const TEXTS = {
     scenes: "Scenes", choose_scenes: "Choose scenes", scenes_title: "Scenes as buttons", scenes_text: "Up to {number} scenes or scripts get a button above the plan. A tap starts them at once, for every user who may.",
     scenes_none: "Home Assistant has no scenes or scripts yet.", scenes_count: "{number} of {most} chosen", scene: "Scene", script: "Script", scene_failed: "“{name}” could not be started. Perhaps this user may not start it.", scenes_unsaved: "That could not be saved.",
     groups: { light: "Lights", cover: "Blinds", wing: "Windows and doors", climate: "Heating and air", power: "Sockets and appliances", media: "TV and music", safety: "Safety", energy: "Electricity", garden: "Garden and weather", other: "Wall switches and more" },
-    directly: "Controls {number} devices directly", directly_one: "Controls one device directly", by_link: "Linked directly with", also: "also controls {names}", alone: "controls only this device", rocker: "Rocker {names}", radio_switch: "Wall switch", rocker_here: "Switch", rocker_named: "Switch, rocker {names}", radio_sensor: "Sensor", badge: "controls {number} devices",
+    directly: "Controls {number} devices directly", directly_one: "Controls one device directly", by_link: "Linked directly with", also: "also controls {names}", alone: "controls only this device", for_output: "for {names}", rocker: "Rocker {names}", radio_switch: "Wall switch", rocker_here: "Switch", rocker_named: "Switch, rocker {names}", radio_sensor: "Sensor", badge: "controls {number} devices",
     some_on: "{number} on", all_off: "off", some_open: "{number} open", moving: "Movement", works: "{number} active", unlocked: "{number} not locked",
     seek: "Find a device", seek_hint: "Type a name, a room or a kind, for example “bath” or “blind”.", seek_none: "Nothing fits.", show: "Show",
     feel: "Hold a finger on the plan and move it: the nearer, the faster it pulses.", cold: "cold", warm: "warm", hot: "hot", there: "There it is!",
@@ -203,7 +203,7 @@ const TEXTS = {
     scenes: "Szenen", choose_scenes: "Szenen wählen", scenes_title: "Szenen als Knöpfe", scenes_text: "Bis zu {number} Szenen oder Skripte bekommen einen Knopf über dem Plan. Ein Tipp startet sie sofort, bei jedem Benutzer, der das darf.",
     scenes_none: "In Home Assistant gibt es noch keine Szenen oder Skripte.", scenes_count: "{number} von {most} gewählt", scene: "Szene", script: "Skript", scene_failed: "„{name}“ ließ sich nicht starten. Vielleicht darf dieser Benutzer das nicht.", scenes_unsaved: "Das ließ sich nicht speichern.",
     groups: { light: "Licht", cover: "Jalousien", wing: "Fenster und Türen", climate: "Heizung und Luft", power: "Steckdosen und Geräte", media: "Fernsehen und Musik", safety: "Sicherheit", energy: "Strom", garden: "Garten und Wetter", other: "Taster und Sonstiges" },
-    directly: "Schaltet direkt {number} Geräte", directly_one: "Schaltet direkt ein Gerät", by_link: "Direkt verknüpft mit", also: "schaltet auch {names}", alone: "schaltet nur dieses Gerät", rocker: "Wippe {names}", radio_switch: "Wandtaster", rocker_here: "Taster", rocker_named: "Taster, Wippe {names}", radio_sensor: "Sensor", badge: "schaltet {number} Geräte",
+    directly: "Schaltet direkt {number} Geräte", directly_one: "Schaltet direkt ein Gerät", by_link: "Direkt verknüpft mit", also: "schaltet auch {names}", alone: "schaltet nur dieses Gerät", for_output: "für {names}", rocker: "Wippe {names}", radio_switch: "Wandtaster", rocker_here: "Taster", rocker_named: "Taster, Wippe {names}", radio_sensor: "Sensor", badge: "schaltet {number} Geräte",
     some_on: "{number} an", all_off: "aus", some_open: "{number} offen", moving: "Bewegung", works: "{number} aktiv", unlocked: "{number} nicht abgeschlossen",
     seek: "Gerät suchen", seek_hint: "Tippe einen Namen, einen Raum oder eine Art ein, zum Beispiel „Bad“ oder „Jalousie“.", seek_none: "Dazu passt nichts.", show: "Anzeigen",
     feel: "Finger auf dem Plan halten und bewegen: je näher, desto schneller pulsiert es.", cold: "kalt", warm: "warm", hot: "heiß", there: "Da ist es!",
@@ -636,7 +636,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const placed = [...new Set([...answer.own, ...answer.floors.flatMap((floor) => Object.keys(floor.places))])];
       this._gateways = [{ entry_id: "house", title: "", loaded: true, floors, repeaters: [], repeater_modes: {}, settable: [],
         symbols: big(answer.symbols), alarms: big(answer.alarms), heating: big(answer.heating), live: {}, devices: [] }];
-      this._linked = answer.links.map(({ from, to, ...about }) => ({ ...about, from: from && this._idOf(from), to: big(to) }));
+      this._linked = answer.links.map(({ from, to, outputs = {}, ...about }) => ({ ...about, from: from && this._idOf(from), to: big(to), outputs: big(outputs) }));
       this._outputsOf = null;
       for (const key of placed) this._know(key);
       if (this._planless) floors[0].places = Object.fromEntries(this._gateways[0].devices.map(({ id }) => [id, [0.5, 0.5]]));
@@ -1080,9 +1080,23 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return this._groupOf(id) === "light" ? this._switchable(id).filter(({ entity_id: entity, state }) => entity.startsWith("light.") && state === "on") : [];
     }
 
-    /** Switch off the lamps of these devices with one action, for the house or for a room. */
-    async _lightsOff(ids) {
-      const entities = [...new Set(ids.flatMap((id) => this._lit(id)).map(({ entity_id: entity }) => entity))];
+    /** The room of a lamp. Each of two lamps at one device may have its own in Home Assistant. */
+    _roomOf(id, entity) {
+      return this._hass.areas?.[this._hass.entities?.[entity]?.area_id]?.name || this._device(id)?.area || "";
+    }
+
+    /** What is on at a device, with the room: two lamps at one device count as two. */
+    _lampsOf(id) {
+      const lit = this._lit(id);
+      if (!lit.length) return [{ id, part: null, room: this._device(id)?.area || "" }];
+      const apart = this._switchable(id).filter(({ entity_id: entity }) => entity.startsWith("light.")).length > 1;
+      return lit.map(({ entity_id: entity }) => ({ id, part: apart ? entity : null, room: this._roomOf(id, entity) }));
+    }
+
+    /** Switch off the lamps of these devices with one action, for the house or only those of a room. */
+    async _lightsOff(ids, room = null) {
+      const lit = ids.flatMap((id) => this._lit(id).filter(({ entity_id: entity }) => room === null || this._roomOf(id, entity) === room));
+      const entities = [...new Set(lit.map(({ entity_id: entity }) => entity))];
       if (!entities.length || this._bulkBusy) return;
       this._bulkRefused = false;
       this._bulkBusy = true;
@@ -1750,14 +1764,26 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         return el("button", { type: "button", className: "item", onclick: () => this._goTo(other) }, sign, text, icon("mdi:chevron-right"));
       };
       const rockers = (list) => list.length > 0 && this._fill(words.rocker, { names: list.join(", ") });
-      const targets = this._linked.filter(({ from }) => from === id).flatMap(({ to }) => Object.entries(to));
+      // Of a device with several outputs, the one that is meant.
+      const output = (other, outputs) => {
+        const names = (outputs?.[other] || []).map((entity) => this._hass.states[entity]).filter(Boolean).map((state) => this._entityName(state, this._device(other)?.name || this._nameOf(other)));
+        return names.length > 0 && this._fill(words.for_output, { names: names.join(", ") });
+      };
+      const targets = this._linked.filter(({ from }) => from === id).flatMap(({ to, outputs }) => Object.entries(to).map(([other, list]) => [other, list, outputs]));
       const sources = this._linked.filter(({ to }) => id in to);
+      const called = ({ from, name, kind }) => from ? null : name || (kind === "button" ? words.radio_switch : words.radio_sensor);
+      // Two that nobody gave a name are two all the same.
+      const numbered = (one) => {
+        const same = sources.filter((other) => !other.from && called(other) === called(one));
+        return same.length > 1 ? `${called(one)} ${same.indexOf(one) + 1}` : called(one);
+      };
       return [targets.length > 0 && el("div", { className: "card" }, el("h2", {}, targets.length === 1 ? words.directly_one : this._fill(words.directly, { number: targets.length })),
-        ...targets.map(([other, list]) => row(other, rockers(list)))),
-      sources.length > 0 && el("div", { className: "card" }, el("h2", {}, words.by_link), ...sources.map(({ from, to, name, kind }) => {
+        ...targets.map(([other, list, outputs]) => row(other, [output(other, outputs), rockers(list)].filter(Boolean).join(" · ")))),
+      sources.length > 0 && el("div", { className: "card" }, el("h2", {}, words.by_link), ...sources.map((one) => {
+        const { from, to, outputs } = one;
         const others = Object.keys(to).filter((other) => other !== id).map((other) => this._nameOf(other));
-        return row(from, [rockers(to[id]), others.length ? this._fill(words.also, { names: firstOf(others) }) : words.alone].filter(Boolean).join(" · "),
-          from ? undefined : name || (kind === "button" ? words.radio_switch : words.radio_sensor));
+        return row(from, [output(id, outputs), rockers(to[id]), others.length ? this._fill(words.also, { names: firstOf(others) }) : words.alone].filter(Boolean).join(" · "),
+          from ? undefined : numbered(one));
       }))];
     }
 
@@ -1898,7 +1924,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     /** How a group is doing, in two or three words. */
     _stateOf(group, live) {
       const words = this._say;
-      const on = live.filter(([, now]) => now?.on).length;
+      const on = live.filter(([, now]) => now?.on).reduce((sum, [id]) => sum + (group === "light" ? this._lampsOf(id).length : 1), 0);
       const count = (text) => this._fill(text, { number: on });
       // Nobody answers: then neither "off" nor "quiet" is known.
       if (live.every(([, now]) => now?.tone === "away")) return "–";
@@ -2057,12 +2083,12 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     }
 
     /** A device in a list. */
-    _rowOf(id, roomed) {
+    _rowOf(id, roomed, part = null) {
       const floor = this._gateway.floors.find(({ places }) => places[id]);
-      const about = [roomed && this._device(id)?.area, this._gateway.floors.length > 1 && floor !== this._floor && floor?.name, this._liveOf(id)?.text].filter(Boolean).join(" · ");
+      const about = [roomed && this._device(id)?.area, this._gateway.floors.length > 1 && floor !== this._floor && floor?.name, part ? this._stateText(this._hass.states[part]) : this._liveOf(id)?.text].filter(Boolean).join(" · ");
       const node = el("button", { type: "button", className: "item", onclick: () => this._goTo(id) },
-        icon(this._iconOf(id)), el("span", {}, this._nameOf(id), about && el("small", {}, about)), icon("mdi:chevron-right"));
-      node.dataset.focus = `listed ${id}`;
+        icon(this._iconOf(id)), el("span", {}, this._whoName({ id, part }), about && el("small", {}, about)), icon("mdi:chevron-right"));
+      node.dataset.focus = `listed ${part || id}`;
       return node;
     }
 
@@ -2070,28 +2096,27 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     _members(group, live) {
       const words = this._say;
       const active = this._activeIn(group, live);
-      const row = (id) => this._rowOf(id, group !== "light");
-      const rest = active.length > MOST_LISTED && el("p", { className: "muted" }, this._fill(words.more_listed, { number: active.length - MOST_LISTED }));
+      const lamps = group === "light" ? active.flatMap((id) => this._lampsOf(id)) : [];
+      const all = lamps.length || active.length;
+      const rest = all > MOST_LISTED && el("p", { className: "muted" }, this._fill(words.more_listed, { number: all - MOST_LISTED }));
       const box = (...parts) => el("div", { className: "members", role: "group", "aria-label": words.groups[group] }, ...parts);
       if (!active.length) return box(el("p", { className: "muted" }, words.idle[{ light: "on", power: "on", media: "on", energy: "on", climate: "on", cover: "closed", wing: "closed", safety: "quiet" }[group] || "none"]));
-      if (group !== "light") return box(...active.slice(0, MOST_LISTED).map(row), rest);
+      if (group !== "light") return box(...active.slice(0, MOST_LISTED).map((id) => this._rowOf(id, true)), rest);
       const lit = active.filter((id) => this._lit(id).length);
-      const lights = (room) => lit.filter((id) => (this._device(id)?.area || "") === room);
+      const dark = lamps.filter(({ id }) => lit.includes(id));
+      const inRoom = (room) => dark.filter((lamp) => lamp.room === room).length;
       const rooms = new Map();
-      for (const id of active.slice(0, MOST_LISTED)) {
-        const room = this._device(id)?.area || "";
-        rooms.set(room, [...(rooms.get(room) || []), id]);
-      }
+      for (const lamp of lamps.slice(0, MOST_LISTED)) rooms.set(lamp.room, [...(rooms.get(lamp.room) || []), lamp]);
       const sorted = [...rooms].sort(([a], [b]) => (a ? b ? a.localeCompare(b, this._german ? "de" : "en", { numeric: true }) : -1 : 1));
-      const off = (text, ids, props = {}) => {
-        const node = this._button(props["aria-label"] ? "btn" : "btn toggle", props["aria-label"] ? null : "mdi:lightbulb-off-outline", text, () => this._lightsOff(ids), { ...props, disabled: this._bulkBusy });
+      const off = (text, room = null, props = {}) => {
+        const node = this._button(props["aria-label"] ? "btn" : "btn toggle", props["aria-label"] ? null : "mdi:lightbulb-off-outline", text, () => this._lightsOff(lit, room), { ...props, disabled: this._bulkBusy });
         node.dataset.focus = `off ${props["aria-label"] || ""}`;
         return node;
       };
-      return box(lit.length > 0 && off(words.all_lights_off, lit),
-        ...sorted.flatMap(([room, ids]) => [el("div", { className: "place" }, el("h3", {}, room || words.no_room),
+      return box(lit.length > 0 && off(words.all_lights_off),
+        ...sorted.flatMap(([room, some]) => [el("div", { className: "place" }, el("h3", {}, room || words.no_room),
           // With one room this would be the button above once more. It switches off the whole room, also what the list leaves out.
-          lights(room).length > 0 && lights(room).length < lit.length && off(words.room_off, lights(room), { "aria-label": this._fill(words.room_off_label, { room: room || words.no_room }) })), ...ids.map(row)]),
+          inRoom(room) > 0 && inRoom(room) < dark.length && off(words.room_off, room, { "aria-label": this._fill(words.room_off_label, { room: room || words.no_room }) })), ...some.map(({ id, part }) => this._rowOf(id, false, part))]),
         rest, this._bulkRefused && el("p", { role: "alert" }, words.refused));
     }
 
@@ -2217,14 +2242,15 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         : ["good", "mdi:check-bold", wings.length && lamps ? words.check_good : wings.length ? words.check_shut : lamps ? words.check_dark : words.check_none];
       const lit = parts.lit.filter((id) => this._lit(id).length);
       // Lamps are many and all need the same, so their names are enough.
-      const chip = (id, _, ids) => {
-        const node = el("button", { type: "button", className: "name", onclick: () => this._goTo(id) }, this._nameAmong(id, ids));
-        node.dataset.focus = `listed ${id}`;
+      const shining = parts.lit.flatMap((id) => this._lampsOf(id));
+      const chip = ({ id, part }) => {
+        const node = el("button", { type: "button", className: "name", onclick: () => this._goTo(id) }, part ? this._whoName({ id, part }) : this._nameAmong(id, parts.lit));
+        node.dataset.focus = `listed ${part || id}`;
         return node;
       };
       const section = ([part, ids]) => el("section", { className: `part ${PARTS[part][1]}` },
-        el("h3", {}, icon(PARTS[part][0]), el("span", {}, words.check_parts[part]), el("b", {}, String(ids.length))),
-        ...(part === "lit") ? [el("div", { className: "names" }, ...ids.map(chip))] : ids.slice(0, MOST_LISTED).map((id) => this._rowOf(id, true)),
+        el("h3", {}, icon(PARTS[part][0]), el("span", {}, words.check_parts[part]), el("b", {}, String(part === "lit" ? shining.length : ids.length))),
+        ...(part === "lit") ? [el("div", { className: "names" }, ...shining.map(chip))] : ids.slice(0, MOST_LISTED).map((id) => this._rowOf(id, true)),
         part !== "lit" && ids.length > MOST_LISTED && el("p", { className: "muted" }, this._fill(words.more_listed, { number: ids.length - MOST_LISTED })),
         part === "lit" && lit.length > 0 && this._button("btn toggle", "mdi:lightbulb-off-outline", words.all_lights_off, () => this._lightsOff(lit), { disabled: this._bulkBusy }));
       const calm = [["wing", "all_closed"], ["light", "all_off"], ["safety", "quiet"]].filter(([group]) => live.some(([id]) => this._groupOf(id) === group));
@@ -2264,11 +2290,15 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
         const states = this._statesOf(id);
         // A switch that is shown as a light counts once, as the light.
         const shown = states.some(({ entity_id: entity }) => entity.startsWith("light."));
+        const told = [];
         for (const { entity_id: entity, attributes } of states) {
           if (entity.startsWith("switch.") && (group !== "light" || shown)) continue;
           if (/^(light|switch|cover|lock|siren|alarm_control_panel)\./.test(entity) || (entity.startsWith("event.") && attributes.device_class === "doorbell") || this._isHandle(entity)
-            || (entity.startsWith("binary_sensor.") && [...WINGS, ...HAZARDS].includes(attributes.device_class) && this._hass.entities?.[entity]?.translation_key !== "past_leak_detection")) owner.set(entity, id);
+            || (entity.startsWith("binary_sensor.") && [...WINGS, ...HAZARDS].includes(attributes.device_class) && this._hass.entities?.[entity]?.translation_key !== "past_leak_detection")) told.push(entity);
         }
+        // Two lamps or blinds at one device go their own ways, so each has its own line.
+        const apart = told.length > 1 && ["light", "cover"].includes(group);
+        for (const entity of told) owner.set(entity, { id, part: apart ? entity : null });
       }
       let past = [];
       try {
@@ -2281,7 +2311,7 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
             const before = last;
             last = state;
             const deed = ["unknown", "unavailable"].includes(before) ? null : this._deed(entity, state);
-            if (deed) past.push({ id: owner.get(entity), group: this._groupOf(owner.get(entity)), deed, at: (lc ?? lu) * 1000 });
+            if (deed) past.push({ ...owner.get(entity), group: this._groupOf(owner.get(entity).id), deed, at: (lc ?? lu) * 1000 });
           }
         }
         past.sort((a, b) => b.at - a.at);
@@ -2297,17 +2327,18 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
     /** Many lamps that go off together are one event. */
     _events() {
       const events = [];
+      const isSame = (one) => (other) => one.id === other.id && one.part === other.part;
       for (const one of this._past || []) {
         const last = events.at(-1);
         if (last && last.group === one.group && last.deed === one.deed && last.at - one.at < 60000) {
-          if (!last.ids.includes(one.id)) last.ids.push(one.id);
-        } else events.push({ ...one, ids: [one.id] });
+          if (!last.who.some(isSame(one))) last.who.push(one);
+        } else events.push({ ...one, who: [one] });
       }
       // Doors, locks and alarms keep every line. Of a lamp or a blind the last state matters.
       const lines = [];
       for (const one of events) {
-        const same = ["light", "cover"].includes(one.group) && one.ids.length === 1
-          && lines.find(({ ids, first }) => ids.length === 1 && ids[0] === one.id && first - one.at < AGAIN_MS);
+        const same = ["light", "cover"].includes(one.group) && one.who.length === 1
+          && lines.find(({ who, first }) => who.length === 1 && isSame(one)(who[0]) && first - one.at < AGAIN_MS);
         if (same) {
           same.times += 1;
           same.first = one.at;
@@ -2333,6 +2364,14 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       return list;
     }
 
+    /** A device by its name; one of its outputs also by its own. */
+    _whoName({ id, part }) {
+      const name = this._nameOf(id);
+      const state = part && this._hass.states[part];
+      const own = state && this._entityName(state, this._device(id)?.name || name);
+      return own && own !== name ? `${name} · ${own}` : name;
+    }
+
     _pastCard() {
       const words = this._say;
       const all = this._events().slice(0, MOST_EVENTS);
@@ -2340,13 +2379,14 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
       const short = all.length > FIRST_EVENTS + 1;
       const events = short && !this._older ? all.slice(0, FIRST_EVENTS) : all;
       const { off, closed, locked, calm, alarm } = words.deeds;
-      const say = ({ ids, group, deed, at, times }) => {
-        const one = ids.length === 1;
-        const names = ids.map((id) => this._nameOf(id));
-        const about = one ? [deed, times > 1 && this._fill(words.changes, { number: times }), this._device(ids[0])?.area] : [deed, names.length > 3 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ")];
-        const node = el(one ? "button" : "div", { className: `event ${deed === alarm ? "raised" : [off, closed, locked, calm].includes(deed) ? "" : `on is-${group}`}`, ...(one ? { type: "button", onclick: () => this._goTo(ids[0]) } : {}) },
-          icon(one ? this._iconOf(ids[0]) : GROUPS[group][0]), el("span", {}, el("b", {}, one ? names[0] : `${words.groups[group]} (${ids.length})`), el("small", {}, about.filter(Boolean).join(" · "))), el("time", {}, this._whenOf(at)));
-        if (one) node.dataset.focus = `past ${at} ${ids[0]}`;
+      const say = ({ who, group, deed, at, times }) => {
+        const one = who.length === 1;
+        const [{ id, part }] = who;
+        const names = who.map((each) => this._whoName(each));
+        const about = one ? [deed, times > 1 && this._fill(words.changes, { number: times }), part ? this._roomOf(id, part) : this._device(id)?.area] : [deed, names.length > 3 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ")];
+        const node = el(one ? "button" : "div", { className: `event ${deed === alarm ? "raised" : [off, closed, locked, calm].includes(deed) ? "" : `on is-${group}`}`, ...(one ? { type: "button", onclick: () => this._goTo(id) } : {}) },
+          icon(one ? this._iconOf(id) : GROUPS[group][0]), el("span", {}, el("b", {}, one ? names[0] : `${words.groups[group]} (${who.length})`), el("small", {}, about.filter(Boolean).join(" · "))), el("time", {}, this._whenOf(at)));
+        if (one) node.dataset.focus = `past ${at} ${part || id}`;
         return node;
       };
       const today = new Date().toDateString();
@@ -2666,8 +2706,9 @@ function define({ KIND_ICONS, OpusFloorPlanPanel, STYLE, el, icon, isCalm, isOut
           this._refresh(true);
         } }, el("span", {}, el("b", {}, room || words.no_room), el("small", {}, alarm ? words.raised : this._roomText(live))), icon(open ? "mdi:chevron-up" : "mdi:chevron-down"));
         head.dataset.focus = `room ${room}`;
-        const lit = ids.filter((id) => this._lit(id).length);
-        const off = open && lit.length > 1 && this._button("btn toggle", "mdi:lightbulb-off-outline", words.room_lights_off, () => this._lightsOff(lit), { disabled: this._bulkBusy });
+        // A device of this room may have a lamp in the next one, which stays on.
+        const lamps = ids.flatMap((id) => this._lampsOf(id)).filter((lamp) => lamp.room === (room || "") && this._lit(lamp.id).length);
+        const off = open && lamps.length > 1 && this._button("btn toggle", "mdi:lightbulb-off-outline", words.room_lights_off, () => this._lightsOff(ids, room || ""), { disabled: this._bulkBusy });
         if (off) off.dataset.focus = `dark ${room}`;
         return el("section", { className: "card homeroom" }, head, ...(open ? live.flatMap(([id, now]) => this._homeDevice(id, now)) : []), off,
           off && this._bulkRefused && el("p", { role: "alert" }, words.refused));
