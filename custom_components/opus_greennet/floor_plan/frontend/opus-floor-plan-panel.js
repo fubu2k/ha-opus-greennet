@@ -469,7 +469,6 @@ class OpusFloorPlanPanel extends withPlacing(withLinks(withHouse(withRooms(HTMLE
       if (chosen) row.scrollLeft = chosen.offsetLeft - row.offsetLeft - (row.clientWidth - chosen.offsetWidth) / 2;
     }
     if (this._list) this._list.scrollTop = listTop;
-    this._grow();
     if (this._outside && this._frame && !this._house) {
       // Around a small area there is only lawn: its name may be wider than itself.
       for (const label of this._frame.querySelectorAll(".label:not(.middle)")) {
@@ -481,6 +480,8 @@ class OpusFloorPlanPanel extends withPlacing(withLinks(withHouse(withRooms(HTMLE
     this._fitLabels();
     this._heatDrawn = this._heatNow();
     this._showLive(true);
+    this._placeNames();
+    this._grow();
     this._enter();
     if (!focus) return;
     const again = [...this._content.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === focus);
@@ -488,14 +489,21 @@ class OpusFloorPlanPanel extends withPlacing(withLinks(withHouse(withRooms(HTMLE
     if (range && again?.type === "text") again.setSelectionRange(...range);
   }
 
-  /** A long name of a room gets smaller before it is cut, as far as it stays readable. */
+  /** A long name of a room gets smaller and then takes more lines before it is cut, as far as it stays readable. */
   _fitLabels() {
     if (!this._frame || this._outside || this._house) return;
     for (const label of this._frame.querySelectorAll(".label:not(.middle)")) {
       if (label.scrollWidth <= label.clientWidth) continue;
       const { fontSize, paddingLeft } = getComputedStyle(label);
       const size = Number.parseFloat(fontSize) * (label.clientWidth - Number.parseFloat(paddingLeft) - 4) / (label.scrollWidth - Number.parseFloat(paddingLeft));
-      if (size >= 11) label.style.fontSize = `${Math.floor(size * 10 - 1) / 10}px`;
+      if (size >= 11) {
+        label.style.fontSize = `${Math.floor(size * 10 - 1) / 10}px`;
+        continue;
+      }
+      label.style.fontSize = "11px";
+      label.classList.add("folded");
+      // A browser without the syllables of this language cuts it as before.
+      if (label.scrollWidth > label.clientWidth) label.classList.remove("folded");
     }
   }
 
@@ -1481,9 +1489,6 @@ class OpusFloorPlanPanel extends withPlacing(withLinks(withHouse(withRooms(HTMLE
     paper.append(...[...crowds].map(([key, crowd]) => this._crowd(key, crowd, single.map(([, at]) => at), whole, glow, wide, down)),
       ...single.map(([id, at]) => {
         const mark = this._mark(paper, id, at, glow, whole);
-        // As wide as the space to the next device in the same row.
-        const beside = single.filter(([other, there]) => other !== id && Math.abs(there[1] - at[1]) * down < 36).map(([, there]) => Math.abs(there[0] - at[0]) * across);
-        mark.style.setProperty("--space", `${Math.round(Math.min(opened.length ? 170 : 120, Math.max(48, Math.min(...beside) - (opened.length && this._small ? 10 : 16))))}px`);
         return mark;
       }));
     if (this._editing && this._mode === "devices") paper.append(...(floor.signs || []).map((sign, at) => this._signNode(sign, at)));
