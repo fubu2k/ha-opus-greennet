@@ -250,6 +250,29 @@ async def test_two_writes_to_a_device_do_not_mix(parts: Parts) -> None:
     assert [method for method, _, _ in parts.client.sent] == ["PUT", "GET"] * 2
 
 
+@pytest.mark.parametrize("name", ["configuration", "parameter", "repeater"])
+@pytest.mark.parametrize("error", [None, OpusTimeoutError("no answer")])
+async def test_only_writes_that_are_going_on_are_counted(
+    parts: Parts, name: str, error: Exception | None
+) -> None:
+    def on_their_way() -> object:
+        return parts.settings.diagnostics()["writes_on_their_way"]
+
+    parts.client.write_error = error
+    write = asyncio.ensure_future(WRITES[name](parts))
+    while not parts.client.writes:
+        assert not write.done()
+        await asyncio.sleep(0)
+    assert on_their_way() == 1
+
+    # Forgetting the device does not end the request.
+    parts.settings.forget(DEVICE)
+    assert on_their_way() == 1
+
+    await asyncio.gather(write, return_exceptions=True)
+    assert on_their_way() == 0
+
+
 async def test_a_read_that_overlaps_a_write_changes_nothing(parts: Parts) -> None:
     parts.client.settings = {HOLDING: 3}
     parts.client.on_read = lambda: parts.settings._note_write(DEVICE)
