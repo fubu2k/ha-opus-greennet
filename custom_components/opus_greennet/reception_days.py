@@ -17,10 +17,10 @@ from typing import Any, Final
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
 from .radio_path import DBM_RANGE, heard
+from .stores import Store
 
 _LOGGER = logging.getLogger(__name__)
 
