@@ -212,6 +212,8 @@ export const STYLE = `
   @keyframes ajar { 50% { box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 22px 4px rgb(251 140 0 / 80%); } }
   .mark.ajar.tilted .dot { background: #ffcc80; color: #4e342e; box-shadow: inset 0 0 0 2px var(--card-background-color), 0 0 8px rgb(251 140 0 / 45%); }
   .mark .drawn.tick { left: auto; top: auto; right: -14%; bottom: -14%; width: 46%; height: 46%; display: grid; place-items: center; line-height: 0; border-radius: 50%; background: #2e7d32; color: #fff; box-shadow: 0 0 0 1.5px var(--card-background-color); }
+  /* Nobody knows how this one is: neither off nor closed nor calm. */
+  .mark .drawn.tick.doubt { background: #546e7a; } .mark.unsure .dot { border: 2px dashed var(--secondary-text-color); } .window.unsure .leaf, .window.unsure .glass { stroke: #78909c; stroke-dasharray: 5 5; }
   /* The tick of a window that was just closed comes with a little jump. */
   .mark.turned .drawn.tick { animation: ticks .45s cubic-bezier(.3, 1.6, .5, 1) both; } @keyframes ticks { from { transform: scale(0); } }
   .mark .drawn.tick ha-icon { --mdc-icon-size: calc(var(--size) * .3); display: flex; width: calc(var(--size) * .3); height: calc(var(--size) * .3); visibility: visible; }
