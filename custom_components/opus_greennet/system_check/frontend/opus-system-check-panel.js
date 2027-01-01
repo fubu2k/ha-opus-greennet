@@ -372,7 +372,7 @@ const STYLE = `
   button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible {
     outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .run { min-height: 44px; padding: 0 20px; border: 0; border-radius: 22px; font-weight: 500;
-    background: var(--primary-color); color: var(--text-primary-color, #fff); }
+    background: color-mix(in srgb, var(--primary-color) 82%, #000); color: var(--text-primary-color, #fff); }
   .filters { display: flex; flex-wrap: wrap; gap: 8px; }
   .filters button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px;
     border-radius: var(--opus-card-radius, 20px); border: 1px solid var(--divider-color); background: var(--card-background-color);
@@ -397,6 +397,8 @@ const STYLE = `
   details.device > summary > .tight { flex: 1; min-width: 0; display: grid; gap: 2px; }
   details.device > summary > .state { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 14px;
     --mdc-icon-size: 20px; }
+  /* The sign carries the colour; the word beside it is dark enough to read. */
+  details.device > summary > .state span { color: color-mix(in srgb, currentColor 50%, var(--primary-text-color)); }
   details.device > summary > .fold { flex: none; color: var(--secondary-text-color); transition: transform .15s; }
   details.device[open] > summary > .fold { transform: rotate(180deg); }
   details.device > .body { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); padding: 4px 16px 16px 70px; }
@@ -423,6 +425,7 @@ const STYLE = `
   /* How far a blind or a valve is open and how bright a dimmed lamp is, below the sign. */
   .tile.figure { align-content: center; --mdc-icon-size: 18px; }
   .tile .percent { font-size: 10px; line-height: 1.1; white-space: nowrap; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .tile.figure:not(.on, .ajar, .warm, .senses) .percent { color: color-mix(in srgb, currentColor 50%, var(--primary-text-color)); }
   .percent b { font-size: 12px; font-weight: 700; }
   /* Not closed is orange: strong and softly glowing when open, lighter and still when tilted. A closed window has a green tick. */
   .tile.ajar { background: #fb8c00; color: #3e2723; box-shadow: 0 0 12px rgb(251 140 0 / 65%); }
@@ -499,12 +502,12 @@ const STYLE = `
     background: var(--card-background-color); }
   .views a { display: grid; place-items: center; min-height: var(--opus-control-height, 44px); padding: 0 22px; border-radius: 20px;
     color: inherit; text-decoration: none; font-weight: 500; }
-  .views a[aria-current] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .views a[aria-current] { background: color-mix(in srgb, var(--primary-color) 82%, #000); color: var(--text-primary-color, #fff); }
   /* The chosen view is marked by a field that moves over to it. */
   .views { position: relative; }
   .views.slide a { position: relative; z-index: 1; background: none; transition: color .22s; }
   .views.slide::before { content: ""; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; width: var(--field-width, 0);
-    transform: translateX(var(--field-left, 0)); border-radius: 20px; background: var(--primary-color); }
+    transform: translateX(var(--field-left, 0)); border-radius: 20px; background: color-mix(in srgb, var(--primary-color) 82%, #000); }
   .views.slide.moving::before { transition: transform .26s cubic-bezier(.4, 0, .2, 1), width .26s cubic-bezier(.4, 0, .2, 1); }
   details.device { transition: box-shadow .2s, border-color .2s; }
   details.device[open] { box-shadow: 0 4px 18px rgba(0, 0, 0, .08); }
