@@ -928,6 +928,11 @@ reported as not accepted. Settings are written before a link is removed. If they
 link stays: else an actuator that should get its own rocker back could be left without any
 button at the wall.
 
+The gateway replaces the list it gets. So before anything is written, the page compares the
+answer of the actuator with the list the gateway has stored (no radio). If the answer holds
+fewer links, it is read once more, and if that does not settle it, the links of this device
+are not written and stay open.
+
 The page never writes an empty list of links. The manufacturer's ConfigTool avoids it as
 well, because some actuators then send their answer to a wrong address. Whether this also
 happens through the gateway is not known; one switch with firmware 1.21.30 of the gateway
