@@ -166,6 +166,7 @@ targets in a template when it runs, the page says that it does not know all of t
 
 ## On a tablet
 
+- Held upright, the plan uses the whole width and the cards are below it. Held sideways, they are beside it.
 - **Full screen** hides the sidebar. After three minutes without a touch the page dims and shows
   the time and the date; a tap or an alarm brings it back.
 - Time and date follow your profile in Home Assistant: language, 12 or 24 hours, day or month first.
