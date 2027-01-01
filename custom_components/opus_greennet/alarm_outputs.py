@@ -15,6 +15,8 @@ from typing import Final
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 
+from .const import DOMAIN
+
 CONF_ALARM_OUTPUTS: Final = "alarm_outputs"
 _OUTPUT_RE = re.compile(r"[0-9A-F]{8}_\d{1,3}")
 
@@ -38,6 +40,27 @@ def alarm_outputs(entry: ConfigEntry) -> set[str]:
 def is_alarm(entry: ConfigEntry, device_id: str, channel: int | None) -> bool:
     """Return whether an alarm system hangs on this output."""
     return f"{device_id.upper()}_{channel}" in alarm_outputs(entry)
+
+
+@callback
+def async_alarm_outputs_anywhere(hass: HomeAssistant) -> set[str]:
+    """Return the marked outputs of all gateways.
+
+    Two gateways can know the same actuator, and the user says it only once.
+    """
+    return {
+        output
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        for output in alarm_outputs(entry)
+    }
+
+
+@callback
+def async_is_alarm_anywhere(
+    hass: HomeAssistant, device_id: str, channel: int | None
+) -> bool:
+    """Return whether an alarm system hangs on this output, whoever switches it."""
+    return f"{device_id.upper()}_{channel}" in async_alarm_outputs_anywhere(hass)
 
 
 @callback

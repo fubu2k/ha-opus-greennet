@@ -596,7 +596,9 @@ handle when its button is pressed and it asks to be unlocked
 | *Locked* | `unlock = notAllowed` | Button lights red, handle stays locked |
 
 The gateway stores the answer as the handle's target state (status 202) and
-uses it at every request, also while the handle sleeps. The entity shows the
+uses it at every request, also while the handle sleeps. Home Assistant sends it
+10 seconds after the last press; if the integration is reloaded before that, the
+action fails with a message and nothing is sent. The entity shows the
 stored answer, read from the device list at start-up; the attribute
 `bolt_locked` repeats the reported lock bolt. Quick changes settle for 10
 seconds (*locking* / *unlocking*) and only the last one is sent, because the
@@ -1033,7 +1035,7 @@ actuator was switched over.
   search for everything that must not be switched even for a moment. Example: an
   actuator with an alarm siren is an ordinary switch for the integration, so it is
   listed like any other, and a search would sound the siren. One that the floor plan
-  knows as an [alarm system](floor-plan.md#show-an-alarm-system-or-a-siren) is always kept out. A freezer, a server
+  knows as an [alarm system](floor-plan.md#show-an-alarm-system-or-a-siren) is always kept out, also if it was marked at another gateway. A freezer, a server
   or a machine are further examples.
 - **The state before.** The actuator is asked for its state first. If it does
   not answer within a few seconds, nothing is switched, even if Home Assistant

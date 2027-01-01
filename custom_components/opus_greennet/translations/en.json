@@ -1160,6 +1160,9 @@
     "gateway_address_required": {
       "message": "This version connects to the OPUS gateway directly instead of through MQTT. Enter or confirm the gateway's address and password to continue."
     },
+    "answer_not_sent": {
+      "message": "The integration was reloaded before the request for {device_id} was sent. The handle was neither locked nor unlocked by it. Try again."
+    },
     "command_expired": {
       "message": "The OPUS gateway was busy for too long, so the command for device {device_id} was not sent. Try again."
     },

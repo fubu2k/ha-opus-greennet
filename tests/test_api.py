@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 from unittest.mock import patch
 
 import aiohttp
@@ -214,6 +215,31 @@ def test_splitter_default_limit_is_unchanged() -> None:
 
 
 # ── priority lock ──────────────────────────────────────────────────────────
+
+
+async def test_an_urgent_waiter_overtakes_other_devices_only() -> None:
+    """An earlier command for the same device moves up with the urgent one."""
+    lock = PriorityLock()
+    await lock.acquire()
+    order: list[str] = []
+
+    async def worker(name: str, **options: Any) -> None:
+        await lock.acquire(**options)
+        order.append(name)
+        lock.release()
+
+    tasks = [
+        asyncio.create_task(worker("lamp", device_id="LAMP")),
+        asyncio.create_task(worker("query", priority=PRIORITY_QUERY, urgency=2)),
+        asyncio.create_task(worker("down", device_id="BLIND")),
+        asyncio.create_task(worker("up", device_id="OTHER", urgency=1)),
+        asyncio.create_task(worker("stop", device_id="BLIND", urgency=2)),
+        asyncio.create_task(worker("later", device_id="BLIND")),
+    ]
+    await asyncio.sleep(0)
+    lock.release()
+    await asyncio.gather(*tasks)
+    assert order == ["down", "stop", "up", "lamp", "later", "query"]
 
 
 async def test_priority_lock_orders_waiters_by_priority_then_fifo() -> None:

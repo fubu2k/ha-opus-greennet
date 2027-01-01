@@ -724,7 +724,7 @@ async def test_a_stop_is_not_repeated_into_the_next_run(
     session.phase = Phase.READY
     await times.async_run(session.number, "up")
     gateway.requests.clear()
-    assert not await times._async_send_stop(session)
+    assert await times._async_send_stop(session) is measuring.StopResult.FAILED
     assert _commands(gateway) == []
 
 
@@ -1274,7 +1274,7 @@ def test_the_page_has_both_languages_for_every_code() -> None:
     codes |= set(re.findall(r'return "(\w+)"$', source, re.MULTILINE))
     codes -= {"blind", "home_assistant"}
     notices = set(re.findall(r'_async_stop\(session, "(\w+)"\)', source))
-    notices |= {"stop_failed", "sent_late", "save_failed", "changed"}
+    notices |= {"stop_failed", "moved", "sent_late", "save_failed", "changed"}
     outcomes = {"saved", "cancelled", "idle", "interrupted", "extend_failed"}
     outcomes |= {"not_read", "limit_too_short", "disk"}
     assert {"busy", "write_access"} <= codes
@@ -1638,3 +1638,73 @@ async def test_a_travel_time_set_by_somebody_else_stays(
     gateway.status.clear()
     await times.async_restore(entry.entry_id, BLIND)
     assert _stored(gateway)["verticalMovementTime"] == 30
+
+
+# -- something else moves the blind --------------------------------------------
+
+
+@pytest.mark.parametrize("end", ["no tap", "cancelled", "reloaded"])
+async def test_a_run_of_somebody_else_is_not_stopped(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    times: BlindTimes,
+    session: Session,
+    gateway: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+    end: str,
+) -> None:
+    """A blind that opens because of wind must not be stopped on its way."""
+    if end == "no tap":
+        monkeypatch.setattr(measuring, "STOP_AFTER_SECONDS", 0.2 - session.limit)
+    await times.async_run(session.number, "down")
+    await entry.runtime_data.coordinator.async_set_cover_position(BLIND, 0)
+
+    if end == "no tap":
+        await wait_until(lambda: session.phase is Phase.READY)
+        assert session.notice == "moved"
+        await times.async_cancel(session.number)
+    elif end == "cancelled":
+        await times.async_cancel(session.number)
+    else:
+        await hass.config_entries.async_reload(entry.entry_id)
+    await wait_until(lambda: session.phase is Phase.DONE)
+
+    assert _commands(gateway) == [{"position": "100"}, {"position": "0"}]
+    assert session.notice is None
+    assert _stored(gateway)["verticalMovementTime"] == OLD["verticalMovementTime"]
+
+
+async def test_the_stop_button_stops_any_run(
+    entry: ConfigEntry, times: BlindTimes, session: Session, gateway: FakeGateway
+) -> None:
+    await times.async_run(session.number, "down")
+    await entry.runtime_data.coordinator.async_set_cover_position(BLIND, 0)
+    await times.async_stop(session.number)
+    assert session.notice == "stopped"
+    assert _commands(gateway)[-1] == {"stop": "true"}
+
+
+async def test_a_command_that_passes_a_waiting_stop_is_not_stopped(
+    entry: ConfigEntry, times: BlindTimes, session: Session, gateway: FakeGateway
+) -> None:
+    """The stop of a cancelled measuring looks again when its turn comes."""
+    await times.async_run(session.number, "down")
+    gateway.delays[STATE] = 0.1
+    opening = asyncio.ensure_future(
+        entry.runtime_data.coordinator.async_set_cover_position(BLIND, 0)
+    )
+    await asyncio.sleep(0)
+    await times.async_cancel(session.number)
+    await opening
+    assert _commands(gateway) == [{"position": "100"}, {"position": "0"}]
+
+
+async def test_cancelling_a_run_on_its_way_to_the_gateway_still_stops_it(
+    times: BlindTimes, session: Session, gateway: FakeGateway
+) -> None:
+    gateway.delays[STATE] = 0.1
+    running = asyncio.ensure_future(times.async_run(session.number, "down"))
+    await wait_until(lambda: len(_commands(gateway)) == 1)
+    await times.async_cancel(session.number)
+    await running
+    assert _commands(gateway) == [{"position": "100"}, {"stop": "true"}]

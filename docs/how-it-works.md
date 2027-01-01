@@ -66,7 +66,11 @@ to the gateway open (`GET /devices/stream`):
 - **Reconnects.** If the stream ends, it is reopened after a pause that starts
   at 1 second, doubles up to 60 seconds and gets up to 25 % random jitter. A
   stream that closes within 10 seconds counts as a failed attempt, so a
-  gateway that closes every connection cannot cause a reconnect loop.
+  gateway that closes every connection cannot cause a reconnect loop. Within 30
+  seconds a new stream must deliver its first document; otherwise the devices
+  become unavailable, because nothing tells whether their states are still true.
+  Before that the gateway is asked for its ID: if the address belongs to another
+  gateway now, its devices are neither added nor switched.
   Rejected credentials are not retried; they start a re-authentication.
 - **Lost connections.** If a firewall silently drops only the stream
   connection, the health check still succeeds. TCP keepalive notices this after
@@ -191,6 +195,10 @@ configured nor an entered travel time. After an acknowledged Stop it is always
 120 seconds. The command is not sent again. If the blind did move and only its
 report was lost, the restored position is wrong until the next report.
 
+A blind is shown as stopped as soon as Stop is pressed. If the gateway does not
+take the Stop, the blind may still be moving: it is shown as moving again, and
+its position is asked for after the end of the run.
+
 If an action is not acknowledged within 10 seconds it fails, but the gateway
 may still execute it: check the physical state before repeating it. Commands
 and configuration writes are never retried automatically.
@@ -199,12 +207,15 @@ and configuration writes are never retried automatically.
 
 Gateway requests that use the radio share one queue: exactly one is in flight
 at a time. Control commands go before status queries, and delayed background
-checks wait behind both, so large batches take longer. A gateway outage
+checks wait behind both, so large batches take longer. Among the commands a Stop
+goes first, then blocking an output and opening a blind fully; commands for the
+same device keep their order. A gateway outage
 cancels the queued commands instead of replaying them after recovery. A command
 given by hand that had to wait more than 8 seconds behind something else than
 other commands, for example while the settings of an actuator are read, is not
 sent any more and reports that. Commands of automations and a stop are always
-sent, if need be late. With 500 commands given by hand waiting, further ones are
+sent, if need be late. If a newer command for the same output waits by then, only
+that one is sent, whoever gave it: a late automation cannot undo it. With 500 commands given by hand waiting, further ones are
 refused.
 
 ## Known limitations

@@ -1160,6 +1160,9 @@
     "gateway_address_required": {
       "message": "Diese Version verbindet sich direkt statt über MQTT mit dem OPUS-Gateway. Gib die Adresse und das Passwort des Gateways ein oder bestätige sie, um fortzufahren."
     },
+    "answer_not_sent": {
+      "message": "Die Integration wurde neu geladen, bevor die Anfrage für {device_id} gesendet war. Der Griff wurde dadurch weder gesperrt noch freigegeben. Versuche es noch einmal."
+    },
     "command_expired": {
       "message": "Das OPUS-Gateway war zu lange beschäftigt, der Befehl für das Gerät {device_id} wurde deshalb nicht gesendet. Versuche es noch einmal."
     },

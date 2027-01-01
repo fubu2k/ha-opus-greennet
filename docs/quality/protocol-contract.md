@@ -83,7 +83,7 @@ software, logs and recorded device lists of a gateway with firmware 1.21.30
 | `GET /system/uptime` | Setup, health check every 60 s | `systemUptimeResponse.uptime` in seconds; a decrease means a gateway restart **[HW][Code][Test]** |
 | `GET /devices` | Setup, device list refresh every 30 min, system check on request (without `refresh`, so no radio), opening the dialog *Gateway rooms as areas* | Same device objects as the stream snapshot **[HW]**. `location` (optional free text, REST API 5.4) is the room of a device. The dialog reads the rooms of known devices only and applies nothing else; no field or an empty value means no room there. In the other lists a missing field keeps the known room **[Ref][Code][Test]**; not yet seen on a gateway |
 | `GET /devices/stream` | Event stream | See §3 **[HW]** |
-| `GET /devices/{id}` | Late discovery of a device that sends telegrams but was missing from the list | Retried at most once per hour per device **[Code][Test]** |
+| `GET /devices/{id}` | Late discovery of a device that sends telegrams but was missing from the list | Retried at most once per hour per device; two at a time, at most 32 more wait **[Code][Test]** |
 | `PUT /devices/{id}/state` | Commands, status queries | Body `{"state": {"functions": [...]}}`; answers in ~30 ms **[HW]** |
 | `GET /devices?category=Heating` | Thorough backup | Query even if the device list appears to have no zones. A failure only leaves a gap when the list could include a zone, including unknown profiles or skipped entries. See [field reports](lessons-learned.md#thorough-backup-on-firmware-12131) **[Code][Test]** |
 | `GET /devices/{id}` after failed radio reads | Thorough backup | For an actuator listed with `WrongSecureCode` and no successful parts, check the status once without radio. Only a matching device ID and another `WrongSecureCode` confirm the diagnosis. A timeout still stops further reads of that actuator **[Code][Test]** |
@@ -227,6 +227,12 @@ pretty-printed JSON documents back to back without delimiters
   document counts as a failed attempt; only a stream open for at least 10 s
   resets the schedule. Rejected credentials end the reader without another
   attempt. **[Code][Test]**
+- A stream must deliver its first document within 30 s, otherwise the attempt
+  failed. **[Code][Test]**
+- Before every stream after the first one of a setup, `GET /system/info` tells
+  whether the same gateway still answers. With another EURID no stream is opened
+  and the devices stay unavailable; a gateway that names no EURID passes, as at
+  setup. **[Code][Test]**
 - A failed health check also replaces the stream (it may be half open towards
   a rebooting gateway); a falling uptime replaces the stream as well.
   **[Code][Test]**
@@ -239,8 +245,15 @@ pretty-printed JSON documents back to back without delimiters
 
 - One radio request (`PUT …/state`, ReCom) in flight at a time
   (`PriorityLock`): commands (0) before queries (10) before background status
-  checks (20), FIFO within a priority. System and device-list reads bypass the
+  checks (20), FIFO within a priority. Among commands a Stop goes first, then a
+  blockage (`block`) and fully opening a blind (`position` 0), which protects it
+  from wind and frees a door. None overtakes an earlier command for the same
+  device: that one moves up with it. System and device-list reads bypass the
   queue. **[Code][Test]**
+- A command that waited more than 8 seconds behind something else than commands
+  is not sent if a newer one for the same output waits and leaves nothing of it;
+  the newer one is sent however long it waited. Stop, blockage and the answer of
+  an AutoLock handle are never replaced. **[Code][Test]**
 - A queued background status check is dropped before sending if feedback or a
   newer command made it unnecessary (`superseded`). **[Code][Test]**
 - A rejected repeat of an accepted blind movement preserves the original
@@ -288,7 +301,9 @@ send it. **[Code][Test]**
 Received channel indexes are accepted from 0 to 31 (`MAX_CHANNEL_ID`, the
 range of the five-bit EEP channel field). A larger index, in a channel
 selector or on a single function, is treated like a malformed selector: the
-functions are dropped and no channel is created. **[Code][Test]**
+functions are dropped and no channel is created. The same goes for a telegram
+whose selector has no value, if the device has several channels; for a device
+with one channel it means that channel. **[Code][Test]**
 
 ## 7. Device list and telegram semantics
 

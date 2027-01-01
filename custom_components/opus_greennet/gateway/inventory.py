@@ -25,6 +25,10 @@ _LOGGER = logging.getLogger(__name__)
 UNKNOWN_DEVICE_RETRY_SECONDS = 3600.0
 # Unknown senders remembered for that pause; the oldest is dropped beyond it.
 UNKNOWN_DEVICE_LIMIT = 256
+# The gateway answers commands on the same few connections: that many lookups run
+# at once, and that many more wait. Others start with a later telegram.
+UNKNOWN_DEVICE_LOOKUPS = 2
+UNKNOWN_DEVICE_LOOKUPS_WAITING = 32
 
 
 class DeviceInventory:
@@ -91,6 +95,8 @@ class DeviceInventory:
         self._deleted: dict[str, float] = {}
         # Senders the gateway does not know, with the time of the last lookup.
         self._unknown: dict[str, float] = {}
+        self._lookups = asyncio.Semaphore(UNKNOWN_DEVICE_LOOKUPS)
+        self._lookup_count = 0
         # Monotonic time of the last received telegram per device; a device
         # list requested before it never replaces its signal strength and
         # last-seen time (finding B-5).
@@ -497,12 +503,30 @@ class DeviceInventory:
         last = self._unknown.get(device_id)
         if last is not None and now - last < UNKNOWN_DEVICE_RETRY_SECONDS:
             return
+        if (
+            self._lookup_count
+            >= UNKNOWN_DEVICE_LOOKUPS + UNKNOWN_DEVICE_LOOKUPS_WAITING
+        ):
+            return
         if len(self._unknown) >= UNKNOWN_DEVICE_LIMIT:
             # Senders the gateway does not know (devices of neighbours) never
             # leave this table on their own: keep the most recent ones.
             del self._unknown[min(self._unknown, key=self._unknown.__getitem__)]
         self._unknown[device_id] = now
-        self._create_task(self._async_lookup(device_id), "device lookup")
+        self._lookup_count += 1
+        self._create_task(
+            self._async_lookup_in_turn(device_id), "device lookup"
+        ).add_done_callback(self._lookup_done)
+
+    @callback
+    def _lookup_done(self, _task: asyncio.Task[None]) -> None:
+        self._lookup_count -= 1
+
+    async def _async_lookup_in_turn(self, device_id: str) -> None:
+        async with self._lookups:
+            # A list may have named it while this one waited.
+            if device_id not in self._devices:
+                await self._async_lookup(device_id)
 
     async def _async_lookup(self, device_id: str) -> None:
         requested_at = monotonic()
