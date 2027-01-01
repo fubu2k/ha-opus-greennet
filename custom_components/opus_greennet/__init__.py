@@ -117,7 +117,6 @@ from .system_check.accepted import (
 )
 from .travel_time import async_store_travel_times, local_travel_times
 from .usage import async_forget_saved_usage, usage_store
-from .wire import json_body_problem
 from .without_ha import async_setup_without_ha
 from .without_ha.presses import (
     async_forget_presses,
@@ -788,17 +787,12 @@ def _register_services(hass: HomeAssistant) -> None:
         device_id = call.data[ATTR_DEVICE_ID]
         _validate_service_device(coordinator, device_id)
         configuration = call.data[ATTR_CONFIGURATION]
-        # Radio write: refuse a body that cannot be encoded as JSON before it
-        # is queued or sent.
-        if (problem := json_body_problem(configuration)) is not None:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="invalid_configuration",
-                translation_placeholders={"device_id": device_id, "reason": problem},
-            )
         # One after the other with entities and a restore of the backup page.
         async with coordinator.setting_turn(device_id):
-            await coordinator.async_set_device_configuration(device_id, configuration)
+            # Refused before it is queued or sent.
+            await coordinator.async_set_device_configuration(
+                device_id, configuration, check=True
+            )
 
     async def handle_get_device_parameters(call: ServiceCall) -> ServiceResponse:
         coordinator = _coordinator_for_call(hass, call)

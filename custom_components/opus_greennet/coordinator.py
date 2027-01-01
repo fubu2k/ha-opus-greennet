@@ -1118,9 +1118,11 @@ class OpusGreenNetCoordinator:
         return await self._pairing.async_add(iot_label, friendly_id, device_id)
 
     async def async_set_device_configuration(
-        self, device_id: str, config: WireMapping
+        self, device_id: str, config: WireMapping, *, check: bool = False
     ) -> None:
-        """Write configuration to a device and wait for the acknowledgement."""
+        """Write a configuration; ``check`` asks the device before what it takes."""
+        if check:
+            await self._settings.async_check_device_configuration(device_id, config)
         await self._settings.async_set_device_configuration(device_id, config)
 
     @property

@@ -735,6 +735,76 @@ def configuration_keys(data: WireMapping) -> frozenset[str] | None:
     )
 
 
+def _written_settings(config: WireMapping) -> list[tuple[str, JsonValue]] | None:
+    """Return the settings a configuration to be written holds; None if malformed."""
+    configuration = as_object(config.get("configuration"))
+    parameters = configuration.get("parameters") if configuration else None
+    if not isinstance(parameters, list) or not parameters:
+        return None
+    settings: list[tuple[str, JsonValue]] = []
+    places: set[tuple[str, str]] = set()
+    for parameter in map(as_object, parameters):
+        if parameter is None:
+            return None
+        key, value = parameter.get("key"), parameter.get("value")
+        if not (isinstance(key, str) and key and isinstance(value, str | int | float)):
+            return None
+        places.add((key, str(parameter.get("channel"))))
+        settings.append((key, value))
+    return settings if len(places) == len(settings) else None
+
+
+def configuration_shape_problem(config: WireMapping) -> str | None:
+    """Return why this is no configuration a device could take, or None.
+
+    The list of the device is replaced setting by setting, so each one needs a
+    key and one value. The text never contains what was given.
+    """
+    if _written_settings(config) is not None:
+        return None
+    return (
+        'it has to hold "configuration" with a list "parameters", each with one '
+        '"key" and "value"'
+    )
+
+
+def configuration_limit_problem(
+    config: WireMapping, catalog: WireMapping
+) -> str | None:
+    """Return which setting has a value the device does not take, or None.
+
+    ``catalog`` is what the device reports about its settings
+    (``GET /devices/{id}/parameters``). A setting without values there is not
+    judged.
+    """
+    choices: dict[str, list[JsonObject]] = {}
+    for entry in object_items(catalog.get("parameters")):
+        if isinstance(key := entry.get("key"), str):
+            choices.setdefault(key, []).extend(object_items(entry.get("values")))
+    for key, value in _written_settings(config) or ():
+        if (listed := choices.get(key)) and not any(
+            _takes(choice, value) for choice in listed
+        ):
+            return f"the device does not take this value for {key}"
+    return None
+
+
+def _takes(choice: JsonObject, value: JsonValue) -> bool:
+    """Return whether an entry of the catalog, one value or a range, covers it."""
+    listed = choice.get("value")
+    if isinstance(value, bool | str) or isinstance(listed, bool | str):
+        return type(listed) is type(value) and listed == value
+    limits = as_object(choice.get("range")) or {}
+    low, high = limits.get("min"), limits.get("max")
+    if (
+        isinstance(value, int | float)
+        and isinstance(low, int | float)
+        and isinstance(high, int | float)
+    ):
+        return low <= value <= high
+    return listed is not None and listed == value
+
+
 def reman_state(data: WireMapping) -> str | None:
     """Return the option key of a device's ``remanState``, or None.
 
