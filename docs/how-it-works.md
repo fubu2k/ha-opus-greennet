@@ -193,6 +193,10 @@ configured nor an entered travel time. After an acknowledged Stop it is always
 120 seconds. The command is not sent again. If the blind did move and only its
 report was lost, the restored position is wrong until the next report.
 
+A blind is shown as stopped as soon as Stop is pressed. If the gateway does not
+take the Stop, the blind may still be moving: it is shown as moving again, and
+its position is asked for after the end of the run.
+
 If an action is not acknowledged within 10 seconds it fails, but the gateway
 may still execute it: check the physical state before repeating it. Commands
 and configuration writes are never retried automatically.

@@ -209,6 +209,8 @@ class DeviceCommands:
             except HomeAssistantError as err:
                 self._note_failure(sending, err)
                 raise
+            for channel_id in protocol.stopped_channels(functions):
+                self._feedback.stop_accepted(device_id, channel_id)
             delivery = self._classify(sending, response)
             self._plan_checks(sending, delivery)
         except BaseException:
@@ -380,6 +382,8 @@ class DeviceCommands:
         for channel_id, movement in sending.movements.items():
             if self._feedback.withdraw_movement(device_id, channel_id, movement):
                 self._feedback.cancel_checks(device_id, channel_id)
+        for channel_id in protocol.stopped_channels(sending.functions):
+            self._feedback.stop_failed(device_id, channel_id)
 
     def _finish(self, sending: _Sending) -> None:
         """Expect the echo of a request that got the radio, however it ended."""
@@ -555,8 +559,7 @@ class DeviceCommands:
         self, device_id: str, channel: int = 0
     ) -> CommandDelivery:
         """Stop cover movement."""
-        self._feedback.stop_movement(device_id, channel)
-        self._feedback.cancel_checks(device_id, channel)
+        self._feedback.prepare_stop(device_id, channel)
         functions: list[WireFunction] = [{"key": KEY_STOP, "value": "true"}]
         return await self.async_send_command(
             device_id, self._with_channel_if_needed(device_id, functions, channel)

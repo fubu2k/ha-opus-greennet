@@ -888,6 +888,17 @@ def command_fields_by_channel(
     return expected
 
 
+def stopped_channels(functions: Sequence[WireFunction]) -> set[int]:
+    """Return the channels of the blinds a command stops."""
+    default = channel_from_functions(functions)
+    channels = {
+        function_channel(function, default)
+        for function in functions
+        if function.get("key") == KEY_STOP and function.get("value") == "true"
+    }
+    return {channel for channel in channels if channel is not None}
+
+
 def outbound_state_functions(
     functions: Sequence[WireFunction],
 ) -> list[WireFunction]:
