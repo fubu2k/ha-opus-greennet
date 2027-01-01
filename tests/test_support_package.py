@@ -51,7 +51,7 @@ SECRETS = (
     "db-passwort",
     "A1B2C3D4E5F6",
     "87654321",
-    "4711",
+    "door-4711",
     "FF9A0000",
 )
 
@@ -138,7 +138,7 @@ def installation(gateway: FakeGateway) -> FakeGateway:
             {
                 "timestamp": _hours_ago(3),
                 "direction": "from",
-                "functions": [{"key": "accessCode", "value": "4711"}],
+                "functions": [{"key": "accessCode", "value": "door-4711"}],
                 "telegramInfo": {"status": "0", "dbm": -84, "data": "87654321"},
             },
             {
