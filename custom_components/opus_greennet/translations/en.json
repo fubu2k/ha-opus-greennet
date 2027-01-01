@@ -58,6 +58,16 @@
         "title": "Confirm the gateway certificate",
         "description": "The gateway at {host} uses WebUI 2026 and presents a self-signed certificate that Home Assistant cannot check. It will be remembered, and later connections accept only this certificate. Nothing was sent to the gateway yet. Fingerprint (SHA-256): {fingerprint}. Continue only if this is your gateway; compare the fingerprint with the one in the gateway's web interface if you can."
       },
+      "unencrypted": {
+        "title": "Use the gateway without encryption?",
+        "description": "Gateway {eag_id} was connected over HTTPS until now. At {host}:{port} it answers without. This happens after a return to an earlier firmware, but also when another device answers at this address. If you continue, the user name and password go unencrypted through your network, and Home Assistant no longer checks the certificate. If the gateway has WebUI 2026, close this dialog and enter port 443 instead.",
+        "data": {
+          "unencrypted": "Send the password unencrypted"
+        },
+        "data_description": {
+          "unencrypted": "Only tick this if you expect the gateway without HTTPS."
+        }
+      },
       "adopt_address": {
         "title": "Use the new gateway address?",
         "description": "An OPUS gateway announced itself at {host} while Home Assistant cannot reach the gateways below. If you choose one of them, Home Assistant asks the address with the stored credentials of this gateway only. Gateways before WebUI 2026 send the password unencrypted, so only choose one if you expect it at the new address.",
@@ -71,6 +81,7 @@
     },
     "error": {
       "cannot_connect": "Failed to connect to the gateway. Check the host and port.",
+      "unencrypted_not_confirmed": "Tick the box to continue without encryption, or close the dialog.",
       "https_unclear": "There was no clear answer on the HTTPS port (443, or the port you entered), so no password was sent. Check that the gateway is switched on and the address is right. If a firewall is in between, allow Home Assistant to reach this port on the gateway, also for a gateway that only uses 8080.",
       "invalid_host": "Enter only the gateway's IP address or host name, without http://, port or path.",
       "host_not_local": "Enter an address in your local network (private, link-local, VPN or the network Home Assistant is in). The gateway only speaks unencrypted HTTP, so public addresses are not supported. If a host name fails, enter the gateway's IPv4 address.",

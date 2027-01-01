@@ -148,6 +148,28 @@ async def _reauth(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     return flow
 
 
+async def _agree_to_no_https(
+    hass: HomeAssistant, result: dict[str, Any], read: Any = None
+) -> dict[str, Any]:
+    """Check the question about a gateway without HTTPS, then agree to it."""
+    for _ in range(2):
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "unencrypted"
+        shown = result["description_placeholders"]
+        assert (shown["eag_id"], shown["host"]) == (EAG_ID, "192.168.1.5")
+        assert shown["port"] == "8080"
+        if read is not None:
+            read.assert_not_awaited()
+        if result["errors"]:
+            break
+        # Going on without the tick does nothing.
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["errors"] == {"unencrypted": "unencrypted_not_confirmed"}
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"unencrypted": True}
+    )
+
+
 # ── adding a gateway ───────────────────────────────────────────────────────
 
 
@@ -487,11 +509,13 @@ async def test_reconfiguring_to_an_earlier_generation_gateway_drops_the_certific
         },
     )
 
-    with _detect(None), _read(EAG_ID):
+    with _detect(None), _read(EAG_ID) as read:
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"],
             {**USER_INPUT, "port": 8080, "username": "admin", "password": EAG_ID},
         )
+        assert dict(entry.data) == WEBUI_DATA
+        result = await _agree_to_no_https(hass, result, read)
 
     assert result["reason"] == "reconfigure_successful"
     assert dict(entry.data) == {**LEGACY_DATA, "port": 8080}
@@ -947,8 +971,9 @@ async def test_a_known_new_generation_gateway_added_again_as_an_earlier_one(hass
     """The old HTTPS port and certificate do not stay on an earlier gateway."""
     entry = await _add(hass, dict(WEBUI_DATA))
 
-    with _detect(None), _read(EAG_ID):
+    with _detect(None), _read(EAG_ID) as read:
         result = await _user(hass, USER_INPUT)
+        result = await _agree_to_no_https(hass, result, read)
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
@@ -959,3 +984,52 @@ async def test_a_known_new_generation_gateway_added_again_as_an_earlier_one(hass
         "username": "installateur",
         "password": PASSWORD,
     }
+
+
+async def test_reauth_of_a_known_gateway_asks_before_it_gives_up_https(hass):
+    entry = await _add(hass, dict(WEBUI_DATA))
+    flow = await _reauth(hass, entry)
+
+    with _detect(None), _read(EAG_ID) as read:
+        result = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], USER_INPUT
+        )
+        result = await _agree_to_no_https(hass, result, read)
+
+    assert result["reason"] == "reauth_successful"
+    assert "certificate_fingerprint" not in entry.data
+
+
+async def test_the_agreement_counts_for_one_address_only(hass):
+    """After a mistyped password the same address is not asked about again."""
+    entry = await _add(hass, dict(WEBUI_DATA))
+    flow = await _reauth(hass, entry)
+    other = {**USER_INPUT, "host": "192.168.1.9"}
+
+    with _detect(None), _read(OpusAuthError("no"), OpusAuthError("no")) as read:
+        result = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], USER_INPUT
+        )
+        result = await _agree_to_no_https(hass, result)
+        assert result["errors"] == {"base": "invalid_auth"}
+        result = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], USER_INPUT
+        )
+        assert result["errors"] == {"base": "invalid_auth"}
+        result = await hass.config_entries.flow.async_configure(flow["flow_id"], other)
+        assert result["step_id"] == "unencrypted"
+        assert read.await_count == 2
+    assert dict(entry.data) == WEBUI_DATA
+
+
+async def test_a_known_gateway_at_another_address_keeps_https_until_agreed(hass):
+    entry = await _add(hass, {**WEBUI_DATA, "host": "192.168.1.9"})
+
+    with _detect(None), _read(EAG_ID, EAG_ID):
+        result = await _user(hass, USER_INPUT)
+        assert entry.data["certificate_fingerprint"] == FINGERPRINT
+        result = await _agree_to_no_https(hass, result)
+
+    assert result["reason"] == "already_configured"
+    assert entry.data["host"] == "192.168.1.5"
+    assert "generation" not in entry.data
