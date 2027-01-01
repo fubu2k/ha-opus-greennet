@@ -17,11 +17,11 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
 from ..const import DOMAIN, SETTING_CONSTRAINTS
 from ..coordinator import OpusGreenNetCoordinator
+from ..stores import Store
 from .checks import CLOCK_TOLERANCE, parse_time
 
 COMMAND_ACCEPT = f"{DOMAIN}/system_check/accept"
@@ -197,7 +197,7 @@ async def async_set_accepted(
             if before == after:
                 return True
             await disk.async_save(accepted)
-            # Home Assistant only logs it when a file cannot be written.
+            # A file that cannot be written is only logged (see stores.py).
             if await store(hass, entry_id).async_load() != accepted:
                 return False
         except OSError, HomeAssistantError, NotImplementedError:
