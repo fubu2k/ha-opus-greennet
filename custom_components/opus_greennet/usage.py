@@ -23,7 +23,6 @@ from typing import Any, Final
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, KEY_ANGLE, KEY_POSITION, VALUE_UNKNOWN
 from .last_change import (
@@ -35,6 +34,7 @@ from .last_change import (
     by_channel,
     is_on,
 )
+from .stores import Store
 from .wire import WireFunction
 
 _LOGGER = logging.getLogger(__name__)
