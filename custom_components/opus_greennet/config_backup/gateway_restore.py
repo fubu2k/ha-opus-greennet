@@ -1098,7 +1098,9 @@ async def _plan_links(
         changes |= added
         manual |= unclear
         if known is not None and side == "inbound":
-            _note_strangers(plan, links[len(left) :], known)
+            # The gateway can control a device like a button does.
+            own = coordinator.eag_id.upper()
+            _note_strangers(plan, links[len(left) :], {*known, own})
         if (
             saved.edit is not None
             and changes
