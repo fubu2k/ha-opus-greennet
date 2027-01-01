@@ -306,7 +306,9 @@ export const withHouse = (Base) => class extends Base {
     const after = whole.startsWith(part) ? name.slice(part.length) : "";
     if (gap.test(after) && after.replace(gap, "")) return after.replace(gap, "");
     const before = whole.endsWith(part) ? name.slice(0, -part.length) : "";
-    return before.replace(/[\s\-_.:,/]+$/, "") !== before && before.replace(/[\s\-_.:,/]+$/, "") || name;
+    let end = before.length;
+    while (end && /[\s\-_.:,/]/.test(before[end - 1])) end -= 1;
+    return end < before.length && before.slice(0, end) || name;
   }
 
   /** Every name is there in full and covers nothing; where there is no room for it, a tap on the device tells it. */

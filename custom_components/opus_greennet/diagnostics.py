@@ -367,7 +367,9 @@ async def async_get_config_entry_diagnostics(
         }
 
     resolved = {"hostname": hostname, "ipv4": ipv4, "ipv6": ipv6}
-    result = _redact_diagnostics(
+    # Every text is searched for every device, which takes a while with many.
+    result = await hass.async_add_executor_job(
+        _redact_diagnostics,
         {
             "entry": {
                 "entry_id": entry.entry_id,

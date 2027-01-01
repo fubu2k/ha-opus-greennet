@@ -139,6 +139,7 @@ from .gateway.settings import snap_to_step as snap_to_step
 from .gateway.telegrams import TelegramReader
 from .gateway.usage_feed import UsageFeed
 from .last_change import ChangeTracker
+from .protocol import MAX_SERIAL_NUMBER, system_info
 from .reception_days import ReceptionDays, StoredDays
 from .stores import Store
 from .usage import StoredUsage, UsageCounter
@@ -187,7 +188,11 @@ def gateway_mask(*identifiers: object) -> Callable[[str], str]:
     A backup file can name any number of EURIDs. They are looked up, so a text
     takes as long with many of them as with one.
     """
-    known = {each for each in identifiers if isinstance(each, str) and each}
+    known = {
+        each
+        for each in identifiers
+        if isinstance(each, str) and 0 < len(each) <= MAX_SERIAL_NUMBER
+    }
     eurids = {each.upper() for each in known if EURID_RE.fullmatch(each)}
     others = sorted(known, key=lambda each: (-len(each), each))
 
@@ -545,7 +550,7 @@ class OpusGreenNetCoordinator:
 
     def _verified_system_info(self, document: JsonObject) -> JsonObject:
         """Read system information and check a reported gateway identity."""
-        info = as_object(document.get("systemInfo")) or {}
+        info = system_info(document)
         eurid = info.get("eurid")
         if isinstance(eurid, str) and eurid.upper() != self.eag_id:
             # The EURID of the other gateway is its default password as well:
@@ -633,8 +638,8 @@ class OpusGreenNetCoordinator:
         }
 
     @callback
-    def _handle_document(self, document: JsonObject) -> None:
-        """Apply one event stream document."""
+    def _handle_document(self, document: WireMapping) -> None:
+        """Apply one event stream document, or a part of a device list."""
         header = as_object(document.get("header")) or {}
         content = header.get("content")
         if content == "devices":
@@ -702,7 +707,7 @@ class OpusGreenNetCoordinator:
         except OpusApiError as err:
             _LOGGER.debug("Could not refresh the OPUS gateway information: %s", err)
             return
-        info = as_object(document.get("systemInfo")) or {}
+        info = system_info(document)
         if not info:
             return
         eurid = info.get("eurid")

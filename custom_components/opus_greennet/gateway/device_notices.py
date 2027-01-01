@@ -21,6 +21,10 @@ ISSUE_DEVICE_DELETED = "device_deleted_on_gateway"
 # Repair notice for a registered device the first device list of a start no
 # longer contains: it was deleted while Home Assistant was not listening.
 ISSUE_DEVICE_MISSING = "device_missing_on_gateway"
+# Repair notice for a gateway with more devices than Home Assistant takes.
+ISSUE_TOO_MANY_DEVICES = "too_many_devices"
+# More notices at once help nobody; the next ones come as these are settled.
+MAX_OFFERED_DEVICES = 200
 
 
 def deleted_issue_id(config_entry_id: str | None, device_id: str) -> str:
@@ -41,6 +45,8 @@ class DeviceNotices:
         """
         self._hass = hass
         self._config_entry_id = config_entry_id
+        # The notices about found devices that are shown.
+        self._offered: set[str] = set()
 
     @callback
     def show_deleted(self, device_id: str, name: str) -> None:
@@ -73,6 +79,28 @@ class DeviceNotices:
         )
 
     @callback
+    def show_too_many(self, most: int) -> None:
+        """Tell that the gateway lists more devices than are added."""
+        ir.async_create_issue(
+            self._hass,
+            DOMAIN,
+            self._too_many_issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_TOO_MANY_DEVICES,
+            translation_placeholders={"most": str(most)},
+        )
+
+    @callback
+    def clear_too_many(self) -> None:
+        """Remove that notice."""
+        ir.async_delete_issue(self._hass, DOMAIN, self._too_many_issue_id)
+
+    @property
+    def _too_many_issue_id(self) -> str:
+        return f"{ISSUE_TOO_MANY_DEVICES}_{self._config_entry_id}"
+
+    @callback
     def offer_adoption(self, device_id: str, data: JsonObject) -> None:
         """Show a found, not yet adopted device under Repairs.
 
@@ -80,8 +108,11 @@ class DeviceNotices:
         flow takes the device over after a confirmation; showing it sends
         nothing to the gateway.
         """
-        if (issue_id := self._adoption_issue_id(device_id)) is None:
+        if (issue_id := self._adoption_issue_id(device_id)) is None or (
+            issue_id not in self._offered and len(self._offered) >= MAX_OFFERED_DEVICES
+        ):
             return
+        self._offered.add(issue_id)
         ir.async_create_issue(
             self._hass,
             DOMAIN,
@@ -103,6 +134,7 @@ class DeviceNotices:
     def withdraw_adoption(self, device_id: str) -> None:
         """Clear the notice once the device is operable or known."""
         if (issue_id := self._adoption_issue_id(device_id)) is not None:
+            self._offered.discard(issue_id)
             ir.async_delete_issue(self._hass, DOMAIN, issue_id)
 
     def _adoption_issue_id(self, device_id: str) -> str | None:

@@ -1883,6 +1883,31 @@ def test_a_name_on_the_plan_leaves_out_its_room(
     assert json.loads(done.stdout) == expected
 
 
+def test_the_gaps_in_a_name_are_looked_at_once() -> None:
+    """With a pattern that starts at every gap, a name of gaps took many seconds."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    method = page_text().split("  _shortName(name, room) {", 1)[1]
+    method = method.split("\n  }\n", 1)[0]
+    script = f"""
+        const short = (name, room) => {{ {method} }};
+        const since = performance.now();
+        const kept = short(`a${{" ".repeat(50000)}}b - Flur`, "Flur").length;
+        console.log(JSON.stringify([kept, performance.now() - since]));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    kept, milliseconds = json.loads(done.stdout)
+    assert kept == 50002
+    assert milliseconds < 500
+
+
 def test_names_of_devices_are_placed_and_never_cut() -> None:
     """With the names switched on, most of them ended in three dots."""
     script = page_text()
@@ -1910,3 +1935,69 @@ def test_names_of_devices_are_placed_and_never_cut() -> None:
     # Only its own circle: that of the next room would seem to belong here.
     assert "circle[2]?.dataset.focus === `crowd ${label.textContent}`" in placed
     assert ".sheet .label.covered { visibility: hidden; }" in script
+
+
+def test_the_walls_of_a_floor_are_looked_at_once() -> None:
+    """Every opening looked at all walls twice, at 240 places for each."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("needs node")
+    script = f"""
+        globalThis.HTMLElement = class {{}};
+        globalThis.window = globalThis;
+        const node = () => ({{ style: {{}}, append() {{}} }});
+        globalThis.document = {{ createElement: node }};
+        const known = new Map();
+        globalThis.customElements = {{
+          define: (name, one) => known.set(name, one), get: (name) => known.get(name),
+        }};
+        await import({json.dumps(PANEL_FILE.as_uri())});
+        const Page = [...known.values()].find((one) => one.prototype._outerWalls);
+        const page = Object.create(Page.prototype);
+        page._kind = () => "";
+        // Two rooms beside each other, and a garden that has no walls.
+        const box = (name, left, right) => ({{ name, box: [left, 0.1, right, 0.5] }});
+        const rooms = [box("A", 0.1, 0.5), box("B", 0.5, 0.9)];
+        const openings = Array.from({{ length: 200 }}, (_, at) => ({{
+          kind: at % 2 ? "door" : "window", at: [0.1 + 0.004 * at, 0.1], wide: 0.05,
+        }}));
+        const floor = (one) => structuredClone({{
+          name: "EG", ratio: 1.5, places: {{}}, rooms, openings, ...one,
+        }});
+        let looked = 0;
+        const name = Page.prototype._keyOf;
+        page._keyOf = (...all) => {{ looked += 1; return name.apply(page, all); }};
+        const first = page._windows(floor()).openings;
+        const once = looked;
+        // The next reading brings the same plan as new objects.
+        const again = page._windows(floor()).openings;
+        const short = (wall) => [wall.key, wall.long];
+        const same = JSON.stringify(first) === JSON.stringify(again);
+        const inner = page._outerWalls(floor(), true).map(short);
+        const outer = page._outerWalls(floor()).map(short);
+        const repeated = looked;
+        const moved = page._outerWalls(floor({{ rooms: [rooms[0]] }})).map(short);
+        const garden = page._outerWalls(floor({{ name: "Garten" }}));
+        for (let at = 1; at < 60; at += 1) page._outerWalls(floor({{ ratio: at }}));
+        console.log(JSON.stringify({{
+          openings: first.length, same, once, repeated, inner, outer, moved, garden,
+          kept: page._wallsKnown?.size,
+        }}));
+    """
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    found = json.loads(done.stdout)
+    assert found["openings"] == 200
+    assert found["same"]
+    # One name for each of the eight parts of walls, whatever is drawn on them.
+    assert found["once"] == found["repeated"] == 8
+    assert [key for key, *_ in found["inner"]] == ["A", "B"]
+    assert [key for key, *_ in found["outer"]] == ["A", "A", "A", "B", "B", "B"]
+    assert [key for key, *_ in found["moved"]] == ["A"] * 4
+    assert found["garden"] == []
+    assert found["kept"] <= 24

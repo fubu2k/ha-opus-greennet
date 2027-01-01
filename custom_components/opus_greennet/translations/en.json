@@ -1500,6 +1500,10 @@
       "title": "Device no longer on the gateway: {device_name}",
       "description": "The gateway no longer lists device {device_name_markdown} ({device_id_markdown}). It was probably deleted there while Home Assistant was not running. Nothing was removed: its names, entity IDs and settings are kept.\n\nIf the gateway lists the device again with the same ID, this notice disappears. If you no longer need it, open the device in Home Assistant and choose Delete. This only removes it from Home Assistant and sends nothing to the gateway."
     },
+    "too_many_devices": {
+      "title": "Too many devices on the gateway",
+      "description": "The gateway lists more than {most} devices. Home Assistant shows the first {most}; those that were set up before all stay.\n\nNo OPUS gateway is known to have so many devices. Check whether the address of the entry belongs to your gateway and restart the gateway. Then reload the entry."
+    },
     "new_device": {
       "title": "New device {name} ({device_id}) found",
       "fix_flow": {

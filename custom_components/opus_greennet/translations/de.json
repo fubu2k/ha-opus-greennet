@@ -1500,6 +1500,10 @@
       "title": "Gerät nicht mehr am Gateway: {device_name}",
       "description": "Das Gateway führt das Gerät {device_name_markdown} ({device_id_markdown}) nicht mehr in seiner Liste. Vermutlich wurde es dort gelöscht, während Home Assistant nicht lief. Es wurde nichts entfernt: Namen, Entitäts-IDs und Einstellungen bleiben erhalten.\n\nFührt das Gateway das Gerät mit derselben ID wieder auf, verschwindet dieser Hinweis. Brauchst du es nicht mehr, öffne das Gerät in Home Assistant und wähle Löschen. Das entfernt es nur aus Home Assistant und sendet nichts an das Gateway."
     },
+    "too_many_devices": {
+      "title": "Zu viele Geräte am Gateway",
+      "description": "Das Gateway listet mehr als {most} Geräte. Home Assistant zeigt die ersten {most}; bereits eingerichtete bleiben alle erhalten.\n\nEs ist kein OPUS-Gateway mit so vielen Geräten bekannt. Prüfe, ob die Adresse des Eintrags zu deinem Gateway gehört, und starte das Gateway neu. Lade danach den Eintrag neu."
+    },
     "new_device": {
       "title": "Neues Gerät {name} ({device_id}) gefunden",
       "fix_flow": {

@@ -139,6 +139,8 @@ MAX_RESPONSE_SIZE: Final = MAX_DOCUMENT_SIZE
 # As in the sessions of Home Assistant; the default of aiohttp is 8190 bytes.
 MAX_HEADER_SIZE: Final = 64 * 1024
 _READ_CHUNK_SIZE: Final = 64 * 1024
+# Whoever works longer than this at a stretch lets the rest of Home Assistant go on.
+SECONDS_BEFORE_PAUSE: Final = 0.01
 
 _STREAM_PATH: Final = "/devices/stream"
 # The MyOPUS WebUI 2026 client uses /api/core for the device and system API
@@ -594,6 +596,25 @@ class JsonDocumentSplitter:
             if self._size > self._max_size:
                 raise OpusResponseError("An event stream document is too large")
         return documents
+
+
+class EventLoopPauses:
+    """Share the event loop during work that can take long.
+
+    Used while the documents of a stream are applied one after the other: none is
+    left out or overtaken, because the next one waits for the pause as well.
+    """
+
+    def __init__(self) -> None:
+        """Start to work."""
+        self._since = monotonic()
+
+    async def async_pause_if_due(self) -> None:
+        """Let others go on if the work has taken long since the last pause."""
+        if monotonic() - self._since < SECONDS_BEFORE_PAUSE:
+            return
+        await asyncio.sleep(0)
+        self._since = monotonic()
 
 
 class _LineFramingRefused(Exception):
@@ -1217,10 +1238,16 @@ class OpusGatewayClient:
                 self._stream_framing = "line" if line_framing else "plain"
                 _enable_stream_keepalive(response)
                 async for chunk in response.content.iter_any():
-                    for text in splitter.feed(chunk):
-                        document = as_object(parse_json(text))
-                        if document is not None:
-                            yield document
+                    # Waiting for a chunk was a pause already.
+                    pauses = EventLoopPauses()
+                    for start in range(0, len(chunk), _READ_CHUNK_SIZE):
+                        part = chunk[start : start + _READ_CHUNK_SIZE]
+                        for text in splitter.feed(part):
+                            document = as_object(parse_json(text))
+                            if document is not None:
+                                yield document
+                            await pauses.async_pause_if_due()
+                        await pauses.async_pause_if_due()
                 splitter.finish()
         except TimeoutError as err:
             raise OpusTimeoutError("The event stream went silent") from err

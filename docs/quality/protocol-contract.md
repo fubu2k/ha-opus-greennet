@@ -120,7 +120,9 @@ to a configured gateway are left out of it **[Code][Test]**. The
 gateway's own address is masked (`gateway`) in the service response, and the
 diagnostics download redacts all device addresses **[Code][Test]**.
 
-Device identifiers are URL-quoted. **[Code][Test]**
+Device identifiers are URL-quoted. An identifier has eight hexadecimal digits
+**[HW]**. Lists, device objects, telegrams and link tables with anything but 1 to
+32 letters and digits as `deviceId` are ignored **[Code][Test]**.
 
 ## 3. Event stream
 
@@ -144,6 +146,10 @@ pretty-printed JSON documents back to back without delimiters
    block** (cover movement and rotation times). Setup therefore reads
    `GET /devices` once right after the first list, non-authoritatively
    (configuration and battery only). **[HW][Code][Test]**
+   A list is applied in parts of 20 devices and the event loop gets a turn after
+   10 ms of work; the next document waits until the whole list is applied. At most
+   2000 devices that are not registered yet are added (`MAX_DEVICES`), with a
+   repair notice beyond that **[Code][Test]**.
 2. Then one document per telegram (`header.content = "telegram"`) with
    `telegram.deviceId`, `friendlyId`, `timestamp`, `direction` (`from` = device
    report, `to` = command sent by the gateway), `functions` (list; per-function
