@@ -221,15 +221,17 @@ and configuration writes are never retried automatically.
 Gateway requests that use the radio share one queue: exactly one is in flight
 at a time. Control commands go before status queries, and delayed background
 checks wait behind both, so large batches take longer. Among the commands a Stop
-goes first, then blocking an output and opening a blind fully; commands for the
-same device keep their order. A gateway outage
+goes first, then blocking an output. Opening a blind fully takes the turn of a
+waiting command that moves another blind elsewhere, and is never left out. Commands
+for the same device keep their order. A gateway outage
 cancels the queued commands instead of replaying them after recovery. A command
 given by hand that had to wait more than 8 seconds behind something else than
 other commands, for example while the settings of an actuator are read, is not
 sent any more and reports that. Commands of automations and a stop are always
 sent, if need be late. If a newer command for the same output waits by then, only
-that one is sent, whoever gave it: a late automation cannot undo it. With 500 commands given by hand waiting, further ones are
-refused. A stop and a status query are never refused for that; while one waits, the
+that one is sent, whoever gave it: a late automation cannot undo it. A late position
+is left out only for a newer command that sets the same. With 500 commands given by
+hand waiting, further ones are refused. A stop and a status query are never refused for that; while one waits, the
 same one again is not queued a second time and ends with it.
 
 Home Assistant goes on working while a long device list or many reports are
