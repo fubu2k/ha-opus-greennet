@@ -403,10 +403,13 @@ had registered. **[HW][Test]**
 - The config flow never sends credentials in clear text to a TLS service. The
   ports 443 and the port of a configured WebUI 2026 gateway are not tried over
   plain HTTP. Manual setup checks `GET /auth/setup-status` without
-  credentials on port 443 for default port 8080, or on the custom port entered.
-  Ambiguous HTTPS replies stop the flow. Legacy entries require confirmation
-  before using an address announced over mDNS
-  **[Code][Test]**.
+  credentials on port 443 for default port 8080, or on the custom port entered
+  and then on 443. Ambiguous HTTPS replies stop the flow, except on 443 behind
+  a custom port that speaks plain HTTP. A user name or password that has not
+  gone unencrypted before is sent over plain HTTP only after a dialog that
+  names the address (`unencrypted_new`). Legacy entries require confirmation
+  before using an address announced over mDNS, and their stored password is
+  not sent to one where a WebUI 2026 gateway answers **[Code][Test]**.
 - A running entry of the earlier generation whose gateway fails three health
   probes in a row is asked, at most every ten minutes, whether a WebUI 2026
   gateway answers at its address (`GET /auth/setup-status`, certificate

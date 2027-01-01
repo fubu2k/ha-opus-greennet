@@ -58,6 +58,10 @@
         "title": "Confirm the gateway certificate",
         "description": "The gateway at {host} uses WebUI 2026 and presents a self-signed certificate that Home Assistant cannot check. It will be remembered, and later connections accept only this certificate. Nothing was sent to the gateway yet. Fingerprint (SHA-256): {fingerprint}. Continue only if this is your gateway; compare the fingerprint with the one in the gateway's web interface if you can."
       },
+      "unencrypted_new": {
+        "title": "Connect without encryption",
+        "description": "The gateway at {host}:{port} answers without HTTPS. Gateways with firmware before 2.0 know no other way: the user name and password go unencrypted through your network. Nothing was sent yet. If your gateway has WebUI 2026 (firmware 2.0 or newer), close this dialog: it has to answer on port 443."
+      },
       "unencrypted": {
         "title": "Use the gateway without encryption?",
         "description": "Gateway {eag_id} was connected over HTTPS until now. At {host}:{port} it answers without. This happens after a return to an earlier firmware, but also when another device answers at this address. If you continue, the user name and password go unencrypted through your network, and Home Assistant no longer checks the certificate. If the gateway has WebUI 2026, close this dialog and enter port 443 instead.",
@@ -90,6 +94,7 @@
       "unsupported_gateway": "The device at this address did not answer like an OPUS gateway.",
       "setup_required": "The gateway has no user yet. Set up the user in the gateway's WebUI first, then try again.",
       "address_not_checked": "The address could not be checked, so nothing was changed. Try again, or set it up as a new gateway.",
+      "webui_2026_there": "The gateway at this address has WebUI 2026 and needs another login. The stored password was not sent. Set it up as a new gateway with the user of its web interface: your devices and entities are kept.",
       "another_gateway": "The gateway you chose is not at this address, or its password was changed. Nothing was changed. Choose again, or set it up as a new gateway.",
       "wrong_gateway": "This address belongs to a different gateway than {eag_id}.",
       "unknown": "Unexpected error",

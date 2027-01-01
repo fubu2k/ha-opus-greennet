@@ -221,8 +221,9 @@ are in [docs/how-it-works.md](docs/how-it-works.md#vendor-documentation).
   port you entered), an earlier gateway on its HTTP port (8080 by default).
   An entry still on 8080 also checks 443 when it looks for a WebUI 2026
   gateway, so keep both open during the switch. Setting up any gateway
-  checks 443 first: if a firewall silently drops that request, the setup
-  stops there and says so. Discovery uses mDNS
+  checks 443 before a password is sent, also when you enter another port.
+  If a firewall silently drops that request, the setup stops there and says
+  so (with port 8080 or 443). Discovery uses mDNS
   (UDP 5353). Across VLANs, allow only these from Home Assistant to the
   gateway, let the replies back (established/related) and reflect mDNS, or
   enter the address by hand.
@@ -238,6 +239,8 @@ are in [docs/how-it-works.md](docs/how-it-works.md#vendor-documentation).
   of an earlier generation is updated. If it changes (factory reset, replaced
   device), or when you add a configured gateway again, the entry asks you to
   confirm the new certificate; nothing is sent to it before.
+- A gateway that answers without HTTPS gets the password only after you confirmed
+  that it goes unencrypted through your network.
 - The access token is requested by Home Assistant and kept in memory only; the
   password is stored in the entry like before. A rejected token is requested
   again with the next request; the request that met the rejection is not

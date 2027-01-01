@@ -58,6 +58,10 @@
         "title": "Gateway-Zertifikat bestätigen",
         "description": "Das Gateway unter {host} verwendet WebUI 2026 und zeigt ein selbstsigniertes Zertifikat, das Home Assistant nicht prüfen kann. Es wird gemerkt, spätere Verbindungen akzeptieren nur dieses Zertifikat. Es wurde noch nichts an das Gateway gesendet. Fingerabdruck (SHA-256): {fingerprint}. Fahre nur fort, wenn es dein Gateway ist; vergleiche den Fingerabdruck wenn möglich mit dem in der Weboberfläche des Gateways."
       },
+      "unencrypted_new": {
+        "title": "Ohne Verschlüsselung verbinden",
+        "description": "Das Gateway unter {host}:{port} antwortet ohne HTTPS. Gateways mit einer Firmware vor 2.0 kennen es nicht anders: Benutzername und Passwort gehen unverschlüsselt durch dein Netzwerk. Bisher wurde nichts gesendet. Hat dein Gateway die WebUI 2026 (Firmware 2.0 oder neuer), schließe diesen Dialog: Dann muss es auf Port 443 antworten."
+      },
       "unencrypted": {
         "title": "Gateway ohne Verschlüsselung verwenden?",
         "description": "Das Gateway {eag_id} war bisher über HTTPS verbunden. Unter {host}:{port} antwortet es ohne. Das passiert nach der Rückkehr zu einer früheren Firmware, aber auch, wenn ein anderes Gerät unter dieser Adresse antwortet. Wenn du fortfährst, gehen Benutzername und Passwort unverschlüsselt durch dein Netz, und Home Assistant prüft das Zertifikat nicht mehr. Hat das Gateway WebUI 2026, schließe diesen Dialog und gib stattdessen Port 443 ein.",
@@ -90,6 +94,7 @@
       "unsupported_gateway": "Das Gerät unter dieser Adresse hat nicht wie ein OPUS-Gateway geantwortet.",
       "setup_required": "Auf dem Gateway ist noch kein Benutzer eingerichtet. Richte ihn zuerst im WebUI des Gateways ein und versuche es dann erneut.",
       "address_not_checked": "Die Adresse konnte nicht geprüft werden, deshalb wurde nichts geändert. Versuche es noch einmal oder richte es als neues Gateway ein.",
+      "webui_2026_there": "Das Gateway unter dieser Adresse hat die WebUI 2026 und braucht eine andere Anmeldung. Das gespeicherte Passwort wurde nicht gesendet. Richte es als neues Gateway mit dem Benutzer seiner Weboberfläche ein: Deine Geräte und Entitäten bleiben erhalten.",
       "another_gateway": "Das gewählte Gateway ist nicht unter dieser Adresse, oder sein Passwort wurde geändert. Es wurde nichts geändert. Wähle noch einmal oder richte es als neues Gateway ein.",
       "wrong_gateway": "Diese Adresse gehört zu einem anderen Gateway als {eag_id}.",
       "unknown": "Unerwarteter Fehler",

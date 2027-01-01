@@ -263,7 +263,12 @@ async def async_detect_webui_2026(
     chosen", so the HTTPS port 443 is tried; any other port is tried as
     entered. No credentials are sent.
 
-    With ``strict``, an answer that does not settle the question raises
+    With ``strict``, the HTTPS port is asked besides any other port as well: a
+    gateway that was updated answers there, while its old port still speaks plain
+    HTTP. Behind a port forward something else may be there, so only an answer as
+    WebUI 2026 counts on it.
+
+    An answer on the entered port that does not settle the question then raises
     ``OpusConnectionError`` instead of returning None: a timeout or a lost
     connection, or a WebUI 2026 answer whose certificate cannot be read. A
     caller that would otherwise send credentials over plain HTTP uses it, so
@@ -274,6 +279,9 @@ async def async_detect_webui_2026(
     status = await async_probe_webui_2026_status(session, host, tls_port)
     if status is None and strict:
         raise OpusConnectionError(f"No clear answer from {host} on port {tls_port}")
+    if not status and strict and tls_port != WEBUI_2026_PORT:
+        tls_port = WEBUI_2026_PORT
+        status = await async_probe_webui_2026_status(session, host, tls_port)
     if not status:
         return None
     try:

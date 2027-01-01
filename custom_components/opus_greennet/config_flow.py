@@ -259,10 +259,12 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
     _certificate_changed: bool = False
     _certificate_gateway: str = ""
     _trusted_fingerprint: str | None = None
-    # Whether the user has to agree that a gateway known with HTTPS is asked
-    # without it, and the address they agreed to.
-    _unencrypted_review: bool = False
+    # The step that asks before the password goes unencrypted, empty for none, and
+    # the address the user agreed to: for a gateway known with HTTPS, and for one
+    # that is connected the first time.
+    _unencrypted_review: str = ""
     _unencrypted_address: tuple[str, int] | None = None
+    _unencrypted_new_address: tuple[str, int] | None = None
     _connection_step: str = ""
     _pending_input: dict[str, Any] | None = None
     # The role a WebUI 2026 gateway named at the login, shown with the
@@ -283,7 +285,7 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         """
         self._extra = {}
         self._certificate_review = None
-        self._unencrypted_review = False
+        self._unencrypted_review = ""
         self._certificate_gateway = "" if known is None else known.get(CONF_EAG_ID, "")
         if not user_input[CONF_PASSWORD]:
             errors[CONF_PASSWORD] = "password_required"
@@ -308,8 +310,9 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         # never asked over plain HTTP: the credentials would travel
         # unencrypted. Every other port, the default one included, is first
         # asked without credentials whether a WebUI 2026 gateway answers there
-        # (the default port stands for the HTTPS port), so that a gateway that
-        # was updated never receives a new password as Basic authentication.
+        # (the default port stands for the HTTPS port, which is asked besides any
+        # other one), so that a gateway that was updated never receives a new
+        # password as Basic authentication.
         webui_port = port == WEBUI_2026_PORT or (
             known is not None
             and known.get(CONF_GENERATION) == GENERATION_WEBUI_2026
@@ -330,7 +333,10 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         if not webui_port:
             if self._gives_up_https(known, user_input):
                 # Nothing was sent yet; the password would go unencrypted.
-                self._unencrypted_review = True
+                self._unencrypted_review = "unencrypted"
+                return None
+            if self._is_new_without_https(known, user_input):
+                self._unencrypted_review = "unencrypted_new"
                 return None
             try:
                 return await async_read_gateway_id(self.hass, user_input)
@@ -367,6 +373,21 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
                 or known.get(CONF_CERTIFICATE_FINGERPRINT) is not None
             )
             and self._unencrypted_address != address
+        )
+
+    def _is_new_without_https(
+        self, known: Mapping[str, Any] | None, user_input: Mapping[str, Any]
+    ) -> bool:
+        """Return whether this login never went unencrypted until now.
+
+        Anybody in the network can keep the HTTPS port from answering. Only the
+        user knows whether the gateway has WebUI 2026.
+        """
+        address = (user_input[CONF_HOST].strip(), user_input[CONF_PORT])
+        if address in (self._unencrypted_address, self._unencrypted_new_address):
+            return False
+        return known is None or any(
+            known.get(key) != user_input[key] for key in (CONF_USERNAME, CONF_PASSWORD)
         )
 
     async def _async_validate_webui_2026(
@@ -456,6 +477,7 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
                     ):
                         # Known under another address: only the answer told it.
                         self._certificate_gateway = eag_id
+                        self._unencrypted_review = "unencrypted"
                         return await self._async_review("user", user_input)
                     kept = {
                         key: value
@@ -535,7 +557,7 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
                 # A WebUI 2026 entry is pinned to its certificate: a device
                 # that cannot present it fails the TLS handshake before any
                 # credential is sent, so its address is updated directly.
-                if await self._async_adopt_address(entry.entry_id, host):
+                if await self._async_adopt_address(entry.entry_id, host, {}):
                     return self.async_abort(reason="already_configured")
             else:
                 # An entry of the earlier generation would send its password
@@ -625,7 +647,7 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         ]
 
     async def _async_adopt_address(
-        self, entry_id: str, host: str, errors: dict[str, str] | None = None
+        self, entry_id: str, host: str, errors: dict[str, str]
     ) -> bool:
         """Point a configured entry to ``host`` if its gateway answers there.
 
@@ -651,12 +673,22 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
             },
         }
         try:
+            if (
+                connection.get(CONF_GENERATION) != GENERATION_WEBUI_2026
+                and await async_detect_webui_2026(
+                    self.hass, host, connection[CONF_PORT], strict=True
+                )
+                is not None
+            ):
+                # Updated meanwhile: it needs another login, and the stored one
+                # would go there unencrypted.
+                errors["base"] = "webui_2026_there"
+                return False
             found = await async_read_gateway_id(self.hass, connection)
         except OpusAuthError:
             return False
         except OpusApiError:
-            if errors is not None:
-                errors["base"] = "address_not_checked"
+            errors["base"] = "address_not_checked"
             return False
         if found != eag_id:
             return False
@@ -742,7 +774,9 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         """Show the step that fits what is waiting for the user."""
         self._connection_step = step_id
         self._pending_input = user_input
-        if self._certificate_review is None:
+        if self._unencrypted_review == "unencrypted_new":
+            return await self.async_step_unencrypted_new()
+        if self._unencrypted_review:
             return await self.async_step_unencrypted()
         if self._certificate_changed:
             return await self.async_step_certificate()
@@ -768,6 +802,24 @@ class OpusGreenNetConfigFlow(ConfigFlow, domain=DOMAIN):
         belongs to the gateway. Nothing was sent to it.
         """
         return await self._async_confirm_certificate("certificate_new", user_input)
+
+    async def async_step_unencrypted_new(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Say that the password goes unencrypted before it is sent the first time."""
+        assert self._pending_input is not None
+        host, port = (
+            self._pending_input[CONF_HOST].strip(),
+            self._pending_input[CONF_PORT],
+        )
+        if user_input is not None:
+            self._unencrypted_new_address = (host, port)
+            return await self._async_continue()
+        return self.async_show_form(
+            step_id="unencrypted_new",
+            data_schema=vol.Schema({}),
+            description_placeholders={"host": host, "port": str(port)},
+        )
 
     async def async_step_unencrypted(
         self, user_input: dict[str, Any] | None = None

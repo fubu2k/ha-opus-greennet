@@ -23,11 +23,15 @@ from custom_components.opus_greennet.coordinator import OpusGreenNetCoordinator
 from custom_components.opus_greennet.discovery import (
     MAX_ANNOUNCED,
     ZEROCONF_TYPE,
+    GatewayEndpoint,
     async_browse_gateway_hosts,
     async_locate_gateway,
 )
 from tests.fake_gateway import FakeGateway, device_object
-from tests.ha_helpers import setup_bridge
+from tests.ha_helpers import (
+    setup_bridge,
+    submit_connection,
+)
 
 DISCOVERY = "custom_components.opus_greennet.discovery"
 CONFIG_FLOW = "custom_components.opus_greennet.config_flow"
@@ -62,8 +66,8 @@ def _choices(form: Any) -> list[str]:
 
 async def _choose(hass: HomeAssistant, form: Any, entry: Any) -> Any:
     """Answer that the gateway of ``entry`` announced itself."""
-    return await hass.config_entries.flow.async_configure(
-        form["flow_id"], {"announced_gateway": entry.entry_id}
+    return await submit_connection(
+        hass, form["flow_id"], {"announced_gateway": entry.entry_id}
     )
 
 
@@ -252,7 +256,7 @@ async def test_legacy_entry_asks_for_the_password_at_the_found_address(
     form = await hass.config_entries.flow.async_configure(flow_id)
     host = next(key for key in form["data_schema"].schema if str(key) == "host")
     assert host.default() == gateway.host
-    result = await hass.config_entries.flow.async_configure(flow_id, gateway.config)
+    result = await submit_connection(hass, flow_id, gateway.config)
     assert result["reason"] == "reauth_successful"
     await hass.async_block_till_done()
     await gateway.wait_for_stream()
@@ -273,7 +277,7 @@ async def test_legacy_entry_asks_only_for_the_password_when_it_was_changed(
     form = await hass.config_entries.flow.async_configure(flow_id)
     host = next(key for key in form["data_schema"].schema if str(key) == "host")
     assert host.default() == gateway.host
-    result = await hass.config_entries.flow.async_configure(flow_id, gateway.config)
+    result = await submit_connection(hass, flow_id, gateway.config)
     assert result["reason"] == "reauth_successful"
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.LOADED
@@ -360,9 +364,35 @@ async def test_an_unreachable_announced_address_is_offered_as_a_new_gateway(
         # Which gateway is there stays open, so it is asked again.
         assert result["step_id"] == "adopt_address"
         assert result["errors"] == {"base": "address_not_checked"}
-        result = await hass.config_entries.flow.async_configure(result["flow_id"], NEW)
+        result = await submit_connection(hass, result["flow_id"], NEW)
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "user"
+    assert entry.data["host"] == "localhost"
+
+
+async def test_a_stored_password_is_not_sent_to_an_updated_gateway(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """It answers on port 443 as well, and needs the login of its web interface."""
+    with patch.object(gateway, "host", "localhost"):
+        entry = await setup_bridge(hass, gateway)
+    await hass.config_entries.async_unload(entry.entry_id)
+    before = len(gateway.requests)
+    with (
+        patch(
+            f"{CONFIG_FLOW}.async_resolve_host",
+            AsyncMock(return_value=[ip_address("192.0.2.9")]),
+        ),
+        patch(
+            f"{CONFIG_FLOW}.async_detect_webui_2026",
+            AsyncMock(return_value=GatewayEndpoint(443, "ab" * 32)),
+        ),
+    ):
+        result = await _discover(hass, "127.0.0.1")
+        result = await _choose(hass, result, entry)
+    assert result["errors"] == {"base": "webui_2026_there"}
+    assert _choices(result) == [entry.title, "new"]
+    assert len(gateway.requests) == before
     assert entry.data["host"] == "localhost"
 
 
@@ -453,7 +483,7 @@ async def test_another_gateway_is_set_up_without_further_questions(
         await _legacy_entry(hass, eag_id)
     result = await _discover(hass, "127.0.0.1")
     before = len(gateway.requests)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], NEW)
+    result = await submit_connection(hass, result["flow_id"], NEW)
     assert result["step_id"] == "user"
     assert len(gateway.requests) == before
 
@@ -595,9 +625,7 @@ async def test_discovery_offers_a_new_gateway_with_its_address(
     assert await _card_title(hass, flow) == gateway.host
     assert flow["context"]["unique_id"] == "serial-2109201800000128"
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], gateway.config
-    )
+    result = await submit_connection(hass, result["flow_id"], gateway.config)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["result"].unique_id == gateway.eurid
     await hass.async_block_till_done()
