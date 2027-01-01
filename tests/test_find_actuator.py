@@ -12,12 +12,17 @@ import json
 import re
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 from homeassistant.auth.models import User
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigEntryDisabler,
+    ConfigEntryState,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
@@ -27,7 +32,10 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.opus_greennet import find_actuator
-from custom_components.opus_greennet.alarm_outputs import async_store_alarms
+from custom_components.opus_greennet.alarm_outputs import (
+    CONF_ALARM_OUTPUTS,
+    async_store_alarms,
+)
 from custom_components.opus_greennet.api import OpusConnectionError
 from custom_components.opus_greennet.const import (
     CONF_ALLOW_SETTING_WRITES,
@@ -1822,6 +1830,32 @@ async def test_an_alarm_output_is_left_out_only_while_it_is_marked(
     assert entry.options[CONF_FIND_EXCLUDED] == [f"{DIMMER}_0"]
     async_store_alarms(hass, entry, [])
     assert f"{SWITCH}_0" not in _finder(entry).excluded
+
+
+async def test_an_alarm_output_marked_at_another_gateway_is_not_switched(
+    hass: HomeAssistant, entry: ConfigEntry, gateway: FakeGateway
+) -> None:
+    """Two gateways can know the same actuator; the user marks it once."""
+    other = ConfigEntry(
+        version=1,
+        minor_version=1,
+        domain=DOMAIN,
+        title="Another gateway",
+        data={},
+        source="user",
+        options={CONF_ALARM_OUTPUTS: [f"{SWITCH}_0"]},
+        unique_id="CC00CC00",
+        discovery_keys=MappingProxyType({}),
+        subentries_data=None,
+        disabled_by=ConfigEntryDisabler.USER,
+    )
+    await hass.config_entries.async_add(other)
+    finder = _finder(entry)
+    gateway.requests.clear()
+
+    assert f"{SWITCH}_0" in finder.excluded
+    assert await finder.async_find(Output(SWITCH, 0)) is FindResult.EXCLUDED
+    assert not [request for request in gateway.requests if request[0] == "PUT"]
 
 
 async def test_an_actuator_excluded_while_choosing(

@@ -28,7 +28,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util.hass_dict import HassKey
 
-from ..alarm_outputs import alarm_outputs
+from ..alarm_outputs import async_alarm_outputs_anywhere
 from ..bridge_page import async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import (
@@ -368,7 +368,7 @@ def _sirens(
     entities = er.async_get(hass)
     devices: set[str] = set()
     switches: set[str] = set()
-    for output in alarm_outputs(entry):
+    for output in async_alarm_outputs_anywhere(hass):
         address, _, channel = output.partition("_")
         if (key := ids.get(address)) is None:
             continue
