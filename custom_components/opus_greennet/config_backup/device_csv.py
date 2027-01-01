@@ -37,6 +37,11 @@ from .texts import LANGUAGE, tr
 BOM = "\ufeff"
 # What starts a formula, also in the wide letters of East Asian keyboards.
 FORMULA_STARTS = ("=", "+", "-", "@", "\uff1d", "\uff0b", "\uff0d", "\uff20")
+# An Excel of another language splits at the other separator and only heeds the quotes
+# of the first column. The rest of a text then begins a cell of its own.
+SPLIT_FORMULA_RE = re.compile(
+    rf"([;,][\s\"']*)(?=[{re.escape(''.join(FORMULA_STARTS))}])"
+)
 # Excel turns a digit with nothing but these words into a number, a date or a time,
 # for example 007, 1-2, 05E00001 or "5. Mai", and these words alone into a value.
 VALUE_WORDS = frozenset(
@@ -104,6 +109,7 @@ def _is_converted(text: str) -> bool:
 def text_cell(text: str) -> str:
     """Return a text as a cell that is neither run nor converted."""
     text = CONTROL_RE.sub(" ", text).strip()
+    text = SPLIT_FORMULA_RE.sub(r"\1'", text)
     if text.startswith(FORMULA_STARTS):
         return f"'{text}"
     return _literal(text) if _is_converted(text) else text
@@ -168,8 +174,7 @@ def device_csv(
     rows.sort(key=lambda row: row[0])
     # A German Excel splits at semicolons, an English one at commas.
     output = io.StringIO()
-    # All in quotes: an Excel of the other language must not split a name either, as
-    # the rest of it could begin like a formula.
+    # All in quotes: then most programs do not split a name.
     writer = csv.writer(output, delimiter=";" if german else ",", quoting=csv.QUOTE_ALL)
     writer.writerow(
         [
