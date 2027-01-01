@@ -13,6 +13,7 @@ const COMMAND_TELEGRAMS = `${COMMAND}/telegrams`;
 const COMMAND_NOTE = `${COMMAND}/note`;
 const COMMAND_RECEPTION = `${COMMAND}/reception`;
 const COMMAND_ACCEPT = `${COMMAND}/accept`;
+const COMMAND_FIND = "opus_greennet/system_check/find";
 const NOTE_LENGTH = 500;
 const TITLE = "Opus GreenNet Bridge";
 const RETRIES = 40;
@@ -43,6 +44,32 @@ const TEXTS = {
       button: "Wall switch", sensor: "Sensor", motion: "Motion detector", unknown: "Device" },
     actions: { label: "What you can do", copy: "Copy settings", replace: "Replace", links: "Who controls this device?",
       blinds: "Calibrate", find: "Find (switches briefly)" },
+    // Each result says whether something was switched.
+    finding: { hint: "Tap the device you are looking for. Home Assistant asks once more before it switches it briefly.", all: "Show all devices",
+      ask: "Switch “{name}” briefly?", text: "It switches over for about two seconds and then back.",
+      careful: "Check first what is connected: a siren would sound, and a freezer or server may not tolerate it. Automations can react to it.",
+      go: "Switch briefly", go_output: "Switch {output}", output: "Output {channel}", cancel: "Cancel", close: "Close", again: "Once more",
+      exclude: "Never switch this device briefly", none: "This device is locked or kept out of the search. It is not switched.",
+      running: "Switching. Look or listen …",
+      cut_off: "The connection was lost. Look at the device to see whether it is as before.",
+      result: {
+        found: "Done. The device is as it was before.",
+        find_unsupported: "This device cannot be searched any more. Nothing was switched.",
+        find_locked: "The device is locked. Nothing was switched.",
+        find_excluded: "The device is kept out of the search. Nothing was switched.",
+        find_busy: "The last search has only just ended. Wait a few seconds. Nothing was switched.",
+        find_unavailable: "The gateway cannot be reached. Nothing was switched.",
+        find_notice_open: "An earlier search left a notice under Settings > System > Repairs. Check the device and close the notice first. Nothing was switched.",
+        find_state_unknown: "The device did not say whether it is on or off. Nothing was switched.",
+        find_state_changed: "Somebody is using the device right now. Nothing was switched. Try again.",
+        find_not_sent: "The radio is busy. Nothing was switched. Try again in a moment.",
+        find_refused: "The gateway refused the command. Nothing was switched.",
+        find_unconfirmed: "The device did not confirm the switching, perhaps it did not react. It is as it was before.",
+        find_running: "The device has not confirmed yet that it is as before. Home Assistant keeps trying for a moment.",
+        find_superseded: "Home Assistant sent this device another command meanwhile. That one counts.",
+        find_changed: "Somebody changed the brightness meanwhile. It stays like that.",
+        find_not_restored: "The device did not confirm that it is as before. Look at it; the notice under Settings > System > Repairs says how it was.",
+      } },
     again: "Check again",
     checking: "Checking …",
     checked: "Checked {when}",
@@ -187,6 +214,31 @@ const TEXTS = {
       button: "Taster", sensor: "Sensor", motion: "Bewegungsmelder", unknown: "Gerät" },
     actions: { label: "Was du tun kannst", copy: "Einstellungen übertragen", replace: "Austauschen", links: "Wer schaltet dieses Gerät?",
       blinds: "Einmessen", find: "Finden (kurz schalten)" },
+    finding: { hint: "Tippe auf das Gerät, das du suchst. Bevor es kurz schaltet, wirst du noch einmal gefragt.", all: "Alle Geräte zeigen",
+      ask: "„{name}“ kurz schalten?", text: "Es schaltet für etwa zwei Sekunden um und danach wieder zurück.",
+      careful: "Prüfe vorher, was daran hängt: Eine Sirene würde losgehen, und ein Gefrierschrank oder Server verträgt es vielleicht nicht. Automationen können darauf reagieren.",
+      go: "Kurz schalten", go_output: "{output} schalten", output: "Ausgang {channel}", cancel: "Abbrechen", close: "Schließen", again: "Noch einmal",
+      exclude: "Dieses Gerät nie kurz schalten", none: "Dieses Gerät ist gesperrt oder von der Suche ausgeschlossen. Es wird nicht geschaltet.",
+      running: "Schaltet. Schau oder höre hin …",
+      cut_off: "Die Verbindung ist abgebrochen. Sieh am Gerät nach, ob es wieder wie vorher ist.",
+      result: {
+        found: "Fertig. Das Gerät ist wieder wie vorher.",
+        find_unsupported: "Dieses Gerät lässt sich nicht mehr suchen. Es wurde nichts geschaltet.",
+        find_locked: "Das Gerät ist gesperrt. Es wurde nichts geschaltet.",
+        find_excluded: "Das Gerät ist von der Suche ausgeschlossen. Es wurde nichts geschaltet.",
+        find_busy: "Die letzte Suche ist gerade erst zu Ende. Warte ein paar Sekunden. Es wurde nichts geschaltet.",
+        find_unavailable: "Das Gateway ist nicht erreichbar. Es wurde nichts geschaltet.",
+        find_notice_open: "Von einer früheren Suche steht noch ein Hinweis unter Einstellungen > System > Reparaturen. Prüfe das Gerät und schließe zuerst den Hinweis. Es wurde nichts geschaltet.",
+        find_state_unknown: "Das Gerät hat nicht gemeldet, ob es an oder aus ist. Es wurde nichts geschaltet.",
+        find_state_changed: "Das Gerät wird gerade anderweitig bedient. Es wurde nichts geschaltet. Versuche es noch einmal.",
+        find_not_sent: "Der Funk ist gerade belegt. Es wurde nichts geschaltet. Versuche es gleich noch einmal.",
+        find_refused: "Das Gateway hat den Befehl abgelehnt. Es wurde nichts geschaltet.",
+        find_unconfirmed: "Das Gerät hat das Umschalten nicht bestätigt, vielleicht hat es nicht reagiert. Es ist wie vorher.",
+        find_running: "Das Gerät hat noch nicht bestätigt, dass es wieder wie vorher ist. Home Assistant versucht es noch einen Moment.",
+        find_superseded: "Home Assistant hat dem Gerät inzwischen einen anderen Befehl geschickt. Der gilt.",
+        find_changed: "Jemand hat inzwischen die Helligkeit geändert. Sie bleibt so.",
+        find_not_restored: "Das Gerät hat nicht bestätigt, dass es wieder wie vorher ist. Sieh am Gerät nach. Wie es war, steht im Hinweis unter Einstellungen > System > Reparaturen.",
+      } },
     again: "Erneut prüfen",
     checking: "Prüfe …",
     checked: "Geprüft {when}",
@@ -340,6 +392,8 @@ const SVG = "http://www.w3.org/2000/svg";
 const INTEGRATION_URL = "/config/integrations/integration/opus_greennet";
 const RECEPTION = "reception";
 const ACCEPTED = "accepted";
+// The list with only those devices that can be switched briefly to find them.
+const FIND = "find";
 
 const STYLE = `
   :host { display: block; min-height: 100vh; min-height: 100dvh; background: var(--primary-background-color);
@@ -385,7 +439,11 @@ const STYLE = `
     border: 1px solid var(--divider-color); background: var(--card-background-color); }
   .note { display: grid; gap: 8px; }
   .note .text { white-space: pre-line; padding: 10px 12px; border-radius: 12px; background: var(--soft); }
-  .note .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  .note .buttons, .finding .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  .finding { display: grid; gap: 10px; }
+  .body .finding { padding: 14px 16px; border-radius: 14px; outline: none; border: 1px solid var(--primary-color); }
+  .finding .again { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
+  .finding p a { display: inline-block; padding: 8px 0; }
   .problem { color: var(--problem); } .attention { color: var(--attention); }
   .unknown { color: var(--unknown); } .ok { color: var(--ok); }
   .device { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 4px 12px; }
@@ -425,7 +483,7 @@ const STYLE = `
   /* How far a blind or a valve is open and how bright a dimmed lamp is, below the sign. */
   .tile.figure { align-content: center; --mdc-icon-size: 18px; }
   .tile .percent { font-size: 10px; line-height: 1.1; white-space: nowrap; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-  .tile.figure:not(.on, .ajar, .warm, .senses) .percent { color: color-mix(in srgb, currentColor 50%, var(--primary-text-color)); }
+  .tile.figure:not(.lit, .on, .ajar, .warm, .senses) .percent { color: color-mix(in srgb, currentColor 50%, var(--primary-text-color)); }
   .percent b { font-size: 12px; font-weight: 700; }
   /* Not closed is orange: strong and softly glowing when open, lighter and still when tilted. A closed window has a green tick. */
   .tile.ajar { background: #fb8c00; color: #3e2723; box-shadow: 0 0 12px rgb(251 140 0 / 65%); }
@@ -493,10 +551,10 @@ const STYLE = `
   :host([calm]) .wave, :host([calm]) .tile .beam { display: none; }
   :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   .actions { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
-  .actions a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px; border-radius: 14px;
+  .actions a, .actions button { border: 0; text-align: left; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px; border-radius: 14px;
     background: var(--soft); color: inherit; text-decoration: none; font-weight: 500; font-size: 14px;
     --mdc-icon-size: 20px; }
-  .actions a ha-icon { color: var(--primary-color); }
+  .actions ha-icon { color: var(--primary-color); }
   .top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
   .views { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--divider-color); border-radius: 24px;
     background: var(--card-background-color); }
@@ -603,7 +661,8 @@ function el(tag, props = {}, ...children) {
 }
 
 const hasAccepted = (device) => device.findings.some((finding) => finding.accepted);
-const matches = (device, filter) => (filter === ACCEPTED ? hasAccepted(device) : device.status === filter);
+const isFindable = (device) => device.find_outputs?.length > 0;
+const matches = (device, filter) => (filter === ACCEPTED ? hasAccepted(device) : filter === FIND ? isFindable(device) : device.status === filter);
 /** What still stands out at a device, without what the user called fine. */
 const openFindings = ({ findings }) => findings.filter((finding) => !finding.accepted && finding.status !== "ok");
 
@@ -642,6 +701,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._onReady = () => { this._forgetDays(); this._render(); };
     // Notes that are being written, by gateway and device.
     this._drafts = new Map();
+    // Devices that are to be switched briefly, by gateway and device: asked, on its way or how it ended.
+    this._finds = new Map();
     // Notes that were saved, with the time: an answer that was asked for earlier does not know them.
     this._savedNotes = new Map();
     this._queriesHidden = true;
@@ -701,7 +762,8 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._view = name === RECEPTION ? RECEPTION : "list";
     // Opening the reception shows today's state, however old the page is.
     if (this._view === RECEPTION) this._forgetDays();
-    if (STATUSES.includes(name) || name === ACCEPTED) this._wanted = name;
+    if (STATUSES.includes(name) || name === ACCEPTED || name === FIND) this._wanted = name;
+    else if (this._filter === FIND) this._filter = null;
     if (this._search) this._render();
   }
 
@@ -735,6 +797,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     this._connection = null;
     this._logs.clear();
     this._drafts.clear();
+    this._finds.clear();
     this._savedNotes.clear();
     this._latest += 1;
     clearTimeout(this._retry);
@@ -778,6 +841,8 @@ class OpusSystemCheckPanel extends HTMLElement {
       "aria-label": texts.search, oninput: () => this._find() });
     this._filters = el("div", { className: "filters" });
     this._kinds = el("div", { className: "filters" });
+    this._findHint = el("div", { className: "card finding" }, el("p", {}, texts.finding.hint),
+      el("div", { className: "buttons" }, this._link(this._url("devices") || "#", { className: "again" }, texts.finding.all)));
     this._result = el("div", { className: "gateway" });
     this._state = el("p", { className: "muted", role: "status" });
     const setup = this._url("backup", "/setup");
@@ -789,7 +854,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       ...(this._url("floor-plan") ? [this._link(this._url("floor-plan"), { }, texts.view.plan)] : []));
     this._views.hidden = !reception;
     this._list = el("div", { className: "gateway" }, el("div", { className: "row intro" }, el("p", {}, texts.intro), this._button),
-      this._state, this._filters, this._kinds, this._search, this._result);
+      this._state, this._findHint, this._filters, this._kinds, this._search, this._result);
     this._daysBox = el("div", { className: "days" });
     // The reception is drawn by the element of the tab with the links.
     this._receptionBox = el("div");
@@ -951,8 +1016,6 @@ class OpusSystemCheckPanel extends HTMLElement {
     else { list.setAttribute("aria-current", "page"); signal.removeAttribute("aria-current"); }
     requestAnimationFrame(() => this._slideViews());
     this._list.hidden = reception;
-    // Setting up belongs to the list of devices, not to the reception.
-    if (this._add) this._add.hidden = reception;
     this._receptionBox.hidden = this._daysBox.hidden = !reception;
     if (reception) this._showDays();
     this._main.classList.toggle("wide", reception);
@@ -975,7 +1038,11 @@ class OpusSystemCheckPanel extends HTMLElement {
     }
     if (this._filter && !devices.some((device) => matches(device, this._filter))) this._filter = null;
     if (this._kind && !devices.some((device) => device.kind === this._kind)) this._kind = null;
-    this._filters.hidden = this._search.hidden = !devices.length;
+    this._findHint.hidden = this._filter !== FIND;
+    this._search.hidden = !devices.length;
+    // Whoever looks for one device only needs the search.
+    this._filters.hidden = !devices.length || this._filter === FIND;
+    if (this._add) this._add.hidden = reception || this._filter === FIND;
     const button = (status, count, label) => {
       const node = el("button", { onclick: () => { this._filter = status; this._render(); } });
       if (status === ACCEPTED) node.append(el("ha-icon", { icon: "mdi:check-all", "aria-hidden": "true" }));
@@ -1008,7 +1075,7 @@ class OpusSystemCheckPanel extends HTMLElement {
       this._filters.append(toggle);
     }
     if (focused) this._filters.querySelector(`[data-status=${focused}]`)?.focus();
-    this._kinds.hidden = kinds.length < 2 || !shown;
+    this._kinds.hidden = kinds.length < 2 || !shown || this._filter === FIND;
     this._kinds.classList.toggle("opening", Boolean(this._kindsOpen) && !this._kindsShown);
     this._kindsShown = shown;
     this._kinds.replaceChildren(...kinds.map(([kind, count]) => {
@@ -1379,12 +1446,12 @@ class OpusSystemCheckPanel extends HTMLElement {
   }
 
   /** Where the user can go on with this device. */
-  _actions(gateway, device) {
+  _actions(gateway, device, key) {
     const texts = this._texts.actions;
     const listed = !device.findings.some(({ code }) => code === "not_listed" || code === "not_added");
     const links = this._url("links");
     const actions = [
-      device.findable && listed && ["mdi:lightbulb-on-outline", texts.find, INTEGRATION_URL],
+      device.findable && listed && ["mdi:lightbulb-on-outline", texts.find, () => this._askToFind(key)],
       device.kind === "cover" && listed && ["mdi:window-shutter", texts.blinds, this._url("blind-times")],
       device.actuator && listed && ["mdi:content-copy", texts.copy, this._url("backup", "/copy")],
       device.actuator && ["mdi:swap-horizontal", texts.replace, this._url("backup", "/replace")],
@@ -1392,8 +1459,84 @@ class OpusSystemCheckPanel extends HTMLElement {
       device.registry_id && ["mdi:open-in-new", this._texts.open, `/config/devices/device/${encodeURIComponent(device.registry_id)}`],
     ].filter((action) => action && action[2]);
     if (!actions.length) return null;
-    return el("nav", { className: "actions", "aria-label": texts.label }, ...actions.map(([name, text, href]) =>
-      this._link(href, {}, el("ha-icon", { icon: name, "aria-hidden": "true" }), text)));
+    return el("nav", { className: "actions", "aria-label": texts.label }, ...actions.map(([name, text, target]) => {
+      const content = [el("ha-icon", { icon: name, "aria-hidden": "true" }), text];
+      return typeof target === "string" ? this._link(target, {}, ...content)
+        : el("button", { type: "button", onclick: target }, ...content);
+    }));
+  }
+
+  // -- find ---------------------------------------------------------------------
+
+  /** Ask before the device is switched briefly. */
+  _askToFind(key) {
+    if (!this._finds.get(key)?.running) this._finds.set(key, {});
+    this._drawFind(key, true);
+  }
+
+  /** Draw the question or the answer of one device again; the rest of the list stays as it is. */
+  _drawFind(key, focus = false) {
+    for (const box of this._result.querySelectorAll(".finding")) {
+      if (box.dataset.find !== key) continue;
+      box.draw();
+      if (!focus) continue;
+      (box.querySelector("button:not(:disabled)") || box).focus({ preventScroll: true });
+      box.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  /** The question whether to switch the device briefly, and how that ended. */
+  _findBox(gateway, device, key) {
+    const texts = this._texts.finding;
+    const box = el("div", { className: "finding", tabIndex: -1 });
+    box.dataset.find = key;
+    const button = (text, onclick, className = "again") => el("button", { type: "button", className, onclick }, text);
+    const outputs = device.find_outputs || [];
+    const nameOf = ({ channel, name }) => name || this._fill(texts.output, { channel: channel + 1 });
+    // Named by its output only where there are several.
+    const go = (output) => button(output.name || outputs.length > 1 ? this._fill(texts.go_output, { output: nameOf(output) }) : texts.go,
+      () => this._switchBriefly(gateway, device, key, output), "run");
+    // Something that is never to be switched is kept out in the settings of the integration.
+    const exclude = this._link(INTEGRATION_URL, {}, texts.exclude);
+    const close = (text) => button(text, () => { this._finds.delete(key); box.draw(); });
+    box.draw = () => {
+      const find = this._finds.get(key);
+      box.hidden = !find;
+      if (!find) { box.replaceChildren(); return; }
+      if (find.running) {
+        box.replaceChildren(el("p", { className: "waiting", role: "status" }, texts.running));
+      } else if (find.text) {
+        box.replaceChildren(el("p", { role: "status" }, find.text),
+          el("div", { className: "buttons" }, button(texts.again, () => this._askToFind(key)), close(texts.close)));
+      } else if (!outputs.length) {
+        box.replaceChildren(el("p", { role: "status" }, texts.none), el("div", { className: "buttons" }, close(texts.close)));
+      } else {
+        const where = device.room ? `${device.name} (${device.room})` : device.name;
+        box.replaceChildren(el("strong", {}, this._fill(texts.ask, { name: where })), el("p", {}, texts.text),
+          el("p", { className: "muted" }, texts.careful),
+          el("div", { className: "buttons" }, ...outputs.map(go), close(texts.cancel)), el("p", { className: "muted" }, exclude));
+      }
+    };
+    box.draw();
+    return box;
+  }
+
+  /** Once per tap and never again by itself: after a lost answer nobody knows what was switched. */
+  async _switchBriefly(gateway, device, key, { channel }) {
+    if (this._finds.get(key)?.running) return;
+    const find = { running: true };
+    this._finds.set(key, find);
+    this._drawFind(key, true);
+    try {
+      const { result } = await this._hass.connection.sendMessagePromise(
+        { type: COMMAND_FIND, entry_id: gateway.entry_id, device_id: device.device_id, channel });
+      find.text = this._texts.finding.result[result] || this._texts.finding.cut_off;
+    } catch (err) {
+      window.dispatchEvent(new CustomEvent("opus-page-error", { detail: err }));
+      find.text = err?.code === "not_found" ? this._texts.finding.result.find_unsupported : this._texts.finding.cut_off;
+    }
+    find.running = false;
+    this._drawFind(key);
   }
 
   _device(gateway, device) {
@@ -1415,8 +1558,14 @@ class OpusSystemCheckPanel extends HTMLElement {
       } else {
         body.append(el("p", {}, device.status === "unknown" ? texts.unknown_text : texts.ok_text));
       }
-      const actions = this._actions(gateway, device);
+      const actions = this._actions(gateway, device, key);
       if (actions) body.append(actions);
+      if (device.findable) {
+        const box = this._findBox(gateway, device, key);
+        // Whoever came to find a device sees the question first.
+        if (this._filter === FIND) body.prepend(box);
+        else body.append(box);
+      }
       // A device that was not taken over yet cannot have a note.
       if (device.actuator || device.note) body.append(this._note(gateway, device));
       body.append(el("h4", {}, texts.more));
@@ -1433,6 +1582,9 @@ class OpusSystemCheckPanel extends HTMLElement {
     // What stands out is named without opening the card.
     const finding = openFindings(device)[0] || device.findings.find((item) => !item.accepted);
     const first = finding && this._fill(texts.findings[finding.code][0], finding.values);
+    // The sign says it is a switching actuator; that line would stand below half of all names.
+    const about = [device.outputs, symbol !== "switch" && (texts.symbols[symbol] || texts.kind[kind]), first,
+      !finding && hasAccepted(device) && texts.accept.done, device.note].filter(Boolean).join(" · ");
     const state = el("span", { className: `state ${device.status}` }, icon(device.status),
       el("span", {}, texts.status[device.status]));
     const card = el("details", { className: "card device", open: this._open.has(key) },
@@ -1440,13 +1592,21 @@ class OpusSystemCheckPanel extends HTMLElement {
         el("span", { className: "tile", "data-device": device.registry_id || "", "data-kind": kind, "data-symbol": symbol },
           el("ha-icon", { icon: SYMBOL_ICONS[symbol], "aria-hidden": "true" })),
         el("span", { className: "tight" }, el("span", { className: "name" }, device.name, el("span", { className: "live" })),
-          el("span", { className: "muted" }, [device.outputs, texts.symbols[symbol] || texts.kind[kind], first, !finding && hasAccepted(device) && texts.accept.done, device.note].filter(Boolean).join(" · "))),
+          about && el("span", { className: "muted" }, about)),
         state, el("ha-icon", { className: "fold", icon: "mdi:chevron-down", "aria-hidden": "true" })),
       body);
     // Before the card opens, so that it unfolds with its content.
-    card.firstElementChild.addEventListener("click", fill);
+    let asks = false;
+    card.firstElementChild.addEventListener("click", () => {
+      fill();
+      // Whoever came to find a device is asked right away, but not by a list that is drawn again.
+      asks = this._filter === FIND && !card.open && !this._finds.has(key);
+    });
     card.addEventListener("toggle", () => {
       if (card.open) fill();
+      // Only the open card can show the question and take the focus.
+      if (card.open && asks) this._askToFind(key);
+      asks = false;
       if (card.open) this._open.add(key);
       else this._open.delete(key);
     });
@@ -1538,6 +1698,7 @@ class OpusSystemCheckPanel extends HTMLElement {
     const line = (label, value) => list.append(el("dt", {}, label), el("dd", {}, value));
     const age = (value) => (value ? this._fill(texts.ago,
       { time: this._time(value), ago: this._ago(value, gateway.checked_at) }) : texts.not_known);
+    line(texts.by_kind, texts.symbols[device.symbol] || texts.kind[device.kind] || texts.kind.unknown);
     line(texts.contact, age(device.last_contact));
     line(texts.dbm, this._reception(device));
     if (device.actuator && !device.findings.some((finding) => finding.code === "not_listed")) {
