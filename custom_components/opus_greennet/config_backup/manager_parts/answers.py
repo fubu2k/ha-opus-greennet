@@ -46,16 +46,21 @@ class BackupManager(NightlyBackup):
     ) -> dict[str, Any]:
         """Return the names of what a Home Assistant backup holds."""
         saved, _ = await self._async_load(backup_id, password)
-        shown = {
-            "contents": _contents(saved),
-            "skipped": saved.get("skipped") or [],
-            "details": {
-                **describe_ha(saved),
-                "other_time": other_time(backup_id, created_time(saved)),
-                "undo": undo_home.KEY in saved,
-            },
-        }
-        return sendable(_masked(shown, self._ha_mask(saved)))
+        mask = self._ha_mask(saved)
+
+        def show() -> dict[str, Any]:
+            shown = {
+                "contents": _contents(saved),
+                "skipped": saved.get("skipped") or [],
+                "details": {
+                    **describe_ha(saved),
+                    "other_time": other_time(backup_id, created_time(saved)),
+                    "undo": undo_home.KEY in saved,
+                },
+            }
+            return sendable(_masked(shown, mask))
+
+        return await self.async_executor(show)
 
     async def async_gateway_show(
         self, backup_id: str, password: str, entry_id: str | None = None

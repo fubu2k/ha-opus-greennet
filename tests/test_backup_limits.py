@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import get_ident
 from time import process_time, sleep
 from typing import Any
 
@@ -16,8 +17,11 @@ from custom_components.opus_greennet.config_backup import (
     gateway_engine,
     ha_engine,
     store,
+    undo_home,
 )
+from custom_components.opus_greennet.config_backup.ha_history import compare_ha_backups
 from custom_components.opus_greennet.config_backup.manager import BackupManager
+from custom_components.opus_greennet.config_backup.manager_parts import answers
 from custom_components.opus_greennet.config_backup.manager_parts.common import _masked
 from custom_components.opus_greennet.config_backup.store import BackupStore
 from custom_components.opus_greennet.coordinator import (
@@ -219,3 +223,104 @@ def test_only_one_reads_the_files_for_the_list(
     with ThreadPoolExecutor(4) as pool:
         listed = list(pool.map(lambda _: files.describe_all(), range(4)))
     assert calls == 1 and all(one == listed[0] != [] for one in listed)
+
+
+async def test_a_backup_is_shown_without_holding_up_home_assistant(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Names, IDs and texts of a large file are put together in a worker thread."""
+    manager = BackupManager(hass)
+    areas = [{"area_id": str(n), "name": f"Raum {n}"} for n in range(300)]
+    devices = [{"id": f"d{n}", "keys": [], "area_id": str(n)} for n in range(300)]
+    backup_id = await manager.async_import(_file(areas=areas, devices=devices))
+    threads = []
+    calls = 0
+    masked, names = answers._masked, ha_engine.area_names
+
+    def noted(value: Any, mask: Callable[[str], str]) -> Any:
+        threads.append(get_ident())
+        return masked(value, mask)
+
+    def counted(backup: dict[str, Any]) -> dict[str, str]:
+        nonlocal calls
+        calls += 1
+        return names(backup)
+
+    monkeypatch.setattr(answers, "_masked", noted)
+    monkeypatch.setattr(ha_engine, "area_names", counted)
+    shown = await manager.async_show(backup_id)
+    assert shown["contents"]["Devices"][0] == "d0 (Raum 0)"
+    assert threads and get_ident() not in threads and calls == 1
+
+
+def test_many_equal_items_are_compared_at_once() -> None:
+    """Each one was numbered by counting up from the first."""
+    same = [{"domain": "script", "path": "a.yaml", "content": "a"}] * 20_000
+    old, new = HOME | {"blueprints": same}, HOME | {"blueprints": same[1:]}
+    found = ha_engine.Comparison(old, new)
+
+    def work() -> None:
+        found._diff_keyed(
+            "Blueprints", "blueprints", lambda i: i["path"], str, lambda i: i["path"]
+        )
+
+    assert _seconds(work) < PATIENCE
+    assert found.sections == {"Blueprints": ["- a.yaml"]}
+
+
+def test_many_notes_of_an_undo_are_looked_up() -> None:
+    """Everything here was searched for in lists that a file can make endless."""
+    entries = [f"areas x{n}" for n in range(20_000)]
+    areas = [{"area_id": f"a{n}", "name": f"Raum {n}"} for n in range(5000)]
+    now = HOME | {"areas": areas}
+    whole = {undo_home.KEY: {"present": entries, "unread": entries}}
+    narrowed = {undo_home.KEY: {"changed": [], "created": entries}}
+
+    def work() -> None:
+        assert len(undo_home.stays(whole, now)) == 5000
+        assert undo_home.stays(narrowed, now) == []
+
+    assert _seconds(work) < PATIENCE
+
+
+@pytest.mark.parametrize(
+    ("key", "unread"),
+    [
+        ("configs automation|1", True),
+        ("floor_plans/EG", True),
+        ("dashboards x", True),
+        ("dashboards", True),
+        ("dashboardsx", False),
+        ("configs automation", False),
+        ("floor_plans", False),
+    ],
+)
+def test_what_could_not_be_read_is_found_by_its_beginning(
+    key: str, unread: bool
+) -> None:
+    failed = ["configs automation", "floor_plans/EG", "dashboards"]
+    if key == "configs automation":
+        failed[0] = "configs automation|1"
+    assert ha_engine.unread_before(key, failed) is unread
+    assert not ha_engine.unread_before(key, [])
+
+
+def test_what_hangs_together_is_found_at_once() -> None:
+    """Scripts that call one another, in a backup of what uses OPUS devices."""
+    configs = [
+        {
+            "entity_id": f"script.s{n}",
+            "kind": "script",
+            "key": f"s{n}",
+            "config": {"sequence": [{"action": f"script.s{n + 1}"}]},
+        }
+        for n in range(3000)
+    ]
+    old = HOME | {"configs": configs, "unread": []}
+    new = HOME | {"configs": [], "unread": ["script|s0"]}
+
+    def work() -> None:
+        groups, notes = compare_ha_backups(old, new)
+        assert groups == {} and len(notes) == 2
+
+    assert _seconds(work) < PATIENCE
