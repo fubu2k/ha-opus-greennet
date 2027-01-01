@@ -29,8 +29,8 @@ from custom_components.opus_greennet.api import (
     OpusResponseError,
 )
 from custom_components.opus_greennet.const import DOMAIN
-from custom_components.opus_greennet.coordinator import GatewayMismatchError
 from custom_components.opus_greennet.discovery import async_read_gateway_id
+from custom_components.opus_greennet.gateway.connection import GatewayMismatchError
 from tests.test_gateway_generation_client import (
     INFO,
     LOGIN_OK,
@@ -259,6 +259,10 @@ async def _set_up(
         patch("custom_components.opus_greennet.OpusGreenNetCoordinator", coordinator),
         patch(
             "custom_components.opus_greennet.async_get_clientsession",
+            return_value=session,
+        ),
+        patch(
+            "custom_components.opus_greennet.async_get_basic_session",
             return_value=session,
         ),
         patch(

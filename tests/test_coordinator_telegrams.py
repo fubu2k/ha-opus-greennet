@@ -216,6 +216,36 @@ def test_consecutive_channel_telegrams_do_not_overwrite_each_other(
     assert dispatch.call_count == 2
 
 
+@pytest.mark.parametrize("direction", ["from", "to"])
+def test_a_report_with_an_empty_channel_names_no_output(
+    coord, dispatch, direction: str
+) -> None:
+    """Of several outputs the first must not be taken for the one meant."""
+    device = _device(coord, "D2-01-11")
+    for channel in ("0", "1"):
+        coord._handle_telegram(
+            _telegram(
+                [{"key": "channel", "value": channel}, {"key": "switch", "value": "on"}]
+            )
+        )
+    coord._handle_telegram(
+        _telegram(
+            [{"key": "channel", "value": None}, {"key": "switch", "value": "off"}],
+            direction=direction,
+        )
+    )
+    assert device.channels[0].is_on is True
+    assert device.channels[1].is_on is True
+
+
+def test_an_empty_channel_is_no_obstacle_for_a_single_output(coord, dispatch) -> None:
+    device = _device(coord, "D2-01-01")
+    coord._handle_telegram(
+        _telegram([{"key": "channel", "value": None}, {"key": "switch", "value": "on"}])
+    )
+    assert device.channels[0].is_on is True
+
+
 def test_fast_press_release_keeps_both_events(coord, dispatch) -> None:
     device = _device(coord, "F6-02-01")
     events = []
@@ -356,6 +386,7 @@ async def test_unknown_senders_are_bounded(coord, dispatch) -> None:
         coord._handle_telegram(
             _telegram([{"key": "switch", "value": "on"}], device_id=f"X{index}")
         )
+        coord._inventory._lookup_count = 0  # the lookup has ended
     assert len(coord._inventory._unknown) == UNKNOWN_DEVICE_LIMIT
     # The oldest senders made room; the most recent ones are kept.
     assert "X0" not in coord._inventory._unknown
@@ -727,7 +758,10 @@ def commands() -> OpusGreenNetCoordinator:
 )
 async def test_command_payloads(commands, call, functions) -> None:
     await call(commands)
-    commands.async_send_command.assert_awaited_once_with("DEV1", functions)
+    sent = commands.async_send_command
+    sent.assert_awaited_once()
+    assert sent.await_args.args == ("DEV1", functions)
+    assert not any(sent.await_args.kwargs.values())
 
 
 async def test_status_query_payload(commands) -> None:
