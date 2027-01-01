@@ -1134,7 +1134,7 @@ class BlindTimes:
                 _LOGGER.warning(
                     "The travel time of OPUS blind %s could not be put back: %s",
                     log_text(pending["device_id"]),
-                    log_text(str(err)),
+                    error_text(self.hass, err),
                 )
                 self._raise_issue(pending)
                 return False
