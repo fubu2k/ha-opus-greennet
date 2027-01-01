@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -31,7 +32,12 @@ from ..stores import Store
 from . import storage
 from .automatic import expendable
 from .errors import JobError
-from .storage import StorageConflictError, StorageError, StorageFileError
+from .storage import (
+    StorageAwayError,
+    StorageConflictError,
+    StorageError,
+    StorageFileError,
+)
 from .store import (
     AUTOMATIC,
     UPLOADED,
@@ -62,6 +68,11 @@ NOTED = {"content", "sha256", "file", "made"}
 CHANGES = "password_changes"
 
 
+def _job_error(err: StorageError) -> JobError:
+    """Return the error for a dialog, with what Home Assistant told."""
+    return JobError(f"{err} {err.state}" if err.state else str(err))
+
+
 class StorageCopies:
     """The chosen storage, what was copied to it, and what is still missing."""
 
@@ -76,6 +87,8 @@ class StorageCopies:
         self._loaded = False
         self._unreadable = False
         self._error: str | None = None
+        # What Home Assistant told about the connection at that attempt.
+        self._storage_state: str | None = None
         # Held for one file at a time, so that the page never waits for all of them.
         self._lock = asyncio.Lock()
         self._again = False
@@ -168,6 +181,7 @@ class StorageCopies:
             "storage": name,
             "missing": missing,
             "error": self._error,
+            "storage_state": self._storage_state,
             "running": self._task is not None and not self._task.done(),
         }
 
@@ -182,7 +196,7 @@ class StorageCopies:
         """
         async with self._lock:
             if self._thread is not None and not self._thread.done():
-                raise StorageError(tr("The network storage does not answer."))
+                raise StorageAwayError(tr("The network storage does not answer."))
             self._thread = thread = asyncio.ensure_future(
                 self._manager.async_executor(work)
             )
@@ -192,7 +206,21 @@ class StorageCopies:
                 async with asyncio.timeout(PATIENCE):
                     return await asyncio.shield(thread)
             except TimeoutError as err:
-                raise StorageError(tr("The network storage does not answer.")) from err
+                raise StorageAwayError(
+                    tr("The network storage does not answer.")
+                ) from err
+
+    async def _async_on[T](self, name: str, work: Callable[[], T]) -> T:
+        """Work on a storage; if it is away, say what Home Assistant knows of it."""
+        try:
+            return await self._async_work(work)
+        except StorageAwayError as err:
+            # Asked only now: before, it may still have been connected.
+            with suppress(StorageError):
+                for found in await storage.async_storages(self._hass):
+                    if found.name == name:
+                        err.state = storage.state_text(found.state)
+            raise
 
     async def _async_usable(self, name: str) -> None:
         """Refuse a storage that is gone, or that is not for writing any more."""
@@ -221,9 +249,9 @@ class StorageCopies:
         if name is not None:
             try:
                 await self._async_usable(name)
-                await self._async_work(lambda: storage.probe(name))
+                await self._async_on(name, lambda: storage.probe(name))
             except StorageError as err:
-                raise JobError(str(err)) from err
+                raise _job_error(err) from err
         # A copy that is running notices this after the file it is at.
         self._data["storage"] = name
         self._unreadable = False
@@ -246,9 +274,9 @@ class StorageCopies:
         """Return the backups on the storage that are not here any more."""
         try:
             name = await self._async_ready()
-            there = await self._async_work(lambda: storage.listing(name))
+            there = await self._async_on(name, lambda: storage.listing(name))
         except StorageError as err:
-            raise JobError(str(err)) from err
+            raise _job_error(err) from err
         local = await self._manager.async_executor(self._manager.store.encrypted_files)
         found = []
         for file, size in there.items():
@@ -279,13 +307,13 @@ class StorageCopies:
             raise JobError(tr("Unknown backup."))
         try:
             name = await self._async_ready()
-            data = await self._async_work(lambda: storage.read(name, file))
+            data = await self._async_on(name, lambda: storage.read(name, file))
             copy = self._copies(name).get(backup_id)
             if copy and copy["content"] != storage.content_digest(data):
                 # An older backup of ours would open under this name as well.
                 raise StorageError(tr("The copy was changed on the network storage."))
         except StorageError as err:
-            raise JobError(str(err)) from err
+            raise _job_error(err) from err
         await self._manager.async_adopt(backup_id, data)
         # It is a new file here: compare it with the copy, then both are in step again.
         self.async_soon()
@@ -332,12 +360,13 @@ class StorageCopies:
             self._again = False
             self.async_stop()
             error: str | None
+            state: str | None = None
             if (name := self._chosen) is None:
                 return
             try:
                 error = await self._async_sync(name)
             except StorageError as err:
-                error = str(err)
+                error, state = str(err), err.state
             except Exception:
                 _LOGGER.exception("The backups could not be copied")
                 error = tr("Unexpected error, see the Home Assistant log for details.")
@@ -347,23 +376,28 @@ class StorageCopies:
             if error is None:
                 self._async_settled()
             else:
-                self._async_failed(error)
+                self._async_failed(error, state)
             self._starting = False
 
     @callback
     def _async_settled(self) -> None:
         self.async_stop()
-        self._error = self._told = None
+        self._error = self._told = self._storage_state = None
         self._failures = 0
         persistent_notification.async_dismiss(self._hass, NOTIFICATION)
 
     @callback
-    def _async_failed(self, error: str) -> None:
-        """Say so, and try again later."""
+    def _async_failed(self, error: str, state: str | None = None) -> None:
+        """Say so, and try again later.
+
+        The state may change from one attempt to the next, so it is no news by itself.
+        """
         if error != self._error:
             # Not every hour for as long as the storage is off.
-            _LOGGER.warning("The backups could not be copied: %s", error)
+            told = f"{error} {state}" if state else error
+            _LOGGER.warning("The backups could not be copied: %s", told)
         self._error = error
+        self._storage_state = state
         delay = RETRY_SECONDS[min(self._failures, len(RETRY_SECONDS) - 1)]
         self._failures += 1
         # Once per reason: one that was read and closed must not come back every hour.
@@ -392,7 +426,7 @@ class StorageCopies:
     async def _async_sync(self, name: str) -> str | None:
         """Copy what is missing and tidy up; return what did not work."""
         await self._async_usable(name)
-        there = await self._async_work(lambda: storage.listing(name))
+        there = await self._async_on(name, lambda: storage.listing(name))
         store = self._manager.store
         copies = self._copies(name)
         made = await self._manager.automatic.async_made_here()
@@ -459,7 +493,7 @@ class StorageCopies:
                 return storage.write(name, file, data, known)
 
             try:
-                digest = await self._async_work(work)
+                digest = await self._async_on(name, work)
             except StorageFileError as err:
                 problems.append(str(err))
                 continue
@@ -515,7 +549,7 @@ class StorageCopies:
                     storage.remove(name, file, content)
 
                 try:
-                    await self._async_work(work)
+                    await self._async_on(name, work)
                 except StorageConflictError as err:
                     # Not ours any more: do not touch it again.
                     problems.append(str(err))
