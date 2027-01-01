@@ -660,6 +660,31 @@ async def test_a_shortened_list_is_not_written_back(
     assert len(_inbound(gateway, DOUBLE)) == 3
 
 
+async def test_an_undo_removes_the_link_if_another_setting_is_refused(
+    gateway: FakeGateway, setup: Setup
+) -> None:
+    """Only the own rocker has to be back before the link goes."""
+    jobs, entry = setup
+    _with_settings(gateway, LAMP)
+    await entry.runtime_data.coordinator.async_read_device_list()
+    check_id, check = await _check(
+        setup,
+        MOTION,
+        rocker=None,
+        add=[Output(LAMP, None)],
+        settings={"timer": 600},
+        tune=[LAMP],
+    )
+    assert len(check["devices"][0]["changes"]) == 2
+    done = await _write(jobs, check_id)
+    assert MOTION in str(_inbound(gateway, LAMP))
+    gateway.status[f"PUT /devices/{LAMP}/configuration"] = 400
+    undo = jobs.async_gateway_check(entry.entry_id, done["undo_id"], PASSWORD, [LAMP])
+    await _result(jobs)
+    (device,) = (await _write(jobs, undo))["devices"]
+    assert device["errors"] and MOTION not in str(_inbound(gateway, LAMP))
+
+
 async def test_what_the_gateway_lists_right_after_is_enough(
     gateway: FakeGateway, setup: Setup
 ) -> None:

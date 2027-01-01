@@ -949,9 +949,10 @@ replacement gets new ones, with the names, area and labels it had before.
 
 Links are removed by sending the list without them, which firmware 1.21.30 accepts.
 The page reads the list back afterwards. If the gateway keeps the link, that is
-reported as not accepted. Settings are written before a link is removed. If they fail, the
-link stays: else an actuator that should get its own rocker back could be left without any
-button at the wall.
+reported as not accepted. Settings are written before a link is removed. If an actuator
+should get its own rocker back and the settings fail, the link stays: else it could be left
+without any button at the wall. If only other settings fail, the link is removed all the
+same.
 
 The gateway replaces the list it gets. So before anything is written, the page compares the
 answer of the actuator with the list the gateway has stored (no radio). If the answer holds

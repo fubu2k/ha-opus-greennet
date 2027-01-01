@@ -25,7 +25,12 @@ from typing import Any
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from ..api import OpusApiError, OpusGatewayClient
-from ..const import KEY_CHANNEL, SETTING_CONSTRAINTS
+from ..const import (
+    KEY_CHANNEL,
+    KEY_FUNCTION_ROCKER_A,
+    KEY_FUNCTION_ROCKER_B,
+    SETTING_CONSTRAINTS,
+)
 from ..coordinator import OpusGreenNetCoordinator
 from .errors import async_error_text, async_only_device_failed
 from .gateway_engine import (
@@ -58,6 +63,9 @@ from .saved_device import (
     value_text,
 )
 from .texts import GOOD, tr
+
+# What the rocker of an actuator itself switches.
+OWN_ROCKERS = frozenset({KEY_FUNCTION_ROCKER_A, KEY_FUNCTION_ROCKER_B})
 
 type Say = Callable[[str], None]
 type Labels = Mapping[str, str]
@@ -1180,9 +1188,13 @@ async def async_apply(
         await write_settings()
         settings_failed = len(errors) > before
     linked = False
-    if settings_failed and any(k.startswith("inbound remove ") for k in plan.changes):
-        # The settings may give the device its own rocker back. Without that and
-        # without the link it could not be switched at the wall any more.
+    if (
+        settings_failed
+        and OWN_ROCKERS & plan.parameters.keys()
+        and any(key.startswith("inbound remove ") for key in plan.changes)
+    ):
+        # The device did not get its own rocker back. Without that and without the
+        # link it could not be switched at the wall any more.
         errors.append(
             tr("The links were not sent, because the settings are not written.")
         )
