@@ -268,7 +268,7 @@ const STYLE = `
   .views { position: relative; }
   .views.slide button { position: relative; z-index: 1; background: none; transition: color .22s; }
   .views.slide::before { content: ""; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; width: var(--field-width, 0);
-    transform: translateX(var(--field-left, 0)); border-radius: 18px; background: var(--strong); }
+    transform: translateX(var(--field-left, 0)); border-radius: 18px; background: color-mix(in srgb, var(--strong) 82%, #000); }
   .views.slide.moving::before { transition: transform .26s cubic-bezier(.4, 0, .2, 1), width .26s cubic-bezier(.4, 0, .2, 1); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 18px;

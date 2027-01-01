@@ -219,7 +219,7 @@ const STYLE = `
   .btn { flex: none; display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
     padding: 0 20px; border-radius: 22px; border: 0; background: var(--tint); color: var(--primary-text-color);
     font: inherit; font-weight: 500; text-decoration: none; cursor: pointer; }
-  .btn.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .btn.primary { background: color-mix(in srgb, var(--primary-color) 82%, #000); color: var(--text-primary-color, #fff); }
   @media (max-width: 600px) {
     main { padding: 16px 12px 40px; gap: 14px; }
     .three, .two { gap: 10px; }
