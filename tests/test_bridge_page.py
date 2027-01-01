@@ -269,3 +269,15 @@ def test_the_list_and_the_floor_plan_take_the_same_contacts_for_doors() -> None:
     ]
     assert len(rules[0]) == 1
     assert rules[0] == rules[1]
+
+
+def test_a_backup_that_can_be_undone_has_room_for_its_name_on_a_phone() -> None:
+    """Its button goes below the name and not beside it."""
+    page = "".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted(BACKUP_FILE.parent.glob("opus-backup-*.js"))
+    )
+    assert '`item${backup.safety ? " safety" : ""}`' in page
+    phone = page.split("@media (max-width: 600px) {")[1].split("\n  }\n")[0]
+    assert ".item.safety { flex-wrap: wrap;" in phone
+    assert ".item.safety .open { flex-basis: 100%; }" in phone
