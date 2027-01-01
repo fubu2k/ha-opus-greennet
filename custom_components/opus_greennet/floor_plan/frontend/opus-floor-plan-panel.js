@@ -492,6 +492,14 @@ class OpusFloorPlanPanel extends withPlacing(withLinks(withHouse(withRooms(HTMLE
     this._heatDrawn = this._heatNow();
     this._showLive(true);
     this._placeNames();
+    // Measured before its letters were there, a name that fits seems too wide.
+    if (document.fonts?.status === "loading" && !this._lettering) {
+      this._lettering = true;
+      document.fonts.ready.then(() => {
+        this._lettering = false;
+        if (this.isConnected && !this._dragging) this._render();
+      });
+    }
     this._grow();
     this._enter();
     if (!focus) return;
@@ -503,10 +511,16 @@ class OpusFloorPlanPanel extends withPlacing(withLinks(withHouse(withRooms(HTMLE
   /** A long name of a room gets smaller and then takes more lines before it is cut, as far as it stays readable. */
   _fitLabels() {
     if (!this._frame || this._outside || this._house) return;
+    const text = document.createRange();
     for (const label of this._frame.querySelectorAll(".label:not(.middle)")) {
-      if (label.scrollWidth <= label.clientWidth) continue;
+      if (!label.clientWidth) continue;
       const { fontSize, paddingLeft } = getComputedStyle(label);
-      const size = Number.parseFloat(fontSize) * (label.clientWidth - Number.parseFloat(paddingLeft) - 4) / (label.scrollWidth - Number.parseFloat(paddingLeft));
+      // scrollWidth is rounded: the part of a pixel that is missing there is enough to cut a name.
+      text.selectNodeContents(label);
+      const wide = text.getBoundingClientRect().width;
+      const space = label.getBoundingClientRect().width - Number.parseFloat(paddingLeft);
+      if (wide <= space) continue;
+      const size = Number.parseFloat(fontSize) * (space - 4) / wide;
       if (size >= 11) {
         label.style.fontSize = `${Math.floor(size * 10 - 1) / 10}px`;
         continue;
