@@ -778,7 +778,10 @@ def commands() -> OpusGreenNetCoordinator:
 )
 async def test_command_payloads(commands, call, functions) -> None:
     await call(commands)
-    commands._commands.async_send_command.assert_awaited_once_with("DEV1", functions)
+    sent = commands._commands.async_send_command
+    sent.assert_awaited_once()
+    assert sent.await_args.args == ("DEV1", functions)
+    assert not any(sent.await_args.kwargs.values())
 
 
 async def test_status_query_payload(commands) -> None:

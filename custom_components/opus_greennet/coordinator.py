@@ -1010,10 +1010,17 @@ class OpusGreenNetCoordinator:
         channel: int = 0,
         repositioning: str | None = None,
         angle: int | None = None,
+        *,
+        still_needed: Callable[[], bool] | None = None,
     ) -> CommandDelivery:
         """Set OPUS position (0 = open, 100 = closed)."""
         return await self._commands.async_set_cover_position(
-            device_id, position, channel, repositioning, angle
+            device_id,
+            position,
+            channel,
+            repositioning,
+            angle,
+            still_needed=still_needed,
         )
 
     async def async_set_handle_unlock(
@@ -1023,10 +1030,7 @@ class OpusGreenNetCoordinator:
         return await self._commands.async_set_handle_unlock(device_id, allowed=allowed)
 
     async def async_set_cover_locking_mode(
-        self,
-        device_id: str,
-        locking_mode: str,
-        channel: int = 0,
+        self, device_id: str, locking_mode: str, channel: int = 0
     ) -> CommandDelivery:
         """Set the blockage of a blind (``block`` or ``unblock``)."""
         return await self._commands.async_set_cover_locking_mode(
@@ -1034,19 +1038,22 @@ class OpusGreenNetCoordinator:
         )
 
     async def async_set_cover_tilt(
-        self,
-        device_id: str,
-        tilt: int,
-        channel: int = 0,
+        self, device_id: str, tilt: int, channel: int = 0
     ) -> CommandDelivery:
         """Set cover tilt angle."""
         return await self._commands.async_set_cover_tilt(device_id, tilt, channel)
 
     async def async_stop_cover(
-        self, device_id: str, channel: int = 0
+        self,
+        device_id: str,
+        channel: int = 0,
+        *,
+        still_needed: Callable[[], bool] | None = None,
     ) -> CommandDelivery:
         """Stop cover movement."""
-        return await self._commands.async_stop_cover(device_id, channel)
+        return await self._commands.async_stop_cover(
+            device_id, channel, still_needed=still_needed
+        )
 
     async def async_query_device_status(
         self,
@@ -1067,17 +1074,13 @@ class OpusGreenNetCoordinator:
         )
 
     async def async_set_climate_setpoint(
-        self,
-        device_id: str,
-        temperature: float,
+        self, device_id: str, temperature: float
     ) -> CommandDelivery:
         """Set the temperature setpoint for a climate device."""
         return await self._commands.async_set_climate_setpoint(device_id, temperature)
 
     async def async_set_climate_mode(
-        self,
-        device_id: str,
-        mode: str,
+        self, device_id: str, mode: str
     ) -> CommandDelivery:
         """Set the heater mode for a climate device."""
         return await self._commands.async_set_climate_mode(device_id, mode)

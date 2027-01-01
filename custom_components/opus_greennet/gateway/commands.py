@@ -617,6 +617,8 @@ class DeviceCommands:
         channel: int = 0,
         repositioning: str | None = None,
         angle: int | None = None,
+        *,
+        still_needed: Callable[[], bool] | None = None,
     ) -> CommandDelivery:
         """Set OPUS position (0 = open, 100 = closed).
 
@@ -632,7 +634,9 @@ class DeviceCommands:
         if repositioning is not None:
             functions.append({"key": KEY_REPOSITIONING, "value": repositioning})
         return await self.async_send_command(
-            device_id, self._with_channel_if_needed(device_id, functions, channel)
+            device_id,
+            self._with_channel_if_needed(device_id, functions, channel),
+            still_needed=still_needed,
         )
 
     async def async_set_handle_unlock(
@@ -682,13 +686,23 @@ class DeviceCommands:
         )
 
     async def async_stop_cover(
-        self, device_id: str, channel: int = 0
+        self,
+        device_id: str,
+        channel: int = 0,
+        *,
+        still_needed: Callable[[], bool] | None = None,
     ) -> CommandDelivery:
-        """Stop cover movement."""
+        """Stop cover movement.
+
+        Only for a stop nobody pressed: ``still_needed`` tells right before the
+        sending whether the blind is still on the run that is to be stopped.
+        """
         self._feedback.prepare_stop(device_id, channel)
         functions: list[WireFunction] = [{"key": KEY_STOP, "value": "true"}]
         return await self.async_send_command(
-            device_id, self._with_channel_if_needed(device_id, functions, channel)
+            device_id,
+            self._with_channel_if_needed(device_id, functions, channel),
+            still_needed=still_needed,
         )
 
     async def async_query_device_status(

@@ -143,6 +143,16 @@ class Run:
     confirmed: float | None = None
 
 
+class StopResult(StrEnum):
+    """What became of a stop."""
+
+    SENT = "sent"
+    FAILED = "failed"
+    # Home Assistant has sent the blind somewhere else since: a stop would end
+    # that, and a blind that opens because of wind would stay in it.
+    MOVED = "moved"
+
+
 @dataclass(eq=False)
 class Session:
     """The measuring of one blind."""
@@ -167,6 +177,8 @@ class Session:
     measured: dict[str, float] = field(default_factory=dict)
     # Code of what the user should know about the last step, and the reason.
     notice: str | None = None
+    # Number of the last command the measuring sent; None while a run is sent.
+    command: int | None = None
     detail: str | None = None
     outcome: str | None = None
     # Somebody else changed a time meanwhile; that value was left alone.
@@ -676,14 +688,29 @@ class BlindTimes:
         coordinator.async_commands_only(True)
         self.async_changed()
         error: HomeAssistantError | None = None
+        delivery: CommandDelivery | None = None
+        before = self._last_command(session, coordinator)
+        session.command = None
+        sent = False
+
+        def _sending() -> bool:
+            nonlocal sent
+            sent = True
+            return True
+
         try:
             delivery = await coordinator.async_set_cover_position(
-                session.device_id, target, session.channel
+                session.device_id, target, session.channel, still_needed=_sending
             )
         except HomeAssistantError as err:
-            error, delivery = err, None
+            error = err
             _LOGGER.debug(
                 "Blind times: the run was not sent: %s", error_text(self.hass, err)
+            )
+        finally:
+            # Nothing else gets the radio before this.
+            session.command = (
+                self._last_command(session, coordinator) if sent else before
             )
         if session.run is not run:
             # Stopped or cancelled in the meantime; the stop went out after this.
@@ -819,7 +846,7 @@ class BlindTimes:
         elif session.phase is not Phase.STOPPING:
             # The time is just being written. The blind stands still then, but
             # somebody may have moved it with a wall switch.
-            await self._async_send_stop(session)
+            await self._async_send_stop(session, by_user=True)
 
     async def _async_stop(self, session: Session, notice: str) -> None:
         """Stop the blind and wait for the user again."""
@@ -828,42 +855,73 @@ class BlindTimes:
         session.position = None
         session.phase = Phase.STOPPING
         self.async_changed()
-        stopped = await self._async_send_stop(session)
+        result = await self._async_send_stop(session, by_user=notice == "stopped")
         if session.phase is Phase.STOPPING:
-            self._ready(session, notice if stopped else "stop_failed")
+            self._ready(
+                session,
+                {StopResult.FAILED: "stop_failed", StopResult.MOVED: "moved"}.get(
+                    result, notice
+                ),
+            )
 
-    async def _async_send_stop(self, session: Session) -> bool:
+    def _last_command(
+        self, session: Session, coordinator: OpusGreenNetCoordinator
+    ) -> int:
+        """Return the number of the last command for the blind."""
+        return coordinator.last_command(session.device_id, session.channel)[0]
+
+    async def _async_send_stop(
+        self, session: Session, *, by_user: bool = False
+    ) -> StopResult:
         """Send the stop command, again if it was not acknowledged.
 
-        It is not repeated once the user has started another run.
+        It is not repeated once the user has started another run. Only a stop
+        somebody pressed ends what was not started here.
         """
         try:
             _, coordinator = self._loaded(session.entry_id)
         except MeasuringError:
-            return False
+            return StopResult.FAILED
+        sent = moved = False
+
+        def _own_run() -> bool:
+            """Tell right before the sending, when a run that waited is through."""
+            nonlocal sent, moved
+            moved = self._last_command(session, coordinator) != session.command
+            sent = by_user or not moved
+            return sent
+
         try:
             for _ in range(STOP_ATTEMPTS):
                 if session.run is not None:
-                    return False
+                    return StopResult.FAILED
+                if session.command is not None and not _own_run():
+                    return StopResult.MOVED
+                sent = False
                 try:
                     delivery = await coordinator.async_stop_cover(
-                        session.device_id, session.channel
+                        session.device_id, session.channel, still_needed=_own_run
                     )
                 except HomeAssistantError as err:
+                    if moved and not by_user:
+                        return StopResult.MOVED
                     session.detail = str(err)
                     _LOGGER.debug(
                         "Blind times: the stop was not sent: %s",
                         error_text(self.hass, err),
                     )
                     continue
+                finally:
+                    if sent:
+                        session.command = self._last_command(session, coordinator)
                 if delivery is CommandDelivery.SENT:
                     session.detail = None
-                    return True
+                    return StopResult.SENT
         finally:
             if session.run is None:
                 coordinator.async_commands_only(False)
         _LOGGER.warning("OPUS blind %s did not confirm a stop", session.device_id)
-        return False
+        return StopResult.FAILED
 
     async def async_save(self, number: int) -> None:
         """Store the measured time."""
@@ -941,8 +999,8 @@ class BlindTimes:
         session.notice = None
         session.phase = Phase.RESTORING
         self.async_changed()
-        stopped = not moving or await self._async_send_stop(session)
-        session.notice = None if stopped else "stop_failed"
+        failed = moving and await self._async_send_stop(session) is StopResult.FAILED
+        session.notice = "stop_failed" if failed else None
         if error is not None:
             _LOGGER.debug("Blind times: ended by %s", error_text(self.hass, error))
         if error is not None and not isinstance(error, MeasuringError):
