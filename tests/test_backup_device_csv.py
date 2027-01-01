@@ -35,6 +35,10 @@ def _rows(content: str, delimiter: str) -> list[list[str]]:
     [
         ("Küche", "Küche"),
         ("=1+1", "'=1+1"),
+        ("Hall;=1+1;x", "Hall;'=1+1;x"),
+        ('Hall, "=1+1"', 'Hall, "\'=1+1"'),
+        ("=1;@a,+1", "'=1;'@a,'+1"),
+        ("Hall; cellar, 1-2", "Hall; cellar, 1-2"),
         ("+49", "'+49"),
         ("-Licht", "'-Licht"),
         ("@SUM(A1)", "'@SUM(A1)"),
@@ -52,7 +56,7 @@ def _rows(content: str, delimiter: str) -> list[list[str]]:
         ("Mai", "Mai"),
         ("Kind 1", "Kind 1"),
         ("1.OG", "1.OG"),
-        ('x";=1', 'x";=1'),
+        ('x";=1', "x\";'=1"),
         ("", ""),
     ],
 )
@@ -133,7 +137,7 @@ def test_a_gateway_in_the_list_shows_only_the_end_of_its_id() -> None:
     assert _rows(file["content"], ",")[1][5] == "…C3D4"
     assert OWN not in file["content"]
     # An Excel that splits at the other sign finds no formula either.
-    assert '"Lamp;=1+1"' in file["content"]
+    assert '"Lamp;\'=1+1"' in file["content"]
 
 
 def test_an_english_page_writes_commas() -> None:
