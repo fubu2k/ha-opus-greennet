@@ -719,6 +719,7 @@ GERMAN: dict[str, str] = {
         "Restore aber nicht geschrieben."
     ),
     "shows the web page {url}": "zeigt die Webseite {url}",
+    "loads a picture or style from {url}": "lädt ein Bild oder einen Stil von {url}",
     "has the web address {url} in a text": "enthält in einem Text die Adresse {url}",
     "opens the web page {url}": "öffnet die Webseite {url}",
     "uses the add-on {name}, which may run code": (

@@ -180,6 +180,28 @@ def text_addresses(text: str) -> set[str]:
     }
 
 
+# What a picture or a style sheet is fetched from, once a dashboard is opened.
+PICTURE_KEY_RE = re.compile(r"image|picture|background", re.IGNORECASE)
+STYLE_URL_RE = re.compile(
+    r"(?:url|image(?:-set)?)\([^)]*\)|@import[^;]*", re.IGNORECASE
+)
+
+
+def picture_addresses(value: Any, picture: bool = False) -> set[str]:
+    """Return the web addresses a setting loads a picture or a style from.
+
+    With ``picture`` the setting is for pictures, also for one per state.
+    """
+    if isinstance(value, dict):
+        value = [*value.values()] if picture else []
+    if isinstance(value, list):
+        return {page for item in value for page in picture_addresses(item, picture)}
+    if not isinstance(value, str):
+        return set()
+    texts = [value] if picture else STYLE_URL_RE.findall(value)
+    return {address for text in texts for address in text_addresses(text)}
+
+
 def embedded_pages(config: Any) -> set[str]:
     """Return the web pages a dashboard shows or opens, and its add-ons.
 
@@ -191,6 +213,11 @@ def embedded_pages(config: Any) -> set[str]:
     if not isinstance(config, dict):
         return set()
     found = {page for item in config.values() for page in embedded_pages(item)}
+    found |= {
+        tr("loads a picture or style from {url}", url=url)
+        for key, value in config.items()
+        for url in picture_addresses(value, bool(PICTURE_KEY_RE.search(str(key))))
+    }
     kind = config.get("type")
     if kind == "iframe":
         found.add(tr("shows the web page {url}", url=config.get("url")))

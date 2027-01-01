@@ -76,7 +76,7 @@ administrator.
   before, and if it shows anything else, nothing is written. A restore continues when the browser is closed.
   For a restore of Home Assistant the check also lists what would come back and runs, such as
   actions of automations and, for dashboards, add-ons ("custom:") as well as web pages that
-  buttons and web page cards show or open, and web addresses written into text cards.
+  buttons and web page cards show or open, web addresses written into text cards, and addresses pictures and styles are loaded from.
 - **Save the gateway**: names, rooms, profiles, parameters, link tables and
   device keys, read only. An opened backup lists the saved values of each device.
   A linked device that neither the backup nor Home Assistant knows can be another
