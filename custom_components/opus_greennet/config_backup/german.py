@@ -92,6 +92,8 @@ GERMAN: dict[str, str] = {
     "Further notes from the backup: {count}": "Weitere Hinweise aus der Sicherung: {count}",
     "{name} (according to the backup)": "{name} (laut Sicherung)",
     "Neither the gateway nor Home Assistant knows these buttons or sensors: {names}. Once linked, they control this device directly by radio. Only go on if you know them.": "Weder das Gateway noch Home Assistant kennt diese Taster oder Sensoren: {names}. Sind sie verknüpft, steuern sie dieses Gerät direkt per Funk. Mach nur weiter, wenn du sie kennst.",
+    "{file} has another password on the network storage than here. It was left alone. If the password here is the right one, delete the file there: it is then copied again.": "{file} hat auf dem Netzwerkspeicher ein anderes Passwort als hier. Die Datei wurde in Ruhe gelassen. Wenn das Passwort hier das richtige ist, lösch sie dort: Dann wird sie neu kopiert.",
+    "{file} is another one than its copy, but the key for backups cannot be read. The copy was left alone.": "{file} ist eine andere Datei als ihre Kopie, aber der Schlüssel für Sicherungen ist nicht lesbar. Die Kopie wurde in Ruhe gelassen.",
     "The gateway backup is damaged.": "Die Gateway-Sicherung ist beschädigt.",
     "Unknown backup.": "Unbekannte Sicherung.",
     "The backup cannot be read.": "Die Sicherung ist nicht lesbar.",

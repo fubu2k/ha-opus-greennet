@@ -301,6 +301,10 @@ you delete them there. Deleting a backup on the page leaves its copy.
 
 After a change of the password the copies get the new one too. If Home Assistant itself is
 later set back to a state from before that change, the copies keep the newer password.
+Where Home Assistant has no note of a copy, for example because the storage was added again
+under another name, it cannot tell which password is the newer one. The page then names the
+file and counts it as not copied. If the password here is the right one, delete the file on
+the storage; it is then copied again.
 
 **Bring back from there** lists the backups that are only on the storage and copies one
 back under its old name. It works on a fresh installation as well: set up the storage,
