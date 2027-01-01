@@ -938,7 +938,11 @@ async def test_which_switch_controls_several_devices(
     assert by_source[_id(hass, button)]["to"] == {socket: ["A"], lamp: ["B"]}
     assert by_source[None]["to"] == {socket: ["B"], lamp: ["B"]}
     assert by_source[None]["name"] is None
-    text = json.dumps(answer).upper()
+    # The random IDs of Home Assistant can hold any four characters.
+    text = json.dumps(answer)
+    for own in (lamp, socket, _id(hass, button)):
+        text = text.replace(own, "")
+    text = text.upper()
     assert not any(one in text for one in (button, stranger, "BEEF", EURID.upper()))
 
 
