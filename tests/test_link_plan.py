@@ -579,3 +579,43 @@ def test_the_page_names_every_role_and_never_builds_html() -> None:
         assert f"  {role}: " in page
     for unsafe in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
         assert unsafe not in page
+
+
+async def test_a_channel_that_is_no_number_ends_no_plan(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """The plans of all gateways and the house page are made in one go."""
+    gateway.devices = [
+        _actuator(
+            _entry(SWITCH, channel="1" * 5000),
+            _entry("FE001002", channel="12"),
+            _entry("FE001003", channel="1234"),
+        )
+    ]
+    await setup_bridge(hass, gateway)
+    [plan] = async_build_plan(hass)
+    assert [link["channel"] for link in plan["links"]] == ["1" * 200, 13, "1234"]
+
+
+@pytest.mark.parametrize(
+    ("read_at", "kept"),
+    [
+        ("9999-12-31T23:59:59+00:00", None),
+        ("0001-01-01T00:00:00+01:00", None),
+        ("2026-12-23T04:20:00+01:00", "2026-12-23T04:20:00+01:00"),
+    ],
+)
+async def test_a_table_read_in_the_future_does_not_stay(
+    hass: HomeAssistant, gateway: FakeGateway, read_at: str, kept: str | None
+) -> None:
+    """It would look newer than every table that follows."""
+    gateway.devices = [_actuator(_entry(SWITCH), lastUpdateTime=read_at)]
+    await setup_bridge(hass, gateway)
+    [plan] = async_build_plan(hass)
+    [actuator] = [each for each in plan["devices"] if each["id"] == ACTUATOR]
+    assert actuator["tables_read_at"] == kept
+
+    gateway.devices = [_actuator(lastUpdateTime="2026-12-24T04:20:00+01:00")]
+    await gateway.push(gateway.devices_document())
+    [plan] = async_build_plan(hass)
+    assert plan["links"] == []
