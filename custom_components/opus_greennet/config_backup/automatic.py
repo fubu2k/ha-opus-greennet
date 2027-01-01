@@ -35,7 +35,7 @@ from .gateway_engine import (
     as_objects,
     report,
 )
-from .store import AUTOMATIC, ID_RE, BackupFileError, made_at
+from .store import AUTOMATIC, ID_RE, BackupFileError, is_ahead, made_at
 from .texts import set_language, tr
 
 if TYPE_CHECKING:
@@ -51,6 +51,8 @@ BUSY_HOUR = 4
 # A gateway that does not answer, or a job of the user, may be over soon.
 ATTEMPTS = 4
 RETRY_SECONDS = 1800
+# A night that was missed is made up for once the gateway had time to connect.
+CATCH_UP_SECONDS = 600
 # How many automatic backups stay: the last ones, and one for each month before.
 KEEP_LAST = 10
 KEEP_MONTHS = 6
@@ -74,11 +76,15 @@ def expendable(
     """Return which automatic backups of one gateway can go, by the time made.
 
     The ``last`` ones stay, and the latest one of each month back to ``last_months``
-    months ago.
+    months ago. Those from a time when the clock was wrong come after all others.
     """
+
+    def age(key: str) -> tuple[bool, datetime]:
+        return not is_ahead(backups[key], now), backups[key]
+
     # Of two from the same second, the one added last is the later one.
     latest_first = list(backups)[::-1]
-    newest = sorted(latest_first, key=lambda key: backups[key], reverse=True)
+    newest = sorted(latest_first, key=age, reverse=True)
     kept = set(newest[:last])
     months: set[int] = set()
     for backup_id in newest:
@@ -109,10 +115,10 @@ def _fullest(
     }
 
 
-def retry_delay() -> float:
+def retry_delay(seconds: int = RETRY_SECONDS) -> float:
     """Return the seconds until the next attempt, which is not in the busy hour."""
     now = dt_util.utcnow()
-    then = dt_util.as_local(now + timedelta(seconds=RETRY_SECONDS))
+    then = dt_util.as_local(now + timedelta(seconds=seconds))
     if then.hour == BUSY_HOUR:
         then = then.replace(hour=BUSY_HOUR + 1, minute=0, second=0, microsecond=0)
     return (then - now).total_seconds()
@@ -139,7 +145,12 @@ def reason_lines(changes: Changes | None, damaged: bool = False) -> list[str]:
     if not any(changes.as_dict().values()):
         if damaged:
             return [tr("Automatic backup, because the last one is damaged.")]
-        return [tr("Automatic backup, because the last one was incomplete.")]
+        return [
+            tr(
+                "Automatic backup, because the last one was incomplete or the clock "
+                "was wrong when it was made."
+            )
+        ]
     lines = [tr("Automatic backup, because something was changed:")]
     if changes.firmware:
         old, new = changes.firmware
@@ -259,6 +270,27 @@ class AutomaticBackup:
         await self.async_tell_kept()
         if data["enabled"]:
             self._schedule(data["at"])
+            if self._missed(data):
+                self._catch_up()
+
+    def _missed(self, data: Mapping[str, Any]) -> bool:
+        """Return whether Home Assistant was off when it should have looked."""
+        told = (data["last"] or {}).get("time")
+        last = dt_util.parse_datetime(told) if isinstance(told, str) else None
+        if last is None or last.tzinfo is None:
+            return False
+        return last < self._next(data["at"]) - timedelta(days=1)
+
+    @callback
+    def _catch_up(self) -> None:
+        @callback
+        def look(_: datetime) -> None:
+            self._stop_retry = None
+            self._run_soon(None, 1)
+
+        self._stop_retry = async_call_later(
+            self._hass, retry_delay(CATCH_UP_SECONDS), look
+        )
 
     @callback
     def _schedule(self, at: str) -> None:
@@ -744,6 +776,12 @@ class AutomaticBackup:
         await self._async_warn(manager.deviations.async_look(entry_id, read, started))
         # Another one follows an incomplete backup until there is a complete one.
         due = known.get("backup_id") in known.get("incomplete", [])
+        due = due or (
+            isinstance(known.get("backup_id"), str)
+            and is_ahead(
+                made_at(known["backup_id"]), dt_util.now().replace(tzinfo=None)
+            )
+        )
         # What it held is still known, so it is compared with all the same.
         damaged = changes is not None and not await manager.async_executor(
             manager.store.is_intact, known["backup_id"]

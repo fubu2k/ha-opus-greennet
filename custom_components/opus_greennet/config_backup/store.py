@@ -430,6 +430,14 @@ def made_at(backup_id: str) -> datetime:
     return datetime.strptime("-".join(backup_id.split("-")[1:3]), STAMP)
 
 
+def is_ahead(made: datetime, now: datetime) -> bool:
+    """Return whether a backup was made while the clock here was wrong.
+
+    A day is left for another time zone.
+    """
+    return made - now > timedelta(days=1)
+
+
 def other_time(backup_id: str, created: datetime | None) -> str | None:
     """Return when a backup was really made if its name tells something else.
 

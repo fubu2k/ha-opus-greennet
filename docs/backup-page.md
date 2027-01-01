@@ -163,6 +163,11 @@ found, but nobody has taken over, do not count either. If it is not known
 which value is newer, or if the clock of the gateway is off by more than an hour, the page
 rather makes one backup too many.
 
+If Home Assistant was off at that time, the page looks about ten minutes after the next
+start. A backup that was made while the clock was wrong and is dated in the future does not
+count as the latest one and never takes the place of others when old ones are tidied up;
+another one follows the next night.
+
 An automatic backup holds what the gateway had stored, and no heating calendars. So also
 back up by hand, best with **Thorough backup**: before an update of the gateway or of
 Home Assistant, and before you delete a device or learn one in.
