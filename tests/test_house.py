@@ -1311,6 +1311,30 @@ def test_the_check_never_takes_silence_for_shut() -> None:
     assert card.count("_lightsOff(") == card.count("() => this._lightsOff(") == 1
 
 
+def test_lamps_of_the_same_name_tell_their_room() -> None:
+    script = """
+const house = {
+  names: { a: "Light", b: "Light", c: "Table", d: "Light" },
+  areas: { a: "Kitchen", b: "Hall", c: "Hall" },
+  _nameOf(id) { return this.names[id]; },
+  _device(id) { return { area: this.areas[id] }; },
+  _nameAmong(id, ids) { BODY },
+};
+const ids = ["a", "b", "c", "d"];
+console.log(JSON.stringify([
+  ...ids.map((id) => house._nameAmong(id, ids)),
+  house._nameAmong("a", ["a", "c"]),
+]));
+""".replace("BODY", _method("_nameAmong(id, ids)"))
+    if (node := shutil.which("node")) is None:
+        pytest.skip("Node.js is not installed")
+    told = subprocess.run([node, "-e", script], capture_output=True, check=True)  # noqa: S603
+    want = ["Light · Kitchen", "Light · Hall", "Table", "Light", "Light"]
+    assert json.loads(told.stdout) == want
+    card = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert "this._nameAmong(id, ids));" in card.split("    _checkCard() {")[1]
+
+
 def test_what_happened_only_asks_the_history_of_home_assistant() -> None:
     script = Path(PANEL_FILE).read_text(encoding="utf-8")
     assert 'const HISTORY = "history/history_during_period";' in script
