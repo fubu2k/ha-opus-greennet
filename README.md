@@ -167,6 +167,12 @@ you only enter the password. To add it by hand, use
 | **Username** | API user, `admin` by default |
 | **Password** | API password, by default the gateway's EURID in capital letters (printed on the gateway; fictional example: `A1B2C3D4`) |
 
+On firmware below 2.0 this password cannot be changed. Anyone who knows the EURID
+and reaches the gateway controls every device. Keep the gateway in a network of
+its own and allow only Home Assistant and the computer you manage it from to
+connect to it (TCP port 8080, with WebUI 2026 port 443), not tablets, guests or
+other smart devices.
+
 ### Write access to device settings
 
 Settings that change an actuator (the number and select entities except *Travel
