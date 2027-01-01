@@ -103,7 +103,8 @@ device in Home Assistant, which needs
 - Counting sends nothing over the radio and asks the gateway for nothing. It starts
   with the version that brought this feature, so the first hints take three days.
 - 30 days are kept, in `.storage/opus_greennet.reception_days.<entry>`. The file is
-  written at most every 15 minutes and when Home Assistant stops. On a small screen the
+  written at most every 6 hours and when Home Assistant stops, to spare an SD card. A
+  crash or power failure can lose the telegrams since then. On a small screen the
   chart shows the last 14 days, the table below it all of them.
 - Telegrams that arrive while Home Assistant is off are missing. Telegrams whose way the
   gateway does not tell are not counted.
