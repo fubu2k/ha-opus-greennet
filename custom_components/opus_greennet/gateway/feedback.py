@@ -29,6 +29,7 @@ from ..const import (
     KEY_REPOSITIONING,
     KEY_STOP,
     KEY_SWITCH,
+    log_eurid,
     log_text,
 )
 from ..enocean_device import EnOceanDevice
@@ -758,7 +759,7 @@ class CommandFeedback:
     ) -> asyncio.Task[None]:
         """Own every background operation until unload."""
         task = self._hass.async_create_background_task(
-            coroutine, f"{DOMAIN} {self._eag_id} {name}"
+            coroutine, f"{DOMAIN} {log_eurid(self._eag_id)} {name}"
         )
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)

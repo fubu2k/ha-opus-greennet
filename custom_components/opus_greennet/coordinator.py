@@ -538,7 +538,7 @@ class OpusGreenNetCoordinator:
     ) -> asyncio.Task[None]:
         """Own every background operation until unload."""
         task = self.hass.async_create_background_task(
-            coroutine, f"{DOMAIN} {self.eag_id} {name}"
+            coroutine, f"{DOMAIN} {log_eurid(self.eag_id)} {name}"
         )
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)

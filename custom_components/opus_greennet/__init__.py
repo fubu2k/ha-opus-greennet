@@ -107,7 +107,7 @@ from .reception_days import async_forget_saved, reception_store
 from .repairs import async_offer_gateway_removal
 from .repeater_trial import async_repeater_trial, async_setup_repeater_trial
 from .start_page import async_setup_start_page
-from .stores import Store
+from .stores import Store, async_take_over_file
 from .support_package import async_setup_support_package
 from .system_check import async_setup_system_check
 from .system_check.accepted import (
@@ -487,9 +487,11 @@ async def async_setup_entry(
     )
 
     try:
-        await coordinator.async_restore_setting_guards(
-            _setting_guard_store(hass, eag_id)
+        guard_store = _setting_guard_store(hass, entry.entry_id)
+        await async_take_over_file(
+            hass, _former_setting_guard_store(hass, eag_id), guard_store
         )
+        await coordinator.async_restore_setting_guards(guard_store)
         await coordinator.async_setup()
     except OpusAuthError as err:
         await coordinator.async_unload()
@@ -658,12 +660,22 @@ def _flag_missing_devices(
 
 
 def _setting_guard_store(
+    hass: HomeAssistant, entry_id: str
+) -> Store[StoredSettingGuards]:
+    """Return where the protection of confirmed settings of an entry is saved.
+
+    Home Assistant names the file in its log when it cannot be written.
+    """
+    return Store(
+        hass, SETTING_GUARD_STORE_VERSION, f"{SETTING_GUARD_STORE_KEY}.{entry_id}"
+    )
+
+
+def _former_setting_guard_store(
     hass: HomeAssistant, eag_id: str
 ) -> Store[StoredSettingGuards]:
-    """Return where the protection of confirmed settings of a gateway is saved."""
-    return Store(
-        hass, SETTING_GUARD_STORE_VERSION, f"{SETTING_GUARD_STORE_KEY}.{eag_id}"
-    )
+    """Return where it was saved before: named by the EURID."""
+    return _setting_guard_store(hass, eag_id)
 
 
 async def async_unload_entry(
@@ -696,8 +708,9 @@ async def async_remove_entry(
     await async_blind_times(hass).async_entry_removed(entry.entry_id)
     await replaced_store(hass, entry.entry_id).async_remove()
     await async_repeater_trial(hass).async_entry_removed(entry.entry_id)
+    await _setting_guard_store(hass, entry.entry_id).async_remove()
     if eag_id := entry.data.get(CONF_EAG_ID):
-        await _setting_guard_store(hass, eag_id).async_remove()
+        await _former_setting_guard_store(hass, eag_id).async_remove()
 
 
 async def async_remove_config_entry_device(
