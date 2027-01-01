@@ -1221,7 +1221,7 @@ def test_impulses_are_only_for_fingers() -> None:
     assert "if (this._finger) window.dispatchEvent(" in buzz
     assert 'new CustomEvent("haptic", { detail: kind })' in buzz
     assert "navigator.vibrate" not in script
-    act = _method("async _act(state, action, data = {})")
+    act = _method("async _act(state, action, data = {}, chosen = this._selected)")
     assert act.index("!known ||") < act.index('this._buzz("light")')
     # An answer of the gateway does not prove that the device moved.
     assert '_buzz("success")' not in script
@@ -1872,3 +1872,61 @@ def test_the_page_opens_after_a_part_of_the_script_was_missing(tmp_path: Path) -
         timeout=60,
     )
     assert json.loads(done.stdout) == [1, True]
+
+
+def test_without_a_plan_the_rooms_are_a_list() -> None:
+    """A phone cannot draw a plan, so the page must be of use without one."""
+    adopt = _method("_adopt(answer)")
+    assert "this._planless = !floors.length && answer.own.length > 0;" in adopt
+    quick = _method("_quick(id)")
+    # A garage door and a device with two outputs are only moved in their card,
+    # which asks first. Nothing else is switched from the list.
+    assert "if (states.length !== 1 || this._isDisabled(id)) return null;" in quick
+    guard = quick.index("GUARDED.includes(state.attributes.device_class)) return null;")
+    assert guard < quick.index('"open_cover"')
+    assert '["light", "switch"].includes(domain)' in quick
+    # Only an administrator can draw a plan, and only on a larger screen.
+    note = _method("_drawNote()")
+    assert 'if (!this._admin) return "";' in note
+    assert "!this._small && this._anchor(EDITOR" in note
+
+
+def test_the_large_display_belongs_to_one_screen() -> None:
+    """A tablet on the wall is read from afar, the phone of the same user is not."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert 'this._big = stored(BIG_KEY) === "on";' in script
+    assert 'keep(BIG_KEY, this._big ? "on" : "off")' in script
+    # The plan itself is never zoomed: fingers on it are measured in its pixels.
+    zoomed = next(line for line in script.splitlines() if "{ zoom: ${BIG}; }" in line)
+    assert ".sheet" not in zoomed
+    assert ".work" not in zoomed
+
+
+def test_names_are_shown_from_a_tablet_on_unless_switched_off() -> None:
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    assert "{ on: true, off: false }[stored(NAMES_KEY)] ?? null" in script
+    shown = "return this._tagged ?? this._content.clientWidth >= NAMED_WIDTH;"
+    assert shown in _method("get _showsNames()")
+
+
+def test_buttons_of_a_row_never_squeeze_the_name() -> None:
+    """On a narrow phone with the large display they move below it."""
+    script = Path(PANEL_FILE).read_text(encoding="utf-8")
+    row = next(line for line in script.splitlines() if "  .homeline { " in line)
+    assert "flex-wrap: wrap;" in row
+    assert ".homeline .item { flex: 1 1 110px;" in row
+
+
+def test_a_refused_switch_in_the_list_is_told_at_its_line() -> None:
+    """Another device may be open, so the card of that one cannot tell it."""
+    act = _method("async _act(state, action, data = {}, chosen = this._selected)")
+    assert "if (this._planless && !this._refused) this._lineRefused = chosen;" in act
+    line = _method("_homeDevice(id, now)")
+    assert "const refused = this._lineRefused === id && !open;" in line
+    assert 'refused ? { role: "alert" } : {}' in line
+
+
+def test_a_device_without_a_line_opens_beside_the_list() -> None:
+    """The search also finds wall switches, which are not on the list of the rooms."""
+    assert "!(this._planless && this._hasLine(id))" in _method("_cards()")
+    assert "if (!this._hasLine(id)) continue;" in _method("_roomCards()")
