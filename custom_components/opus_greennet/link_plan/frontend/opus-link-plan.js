@@ -266,14 +266,14 @@ const STYLE = `
   .views { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--divider-color); border-radius: 22px;
     background: var(--card-background-color); }
   .views button { min-height: 36px; padding: 0 18px; border: 0; border-radius: 18px; background: transparent; }
-  .views button[aria-pressed=true] { background: var(--strong); color: var(--text-primary-color, #fff);
+  .views button[aria-pressed=true] { background: color-mix(in srgb, var(--strong) 82%, #000); color: var(--text-primary-color, #fff);
     font-weight: 600; }
   :host([calm]) *, :host([calm]) *::before, :host([calm]) *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   /* The chosen view is marked by a field that moves over to it. */
   .views { position: relative; }
   .views.slide button { position: relative; z-index: 1; background: none; transition: color .22s; }
   .views.slide::before { content: ""; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; width: var(--field-width, 0);
-    transform: translateX(var(--field-left, 0)); border-radius: 18px; background: var(--strong); }
+    transform: translateX(var(--field-left, 0)); border-radius: 18px; background: color-mix(in srgb, var(--strong) 82%, #000); }
   .views.slide.moving::before { transition: transform .26s cubic-bezier(.4, 0, .2, 1), width .26s cubic-bezier(.4, 0, .2, 1); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 18px;
