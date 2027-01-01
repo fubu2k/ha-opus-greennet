@@ -564,7 +564,7 @@ class OpusFloorPlanPanel extends withPlacing(withLinks(withHouse(withRooms(HTMLE
     if (this._busy === "file") parts.push(el("p", { role: "status" }, texts.files.working));
     if (this._busy === "looking") parts.push(el("p", { role: "status" }, this._roomTexts.looking));
     if (this._sheets) return [...parts, this._sheetsCard()];
-    if (!gateway.floors.length) return [...parts, this._empty()];
+    if (!gateway.floors.length) return [...parts, this._empty(), this._dashboardCard()];
     if (this._adding) return [...parts, this._floors(), this._empty()];
     return [...parts, this._floors(), this._tools(), this._work()];
   }
