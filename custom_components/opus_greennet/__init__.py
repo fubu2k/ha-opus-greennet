@@ -97,6 +97,7 @@ from .entity import (
 from .find_actuator import ActuatorFinder
 from .floor_plan import async_setup_floor_plan
 from .floor_plan.store import async_forget_device, async_remove_plans
+from .gateway_entity_ids import async_update_long_entity_ids_issue
 from .house import async_setup_house
 from .link_plan import async_setup_link_plan
 from .link_plan.names import async_load_names
@@ -608,6 +609,7 @@ async def async_setup_entry(
             type(err).__name__,
         )
     await async_watch_presses(hass, entry)
+    async_update_long_entity_ids_issue(hass, entry)
 
     _LOGGER.info("Opus GreenNet Bridge setup complete: %s", log_eurid(eag_id))
     return True
