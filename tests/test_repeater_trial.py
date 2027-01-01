@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.auth.models import User
@@ -18,7 +19,9 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
+from homeassistant.util.file import WriteError
 
 from custom_components.opus_greennet.bridge_page import PANEL_URL_PATH
 from custom_components.opus_greennet.config_backup import DATA_MANAGER
@@ -428,6 +431,25 @@ async def test_who_was_on_before_is_on_again(
     assert gateway.devices[2]["repeaterState"] == "level_1"
     state: Any = trial.async_state()["trial"]
     assert (state["outcome"], state["verdict"]) == ("cancelled", "too_little")
+
+
+async def test_a_full_disk_does_not_keep_the_repeater_switched(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    trial: RepeaterTrial,
+    entry: ConfigEntry,
+) -> None:
+    """Setting it back is more important than the note about it."""
+    await _start(trial, entry)
+    await trial.async_tick()
+    before = len(_modes(gateway))
+    assert before
+    await trial.async_cancel()
+    full = WriteError("No space left on device")
+    with patch.object(Store, "_async_write_data", side_effect=full):
+        await trial.async_tick()
+    assert _modes(gateway)[before:] == ["off"]
+    assert not trial.active
 
 
 async def test_cancelled_before_anything_was_written(
