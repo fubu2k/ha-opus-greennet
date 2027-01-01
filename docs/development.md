@@ -66,6 +66,7 @@ custom_components/opus_greennet/
 ├── alarm_outputs.py      # Outputs that an alarm system hangs on, kept in the options of the entry
 ├── write_access.py       # Opt-in for writing device settings (option, notice in Repairs)
 ├── travel_time.py        # Travel times entered in Home Assistant for blinds that report none
+├── gateway_entity_ids.py # Notice in Repairs that shortens the entity IDs the gateway got from an early version
 ├── repairs.py            # Repair flows (taking over a device the gateway found; deleting a removed device on the gateway after confirmation)
 ├── alarm_outputs.py      # Outputs with an alarm system, never switched by the search
 ├── find_actuator.py      # Finding an actuator: switch it over briefly and restore its state
