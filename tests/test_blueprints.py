@@ -190,6 +190,35 @@ async def test_rocker_button_toggles_the_light_on_every_press(
     assert len(calls) == 2
 
 
+async def test_a_press_during_a_slow_command_counts_too(hass: HomeAssistant) -> None:
+    toggles: list[ServiceCall] = []
+
+    async def toggle(call: ServiceCall) -> None:
+        toggles.append(call)
+        await asyncio.sleep(0.2)
+
+    hass.services.async_register("light", "toggle", toggle)
+    hass.states.async_set("event.hall_rocker", "unknown")
+    await _use(
+        hass,
+        "button_to_light.yaml",
+        {
+            "button_event": "event.hall_rocker",
+            "light_target": {"entity_id": "light.hall"},
+        },
+    )
+    for second in range(2):
+        hass.states.async_set(
+            "event.hall_rocker",
+            f"2026-11-05T10:00:0{second}.000+00:00",
+            {"event_type": "buttonAI_pressed"},
+        )
+        await asyncio.sleep(0.05)
+    assert len(toggles) == 1
+    await hass.async_block_till_done()
+    assert len(toggles) == 2
+
+
 async def test_rocker_button_fires_on_first_press_from_unknown(
     hass: HomeAssistant,
 ) -> None:

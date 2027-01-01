@@ -33,7 +33,7 @@ through the Marketplace.
 
 - **Rocker button controls a light.** Toggles, switches on or off lights when
   the chosen button is pressed. Every press counts, also the same button twice
-  in a row.
+  in a row. Up to five presses wait their turn while the light is slow to answer.
 - **Window handle, notification.** Runs your notification actions when the
   handle is tilted or open, optionally only after it stayed there for a while.
   Unknown and unavailable positions do nothing. A short gateway outage does
