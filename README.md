@@ -2,7 +2,7 @@
 
 <img src="https://raw.githubusercontent.com/fubu2k/ha-opus-greennet/main/custom_components/opus_greennet/brand/logo.png" alt="Opus GreenNet Bridge" width="180">
 
-# Opus GreenNet Bridge
+# Opus GreenNet Bridge: Roadmap Preview
 
 Local Home Assistant integration for **OPUS greenNet** EnOcean smart homes.
 Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
@@ -18,8 +18,8 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 </div>
 
 > [!WARNING]
-> **Unofficial preview.** This fork bundles 1.4.0 Beta 4 with new functions that
-> are not part of the original project yet. It is not a release of
+> **Roadmap Preview, unofficial.** This fork bundles 1.4.0 Beta 4 with new
+> functions that are not part of the original project yet. It is not a release of
 > [kegelmeier/ha-opus-greennet](https://github.com/kegelmeier/ha-opus-greennet),
 > which is the place for stable versions and betas.
 >
@@ -203,7 +203,7 @@ No MQTT broker, MQTT integration or Mosquitto bridge is needed.
 
 ### Marketplace
 
-The preview is not listed in the Marketplace catalog. Add it from its link; this
+The Roadmap Preview is not listed in the Marketplace catalog. Add it from its link; this
 needs a GitHub account connected to the Marketplace.
 
 1. Open **Settings → Marketplace**, choose **Add from link** and enter

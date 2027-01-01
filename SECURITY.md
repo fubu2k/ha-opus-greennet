@@ -1,6 +1,6 @@
 # Security policy
 
-This fork is an unofficial preview. For a problem that also exists in the
+This fork is the unofficial Roadmap Preview. For a problem that also exists in the
 original project, please use the
 [security policy of kegelmeier/ha-opus-greennet](https://github.com/kegelmeier/ha-opus-greennet/security/policy).
 
