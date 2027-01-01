@@ -785,7 +785,7 @@ class OpusStartPanel extends HTMLElement {
       ["mdi:plus-circle-outline", texts.setup, backup("/setup")],
       ["mdi:swap-horizontal", texts.replace, backup("/replace")],
       ["mdi:link-variant-plus", texts.link, backup("/link")],
-      ["mdi:lightbulb-on-outline", texts.find, hasGateway && INTEGRATION_URL],
+      ["mdi:lightbulb-on-outline", texts.find, hasGateway && this._url("devices", "/find")],
       ["mdi:signal", texts.reception, this._url("devices", "/reception")],
       ["mdi:shield-plus-outline", texts.backup, this._url("backup")],
     ]);
