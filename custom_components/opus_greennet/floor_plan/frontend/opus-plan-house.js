@@ -146,10 +146,15 @@ export const withHouse = (Base) => class extends Base {
       }
       // Names of rooms, where they fit.
       const names = outside ? [] : [...new Set(floor.rooms.map((room) => room.name))].filter((name) => !UNNAMED.test(name));
+      const taken = marks.filter((node) => node.dataset.level === String(number))
+        .map((node) => ["left", "top"].map((side) => parseFloat(node.style[side])));
       for (const name of names) {
         const room = roomyBox(floor.rooms.filter((other) => other.name === name).reduce((a, b) => (area(b) > area(a) ? b : a)));
         const [x, y] = spot(level, [(room[0] + room[2]) / 2, room[1]]);
         if ((room[2] - room[0]) * ratio * scale < name.length * 6.5 + 10 || (room[3] - room[1]) * scale * FLAT < size * 1.25 + 26) continue;
+        // A device on top of a name makes both unreadable; the floor itself tells the name.
+        const half = name.length * 3.4 + size / 2;
+        if (taken.some(([u, v]) => Math.abs(u - x + 6) < half && Math.abs(v - y - 12) < size / 2 + 7)) continue;
         const text = svg("text", { x: x - 6, y: y + 16, class: "room-name" });
         text.textContent = name;
         storey.append(text);
