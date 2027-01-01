@@ -65,7 +65,9 @@ STREAM_LIMIT_FAILURES = 6
 # The list is the first document the gateway writes; it is as large as the
 # answer of GET /devices, which has a 10 s request timeout. 30 s leaves room
 # for large installations on a slow gateway; without the list by then, setup
-# fails and Home Assistant retries it with its own backoff.
+# fails and Home Assistant retries it with its own backoff. Every later stream
+# has the same time for its first document: until then nothing tells whether the
+# shown states are still true.
 FIRST_DEVICE_LIST_TIMEOUT = 30.0
 
 
@@ -380,12 +382,16 @@ class GatewayConnection:
                 # ``aclosing`` releases the HTTP response as soon as a replaced
                 # reader leaves the loop, not only when the generator is
                 # garbage collected.
-                async with aclosing(self._client.async_stream()) as stream:
+                async with (
+                    asyncio.timeout(FIRST_DEVICE_LIST_TIMEOUT) as first_document,
+                    aclosing(self._client.async_stream()) as stream,
+                ):
                     async for document in stream:
                         if not self._is_current_stream(generation):
                             return
                         if connected_at is None:
                             connected_at = monotonic()
+                            first_document.reschedule(None)
                             self._stream_connected = True
                             self._login_unproven = False
                             self._stream_limited = False
@@ -443,6 +449,18 @@ class GatewayConnection:
                     "OPUS event stream for %s failed: %s", log_eurid(self._eag_id), err
                 )
                 self._resolve_first_device_list(err)
+            except TimeoutError:
+                _LOGGER.debug(
+                    "OPUS event stream for %s sent nothing within %.0f s",
+                    log_eurid(self._eag_id),
+                    FIRST_DEVICE_LIST_TIMEOUT,
+                )
+                self._resolve_first_device_list(
+                    OpusTimeoutError(
+                        "The event stream sent no device list within "
+                        f"{FIRST_DEVICE_LIST_TIMEOUT:.0f} s"
+                    )
+                )
             except Exception as err:
                 _LOGGER.exception("Unexpected error in the OPUS event stream")
                 self._resolve_first_device_list(

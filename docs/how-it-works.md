@@ -64,7 +64,9 @@ to the gateway open (`GET /devices/stream`):
 - **Reconnects.** If the stream ends, it is reopened after a pause that starts
   at 1 second, doubles up to 60 seconds and gets up to 25 % random jitter. A
   stream that closes within 10 seconds counts as a failed attempt, so a
-  gateway that closes every connection cannot cause a reconnect loop.
+  gateway that closes every connection cannot cause a reconnect loop. Within 30
+  seconds a new stream must deliver its first document; otherwise the devices
+  become unavailable, because nothing tells whether their states are still true.
   Rejected credentials are not retried; they start a re-authentication.
 - **Lost connections.** If a firewall silently drops only the stream
   connection, the health check still succeeds. TCP keepalive notices this after

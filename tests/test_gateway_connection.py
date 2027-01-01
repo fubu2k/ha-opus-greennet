@@ -132,6 +132,33 @@ async def bench(
     bench.stop()
 
 
+async def test_a_new_stream_that_stays_silent_makes_the_devices_unavailable(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gateway still answers, but nothing tells what the devices do."""
+    await bench.connection.async_open()
+    monkeypatch.setattr(module, "FIRST_DEVICE_LIST_TIMEOUT", 0.05)
+    bench.gateway.silent = True
+    bench.gateway.streams[0].put_nowait(None)
+    await wait_until(lambda: not bench.connection.available)
+    assert not bench.connection.listening
+
+    # Another attempt follows by itself and brings them back.
+    bench.gateway.silent = False
+    await wait_until(lambda: bench.connection.listening)
+    assert bench.connection.available
+
+
+async def test_a_quiet_stream_stays_open_after_its_first_document(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(module, "FIRST_DEVICE_LIST_TIMEOUT", 0.05)
+    await bench.connection.async_open()
+    await asyncio.sleep(0.15)
+    assert bench.connection.listening
+    assert len(bench.gateway.streams) == 1
+
+
 async def test_opening_waits_for_the_first_device_list(bench: Bench) -> None:
     await bench.connection.async_open()
 
