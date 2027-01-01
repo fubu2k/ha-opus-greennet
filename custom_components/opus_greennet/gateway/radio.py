@@ -167,6 +167,7 @@ class RadioChannel:
         before_send: Callable[[], None] | None = None,
         expires: bool = False,
         urgency: int = 0,
+        sent_late: Callable[[], bool] = lambda: False,
     ) -> JsonObject:
         """Run one radio request while owning the single in-flight slot.
 
@@ -174,13 +175,14 @@ class RadioChannel:
         diagnostics journal and the debug log; ``kind`` also tells a command from
         everything else. ``expires`` drops a command that waited too long behind
         something else than other commands. ``urgency`` lets it overtake others of
-        the same priority, except earlier ones for the same device.
+        the same priority, except earlier ones for the same device. ``sent_late``
+        tells before the sending whether it must go out although it waited too long.
         """
         validity = self._validity(device_id)
         validity.before_sending()
         if expires and self._waiting_commands >= MAX_WAITING_COMMANDS:
             raise request_error("gateway_busy", device_id)
-        others = self._seconds_of_others()
+        others = self.seconds_of_others()
         queued_at = monotonic()
         self._waiting_commands += expires
         try:
@@ -206,7 +208,8 @@ class RadioChannel:
             validity.before_sending()
             if (
                 expires
-                and self._seconds_of_others() - others > COMMAND_MAX_QUEUE_SECONDS
+                and self.seconds_of_others() - others > COMMAND_MAX_QUEUE_SECONDS
+                and not sent_late()
             ):
                 raise request_error("command_expired", device_id)
             if before_send is not None:
@@ -254,11 +257,11 @@ class RadioChannel:
         finally:
             # Only whoever holds the slot sets these.
             self._stored_changes += self._stored_changes % 2
-            self._other_seconds = self._seconds_of_others()
+            self._other_seconds = self.seconds_of_others()
             self._other_since = None
             self._queue.release()
 
-    def _seconds_of_others(self) -> float:
+    def seconds_of_others(self) -> float:
         """Return how long the slot was held by anything but commands so far."""
         if self._other_since is None:
             return self._other_seconds

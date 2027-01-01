@@ -35,6 +35,7 @@ from ..const import (
     KEY_ANGLE,
     KEY_CHANNEL,
     KEY_DIMMER,
+    KEY_HEATER_MODE,
     KEY_LOCKING_MODE,
     KEY_POSITION,
     KEY_QUERY,
@@ -42,6 +43,7 @@ from ..const import (
     KEY_REPOSITIONING,
     KEY_STOP,
     KEY_SWITCH,
+    KEY_TEMPERATURE_SETPOINT,
     KEY_UNLOCK,
     LOCKING_MODE_BLOCK,
     RAMPING_MODE_FADE,
@@ -56,6 +58,7 @@ from ..enocean_device import EnOceanDevice
 from ..last_change import ChangeSource, ChangeTracker
 from ..usage import UsageCounter
 from ..wire import JsonObject, WireFunction
+from . import radio
 from .cover_runs import CoverRunTimer
 from .errors import REQUEST_REJECTED_KEYS, SUPERSEDED, request_error
 from .feedback import CommandFeedback, CoverMovement
@@ -79,6 +82,19 @@ RADIO_FAILURE_CODES: Final = frozenset({4000, 4001, 4002})
 URGENCY_STOP: Final = 2
 URGENCY_PROTECT: Final = 1
 
+# What a newer command of the same kind makes pointless.
+_MOVES_OR_SWITCHES: Final = frozenset(
+    {
+        KEY_POSITION,
+        KEY_ANGLE,
+        KEY_STOP,
+        KEY_SWITCH,
+        KEY_DIMMER,
+        KEY_TEMPERATURE_SETPOINT,
+        KEY_HEATER_MODE,
+    }
+)
+
 
 class CommandDelivery(StrEnum):
     """How the gateway handled an accepted state command."""
@@ -88,6 +104,16 @@ class CommandDelivery(StrEnum):
     # for it; 202: stored as the device's target state for its next request.
     # The device has not received anything yet.
     DEFERRED = "deferred"
+    # Not sent: it was late, and a newer command for the same output waited.
+    REPLACED = "replaced"
+
+
+# The device has received nothing of it, so there is nothing to show yet.
+NOT_RECEIVED: Final = frozenset({CommandDelivery.DEFERRED, CommandDelivery.REPLACED})
+
+
+class _Replaced(Exception):
+    """A newer command makes this one pointless."""
 
 
 def certainly_refused(err: HomeAssistantError) -> bool:
@@ -121,6 +147,29 @@ def command_urgency(functions: Sequence[WireFunction]) -> int:
     return 0
 
 
+def command_replaces(
+    newer: Sequence[WireFunction], older: Sequence[WireFunction]
+) -> bool:
+    """Return whether nothing of an older command is left after a newer one.
+
+    Both are for the same output. What blocks, unblocks or stops is never
+    replaced, and neither is a brightness by switching on.
+    """
+    new = {function.get("key"): function.get("value") for function in newer}
+    old = {function.get("key") for function in older} - {KEY_CHANNEL}
+    moving = {KEY_POSITION, KEY_ANGLE, KEY_REPOSITIONING}
+    if new.get(KEY_STOP) == "true" or (KEY_POSITION in new and KEY_POSITION in old):
+        return old <= moving
+    if KEY_DIMMER in new or new.get(KEY_SWITCH) == "off":
+        return old <= {KEY_SWITCH, KEY_DIMMER, KEY_RAMPING_MODE}
+    return old <= set(new) & {
+        KEY_ANGLE,
+        KEY_SWITCH,
+        KEY_TEMPERATURE_SETPOINT,
+        KEY_HEATER_MODE,
+    }
+
+
 def output_value(functions: Sequence[WireFunction]) -> str | None:
     """Return the on/off state or percentage a command sets, if any."""
     return next(
@@ -133,7 +182,7 @@ def output_value(functions: Sequence[WireFunction]) -> str | None:
     )
 
 
-@dataclass
+@dataclass(eq=False)
 class _Sending:
     """One request to a device, from its preparation to its result."""
 
@@ -144,6 +193,10 @@ class _Sending:
     # The fields the command sets, by channel; their reports are its feedback.
     fields_by_channel: dict[int, set[str]]
     still_needed: Callable[[], bool] | None
+    # How long the radio was held by anything but commands when it was queued.
+    others: float
+    # It is the newer one of two for an output, and the older one was late.
+    send_late: bool = False
     # How often each of these fields had been reported right before sending.
     revisions: dict[tuple[int, str], int] = field(default_factory=dict)
     # The movements of blinds this request started, by channel.
@@ -184,12 +237,17 @@ class DeviceCommands:
         self._show = show
         # Number and value of the last command sent, by device and channel.
         self._last_commands: dict[tuple[str, int], tuple[int, str | None]] = {}
+        # The commands that wait for the radio or are on their way, oldest first.
+        self._pending: dict[str, list[_Sending]] = {}
         # Never reused, also not after a refused command.
         self._command_numbers = itertools.count(1)
 
     def diagnostics(self) -> dict[str, object]:
         """Return counts of what this part holds: no identifier, no request."""
-        return {"outputs_commanded": len(self._last_commands)}
+        return {
+            "outputs_commanded": len(self._last_commands),
+            "pending_commands": sum(map(len, self._pending.values())),
+        }
 
     async def async_send_command(
         self,
@@ -208,7 +266,9 @@ class DeviceCommands:
         ``still_needed`` is checked right before sending; a superseded request
         is dropped without being sent.
         A command given by hand that waited too long behind a long request is
-        dropped. One of an automation and a stop are sent late rather than never.
+        dropped. One of an automation and a stop are sent late rather than never,
+        unless a newer command for the same output waits by then: that one is sent
+        instead, whoever gave it.
 
         A deferred command (status 201) gets no estimate and no status
         queries: until the device fetches the telegram, a query would be
@@ -221,9 +281,17 @@ class DeviceCommands:
             priority = PRIORITY_QUERY
         else:
             priority = PRIORITY_COMMAND
+        if not sending.is_query:
+            self._pending.setdefault(device_id, []).append(sending)
         try:
             try:
                 response = await self._async_send(sending, priority)
+            except _Replaced:
+                _LOGGER.debug(
+                    "A late command to OPUS device %s was replaced by a newer one",
+                    device_id,
+                )
+                return CommandDelivery.REPLACED
             except HomeAssistantError as err:
                 self._note_failure(sending, err)
                 raise
@@ -254,7 +322,38 @@ class DeviceCommands:
             any(function.get("key") == KEY_QUERY for function in functions),
             protocol.command_fields_by_channel(functions, device),
             still_needed,
+            self._radio.seconds_of_others(),
         )
+
+    def _is_replaced(self, sending: _Sending) -> bool:
+        """Return whether a newer command is to be sent instead of a late one.
+
+        The newer ones for the output must not expire then: an older command
+        would have the last word.
+        """
+        waited = self._radio.seconds_of_others() - sending.others
+        if sending.is_query or waited <= radio.COMMAND_MAX_QUEUE_SECONDS:
+            return False
+        pending = self._pending[sending.device_id]
+        channel = protocol.channel_from_functions(sending.functions)
+        newer = [
+            other
+            for other in pending[pending.index(sending) + 1 :]
+            if protocol.channel_from_functions(other.functions) == channel
+            # Dropped without a word if it is not wanted any more by then.
+            and other.still_needed is None
+        ]
+        for other in newer:
+            other.send_late = True
+        if sending.still_needed is not None:
+            return False
+        for other in newer:
+            if command_replaces(other.functions, sending.functions):
+                return True
+            # Blocked or released in between: the order matters.
+            if not _MOVES_OR_SWITCHES & {item.get("key") for item in other.functions}:
+                return False
+        return False
 
     @callback
     def _remember_feedback(self, sending: _Sending) -> None:
@@ -266,6 +365,8 @@ class DeviceCommands:
         device_id, functions = sending.device_id, sending.functions
         if sending.still_needed is not None and not sending.still_needed():
             raise request_error("request_cancelled", device_id, SUPERSEDED)
+        if self._is_replaced(sending):
+            raise _Replaced
         sending.in_flight = True
         self._sent.request_started(device_id)
         sending.sent_at = sent_at = monotonic()
@@ -318,6 +419,7 @@ class DeviceCommands:
             values=journal_values(functions),
             before_send=lambda: self._remember_feedback(sending),
             urgency=command_urgency(functions),
+            sent_late=lambda: sending.send_late,
             expires=COMMANDED_BY_HAND.get()
             and not any(
                 function.get("key") in (KEY_QUERY, KEY_STOP) for function in functions
@@ -406,6 +508,11 @@ class DeviceCommands:
 
     def _finish(self, sending: _Sending) -> None:
         """Expect the echo of a request that got the radio, however it ended."""
+        if not sending.is_query:
+            pending = self._pending[sending.device_id]
+            pending.remove(sending)
+            if not pending:
+                del self._pending[sending.device_id]
         if sending.sent_at is not None:
             self._sent.was_sent(
                 sending.device_id,

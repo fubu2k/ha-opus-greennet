@@ -62,6 +62,7 @@ from .enocean_device import DeviceProfile, EnOceanDevice
 from .gateway.catalog import PRODUCT_NAMES_TIMEOUT as PRODUCT_NAMES_TIMEOUT
 from .gateway.catalog import DeviceCatalog
 from .gateway.commands import COMMANDED_BY_HAND as COMMANDED_BY_HAND
+from .gateway.commands import NOT_RECEIVED as NOT_RECEIVED
 from .gateway.commands import RADIO_FAILURE_CODES as RADIO_FAILURE_CODES
 from .gateway.commands import CommandDelivery as CommandDelivery
 from .gateway.commands import DeviceCommands

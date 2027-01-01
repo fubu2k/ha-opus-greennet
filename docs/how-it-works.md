@@ -212,7 +212,8 @@ cancels the queued commands instead of replaying them after recovery. A command
 given by hand that had to wait more than 8 seconds behind something else than
 other commands, for example while the settings of an actuator are read, is not
 sent any more and reports that. Commands of automations and a stop are always
-sent, if need be late. With 500 commands given by hand waiting, further ones are
+sent, if need be late. If a newer command for the same output waits by then, only
+that one is sent, whoever gave it: a late automation cannot undo it. With 500 commands given by hand waiting, further ones are
 refused.
 
 ## Known limitations
