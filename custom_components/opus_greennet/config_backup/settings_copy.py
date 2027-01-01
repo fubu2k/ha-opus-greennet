@@ -15,7 +15,6 @@ from typing import Any, TypedDict
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import Store
 
 from ..const import (
     DOMAIN,
@@ -23,6 +22,7 @@ from ..const import (
     KEY_ROTATION_TIME,
     KEY_VERTICAL_MOVEMENT_TIME,
 )
+from ..stores import Store
 from .gateway_engine import Places, as_text
 from .saved_device import (
     PARAMETER_NAMES,
