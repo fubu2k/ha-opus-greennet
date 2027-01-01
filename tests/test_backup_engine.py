@@ -934,6 +934,79 @@ def test_a_dashboard_names_add_ons_and_web_pages_it_opens() -> None:
     }
 
 
+def test_a_dashboard_names_where_its_pictures_come_from() -> None:
+    """They are fetched from there by everybody who opens it."""
+    site = "https://example.invalid"
+    config = {
+        "background": f"center / cover url('{site}/a.png')",
+        "views": [
+            {
+                "background": {"image": f"{site}/b.png", "opacity": 50},
+                "cards": [
+                    {"type": "picture", "image": f"{site}/c.png"},
+                    {
+                        "type": "picture-elements",
+                        "image": "/local/plan.png",
+                        "elements": [
+                            {
+                                "type": "image",
+                                "state_image": {"on": "//example.invalid/d.png"},
+                                "style": {"background-image": f"url({site}/e.png)"},
+                            }
+                        ],
+                    },
+                    {"type": "tile", "style": f"a {{ mask: url({site}/f.svg) }}"},
+                    # From here, or nothing that is loaded.
+                    {"type": "picture", "image": "/api/image/serve/1/512x512"},
+                    {
+                        "type": "picture",
+                        "image": {"media_content_id": "media-source://a"},
+                    },
+                    {"type": "button", "name": site},
+                ],
+            }
+        ],
+    }
+
+    assert embedded_pages(config) == {
+        f"lädt ein Bild oder einen Stil von {address}"
+        for address in (
+            *(f"{site}/{file}" for file in ("a.png", "b.png", "c.png")),
+            "//example.invalid/d.png",
+            f"{site}/e.png",
+            f"{site}/f.svg",
+        )
+    }
+
+
+def test_a_dashboard_names_texts_with_a_template() -> None:
+    """Nobody knows before it is shown which pictures such a text loads."""
+    note = (
+        "enthält einen Text, der erst beim Anzeigen entsteht und Bilder von Adressen "
+        "laden kann, die hier nicht stehen"
+    )
+
+    def pages(content: str) -> set[str]:
+        return embedded_pages({"cards": [{"type": "markdown", "content": content}]})
+
+    assert pages("Hall {no template}") == set()
+    for content in (
+        "![]({{ 'htt' ~ 'ps:/' ~ '/example.invalid/?' ~ states('person.a') }})",
+        "{% set a = 1 %}",
+        "ht{# #}tps://example.invalid",
+    ):
+        assert pages(content) == {note}
+    assert pages("https://example.invalid/?a={{ states('person.a') }}&b=1") == {
+        note,
+        "enthält in einem Text die Adresse "
+        "https://example.invalid/?a={{ states('person.a') }}&b=1",
+    }
+    # A browser leaves out tabs and line breaks.
+    for content in ('<img src="ht\ntps:&#9;//example.invalid">', "/\n/example.invalid"):
+        (line,) = pages(content)
+        assert line.endswith("//example.invalid")
+
+
 def test_a_dashboard_names_the_web_addresses_in_its_texts() -> None:
     """A link looks like any other text, and a picture is fetched at once."""
     text = """[Manual](https://example.invalid/a) and ![Plan](//example.invalid/b.png)
