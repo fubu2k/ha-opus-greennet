@@ -283,6 +283,8 @@ const STYLE = `
     border-top: 1px solid var(--divider-color); }
   .item:first-child { border-top: 0; }
   .item .tight { flex: 1 1 220px; }
+  /* The button stays next to its step, also on a phone. */
+  .steps .item .tight { flex: 1 1 130px; }
   .btn { flex: none; display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
     padding: 0 20px; border-radius: 22px; border: 0; background: var(--tint); color: var(--primary-text-color);
     font: inherit; font-weight: 500; text-decoration: none; cursor: pointer; }
@@ -600,7 +602,7 @@ class OpusStartPanel extends HTMLElement {
   _stepsCard(steps) {
     const texts = this._texts.steps;
     const done = steps.filter((step) => step.done).length;
-    return [el("h2", {}, texts.title), el("div", { className: "card list" },
+    return [el("h2", {}, texts.title), el("div", { className: "card list steps" },
       ...steps.map(({ name, text: [title, text], values, href, done: ready }) => el("div", { className: "item" },
         badge(ready ? "mdi:check" : name, ready ? "good" : "", true),
         el("div", { className: "tight" }, el("span", { className: "name" }, title),
@@ -859,8 +861,10 @@ class OpusStartPanel extends HTMLElement {
     const head = el("div", { className: "head", role: this._failed ? "alert" : "status" }, badge(name, tone),
       el("div", { className: "tight" }, el("h1", {}, title), el("p", { className: "muted" }, text)));
     const parts = [head, (this._failed || this._backupsUnread) && el("div", {}, el("button", { className: "btn primary", type: "button", "data-key": "again",
-      onclick: () => this._load() }, texts.again)), this._status()].filter(Boolean);
-    // The tasks stand above what comes and goes, so they never move under a finger.
+      onclick: () => this._load() }, texts.again)),
+    // What is left to set up comes first, until it is done or hidden.
+    ...(steps ? this._stepsCard(steps) : []), this._status()].filter(Boolean);
+    // The tasks stand above what comes and goes during use, so they do not move under a finger.
     parts.push(el("h2", {}, texts.tasks), this._tasks());
     if (waiting.length) {
       parts.push(el("h2", {}, texts.waiting), el("div", { className: "card list" }, ...waiting.map((item) =>
@@ -881,7 +885,6 @@ class OpusStartPanel extends HTMLElement {
         accepted === 1 ? texts.accepted_one : this._fill(texts.accepted, { number: accepted }), " · ",
         this._link(list, { "data-key": "accepted" }, texts.show)));
     }
-    if (steps) parts.push(...this._stepsCard(steps));
     parts.push(this._motion());
     this._main.replaceChildren(...parts);
     if (!this._cameIn) {
