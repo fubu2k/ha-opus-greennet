@@ -1556,9 +1556,14 @@ class BackupManager:
             )
             # Kept for the restore: writing a name can change one of them.
             places = async_places(self.hass, self._entry_of(source) or entry_id)
-            known = {*present, *places}
-            labels = undo.marked_labels(
-                undo.known_labels(backup, device_labels(saved, places), present), known
+            named = coordinator.switch_names or {}
+            known = {*present, *places, *named}
+            labels = (
+                undo.marked_labels(
+                    undo.known_labels(backup, device_labels(saved, places), present),
+                    known,
+                )
+                | named
             )
             tables = [links_of(device) for device in present.values()]
             tables += [device.links for device in saved.values()]
