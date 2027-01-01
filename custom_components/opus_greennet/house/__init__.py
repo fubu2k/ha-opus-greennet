@@ -215,6 +215,22 @@ def _registered(hass: HomeAssistant, entry: ConfigEntry[Any]) -> dict[str, str]:
 
 
 @callback
+def _output(hass: HomeAssistant, device_id: str, channel: int) -> str | None:
+    """Return the entity of an output, counted from 1, as Home Assistant shows it."""
+    own = er.async_entries_for_device(er.async_get(hass), device_id)
+    for entity in own:
+        if (
+            entity.platform == DOMAIN
+            and entity.domain in ("light", "switch", "cover")
+            and entity.entity_category is None
+            and entity.unique_id.endswith(f"_ch{channel - 1}")
+        ):
+            shown = _shown_as(hass, entity, own) - {entity.entity_id}
+            return min(shown, default=entity.entity_id)
+    return None
+
+
+@callback
 def _told(
     hass: HomeAssistant, entry: ConfigEntry[Any], ids: dict[str, str]
 ) -> tuple[dict[str, Known], dict[str, Any]]:
@@ -248,10 +264,12 @@ def _links(hass: HomeAssistant, by_entry: dict[str, dict[str, str]]) -> list[Any
     device of its own has only its name; its address is not passed on.
     """
     found: list[Any] = []
+    outputs: dict[tuple[str, int], str | None] = {}
     for plan in async_build_plan(hass):
         ids = by_entry.get(plan["entry_id"], {})
         nodes = {node["key"]: node for node in plan["devices"]}
         by_source: dict[str, dict[str, set[str]]] = {}
+        parts: dict[str, dict[str, set[str]]] = {}
         for link in plan["links"]:
             source, target = nodes[link["source"]], ids.get(link["target"].upper())
             known = ids.get(link["source"].upper())
@@ -262,12 +280,26 @@ def _links(hass: HomeAssistant, by_entry: dict[str, dict[str, str]]) -> list[Any
             rockers = by_source.setdefault(link["source"], {}).setdefault(target, set())
             if link["rocker"] in ("A", "B", "C", "D"):
                 rockers.add(link["rocker"])
+            channel = link["channel"]
+            if nodes[link["target"]]["channels"] < 2 or not isinstance(channel, int):
+                continue
+            if (output := (target, channel)) not in outputs:
+                outputs[output] = _output(hass, *output)
+            if (entity_id := outputs[output]) is not None:
+                parts.setdefault(link["source"], {}).setdefault(target, set()).add(
+                    entity_id
+                )
         found += [
             {
                 "from": (known := ids.get(source.upper())),
                 "name": None if known else nodes[source]["name"],
                 "kind": nodes[source]["kind"],
                 "to": {key: sorted(rockers) for key, rockers in targets.items()},
+                # Which lamp or socket it is, where a device has several.
+                "outputs": {
+                    key: sorted(entities)
+                    for key, entities in parts.get(source, {}).items()
+                },
             }
             for source, targets in by_source.items()
         ]

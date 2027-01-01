@@ -238,6 +238,34 @@ async def test_a_refused_learn_mode_finds_nothing_later(
     assert [device["id"] for device in state["found"]] == [NEW]
 
 
+async def test_a_learn_mode_that_was_never_asked_for_is_not_looked_after(
+    hass: HomeAssistant,
+    gateway: FakeGateway,
+    wizard: Wizard,
+    setup: Setup,  # noqa: F811
+) -> None:
+    """Write access is turned off while the start still waits."""
+    helper, entry_id = wizard
+    look = helper._async_present
+
+    async def turned_off(*args: Any) -> Any:
+        present = await look(*args)
+        hass.config_entries.async_update_entry(
+            setup[1], options={CONF_ALLOW_SETTING_WRITES: False}
+        )
+        return present
+
+    with (
+        patch.object(helper, "_async_present", turned_off),
+        pytest.raises(JobError),
+    ):
+        await helper.async_learn(entry_id, active=True)
+    assert not _writes(gateway)
+    # Somebody else may start learn mode now: it is not ours to end.
+    assert entry_id not in helper._learn_end
+    assert entry_id not in helper._known
+
+
 def _wait_short(monkeypatch: pytest.MonkeyPatch) -> None:
     for module in (coordinator_module, device_setup):
         monkeypatch.setattr(module, "LEARN_MODE_DURATION", timedelta(seconds=0.1))
