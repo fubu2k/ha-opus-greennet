@@ -8,7 +8,7 @@ from contextlib import suppress
 from typing import Any
 
 from ...const import CONF_EAG_ID, DOMAIN
-from ...coordinator import mask_gateway_identifiers
+from ...coordinator import gateway_mask
 from ...device_notes import device_notes
 from ...floor_plan.store import Floor, FloorPlanError, async_floors
 from ...without_ha.outputs import async_outputs
@@ -206,9 +206,7 @@ class BackupManager(NightlyBackup):
         entry = self.hass.config_entries.async_get_entry(entry_id or "")
         title = entry.title if entry else f"Gateway {eurid or ''}"
         notes = device_notes(entry) if entry else {}
-
-        def mask(text: str) -> str:
-            return mask_gateway_identifiers(text, *ids)
+        mask = gateway_mask(*ids)
 
         try:
             name = file_name(backup.get("created"), title, kind, ids)

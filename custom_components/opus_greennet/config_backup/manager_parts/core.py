@@ -22,7 +22,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from ... import blind_times, repeater_trial
 from ...api import OpusApiError
 from ...const import CONF_EAG_ID, DOMAIN
-from ...coordinator import OpusGreenNetCoordinator, mask_gateway_identifiers
+from ...coordinator import OpusGreenNetCoordinator, gateway_mask
 from ...page_log import safe_text
 from .. import gateway_restore, keys
 from ..automatic import AutomaticBackup
@@ -445,4 +445,4 @@ class ManagerCore:
         """
         entries = self.hass.config_entries.async_entries(DOMAIN)
         hidden = [*others, *(entry.data.get(CONF_EAG_ID) for entry in entries)]
-        return lambda text: mask_gateway_identifiers(text, *hidden)
+        return gateway_mask(*hidden)

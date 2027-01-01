@@ -170,22 +170,62 @@ SIGNAL_COVER_GOALS = f"{DOMAIN}_cover_goals"
 DEVICE_LIST_REFRESH_INTERVAL = timedelta(minutes=30)
 
 
-def mask_gateway_identifiers(text: str, *identifiers: object) -> str:
-    """Replace the gateway's EURID and serial number in a text.
+GATEWAY_ID_MARK = "<gateway-id>"
+EURID_RE = re.compile(r"[0-9A-F]{8}", re.IGNORECASE)
+# One match for each place where an EURID can begin, also if they overlap.
+EURID_STARTS_RE = re.compile(r"(?=([0-9A-F]{8}))", re.IGNORECASE)
+
+
+def gateway_mask(*identifiers: object) -> Callable[[str], str]:
+    """Return what replaces these EURIDs and serial numbers in a text.
 
     Gateway texts reach the journal, the debug log, error messages in the UI
     and the setup warning; neither identifier belongs in a log, report or
     screenshot that is shared for support (the EURID is the default password
     of gateways before WebUI 2026). Identifiers that are not text are skipped.
+
+    A backup file can name any number of EURIDs. They are looked up, so a text
+    takes as long with many of them as with one.
     """
     known = {each for each in identifiers if isinstance(each, str) and each}
-    if not known:
-        return text
-    # In one go: one after the other, a short one from a file would match in what
-    # stands for the others, and the text would grow without end.
-    longest_first = sorted(known, key=lambda each: (-len(each), each))
-    pattern = "|".join(map(re.escape, longest_first))
-    return re.sub(pattern, "<gateway-id>", text, flags=re.IGNORECASE)
+    eurids = {each.upper() for each in known if EURID_RE.fullmatch(each)}
+    others = sorted(known, key=lambda each: (-len(each), each))
+
+    def pattern(names: list[str]) -> re.Pattern[str] | None:
+        text = "|".join(map(re.escape, names))
+        return re.compile(text, re.IGNORECASE) if names else None
+
+    longer = pattern([each for each in others if len(each) > 8])
+    shorter = pattern(
+        [each for each in others if len(each) <= 8 and each.upper() not in eurids]
+    )
+
+    def without_eurids(text: str) -> list[str]:
+        parts, end = [], 0
+        for found in EURID_STARTS_RE.finditer(text):
+            if found.start() >= end and found[1].upper() in eurids:
+                parts.append(text[end : found.start()])
+                end = found.end(1)
+        return [*parts, text[end:]]
+
+    def mask(text: str) -> str:
+        # The longest first. What stands for one is not searched for the next one:
+        # the text would grow without end.
+        parts = [text]
+        if longer:
+            parts = [part for each in parts for part in longer.split(each)]
+        if eurids:
+            parts = [part for each in parts for part in without_eurids(each)]
+        if shorter:
+            parts = [part for each in parts for part in shorter.split(each)]
+        return GATEWAY_ID_MARK.join(parts)
+
+    return mask
+
+
+def mask_gateway_identifiers(text: str, *identifiers: object) -> str:
+    """Replace the gateway's EURID and serial number in a text."""
+    return gateway_mask(*identifiers)(text)
 
 
 class OpusGreenNetCoordinator:

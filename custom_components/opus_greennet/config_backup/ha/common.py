@@ -387,14 +387,23 @@ GENERATED_TITLE_RE = re.compile(
 )
 
 
+GATEWAY_ID_RE = re.compile(r"[0-9A-F]{8}", re.IGNORECASE)
+
+
 def gateway_ids(backup: dict[str, Any]) -> set[str]:
-    """Return the IDs of the saved gateways, to keep them off the page."""
+    """Return the IDs of the saved gateways, to keep them off the page.
+
+    Only what has the form of one: any other text from a file would be hidden as
+    well, such as the name of an action.
+    """
     found = set()
     for gateway in backup.get("gateways") or []:
         for part in GENERATED_TITLE_RE.findall(str(gateway.get("title"))):
             if len(part) > 4:
                 found.add(part)
-        if isinstance(prefix := gateway.get("prefix"), str) and prefix:
+        if isinstance(prefix := gateway.get("prefix"), str) and GATEWAY_ID_RE.fullmatch(
+            prefix
+        ):
             found.add(prefix)
     return found
 

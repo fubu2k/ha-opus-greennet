@@ -17,7 +17,7 @@ from homeassistant.auth.models import User
 from homeassistant.core import callback
 
 from ...const import CONF_EAG_ID, DOMAIN
-from ...coordinator import mask_gateway_identifiers
+from ...coordinator import gateway_mask
 from .. import gateway_engine, gateway_restore, ha_engine, keys, undo, undo_home
 from ..client import InternalClient
 from ..errors import JobError
@@ -76,7 +76,7 @@ class Jobs(PageState):
         ids = ha_engine.gateway_ids(backup or {})
         for entry in self.hass.config_entries.async_entries(DOMAIN):
             ids.add(entry.data.get(CONF_EAG_ID) or "")
-        return lambda text: mask_gateway_identifiers(text, *ids)
+        return gateway_mask(*ids)
 
     async def _async_load(
         self, backup_id: str, password: str | None = None

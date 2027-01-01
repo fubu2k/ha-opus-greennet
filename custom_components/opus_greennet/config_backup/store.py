@@ -23,7 +23,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from homeassistant.util import dt as dt_util
 
-from ..coordinator import mask_gateway_identifiers
+from ..coordinator import gateway_mask
 from ..wire import sendable
 from . import gateway_engine, ha_engine, keys, undo_home
 from .keys import MIN_PASSWORD_LENGTH, BackupKey, SealingKey, password_key
@@ -340,15 +340,11 @@ def describe_ha(backup: dict[str, Any]) -> dict[str, Any]:
 
     One value that cannot be sent would cost the page its whole list.
     """
+    mask = gateway_mask(*ha_engine.gateway_ids(backup))
     described = {
         "created_at": gateway_engine.as_text(backup.get("created_at")),
         "ha_version": gateway_engine.as_text(backup.get("ha_version")),
-        "gateways": [
-            mask_gateway_identifiers(
-                str(g.get("title")), *ha_engine.gateway_ids(backup)
-            )
-            for g in backup["gateways"]
-        ],
+        "gateways": [mask(str(g.get("title"))) for g in backup["gateways"]],
         "skipped": [str(part) for part in backup.get("skipped") or []],
         "counts": {
             "devices": len(backup["devices"]),
