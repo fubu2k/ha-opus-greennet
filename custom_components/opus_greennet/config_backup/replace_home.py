@@ -30,11 +30,11 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import label_registry as lr
-from homeassistant.helpers.storage import Store
 
 from ..const import CONF_EAG_ID, DOMAIN
 from ..coordinator import ISSUE_DEVICE_DELETED
 from ..entity import OUTPUT_DOMAINS
+from ..stores import Store
 from .gateway_engine import as_object
 from .texts import tr
 
