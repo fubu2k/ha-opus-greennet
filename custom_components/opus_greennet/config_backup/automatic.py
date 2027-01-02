@@ -26,11 +26,19 @@ from homeassistant.util import dt as dt_util
 from ..const import DOMAIN, ISSUE_DATA_CONFIG_ENTRY_ID
 from ..stores import Store
 from .errors import JobError, sendable
-from .fingerprint import Changes, Fingerprint, device_count, fingerprint, merge
+from .fingerprint import (
+    Changes,
+    Fingerprint,
+    device_count,
+    fingerprint,
+    forget_no_room,
+    merge,
+)
 from .gateway_engine import (
     GatewayError,
     GatewayOfflineError,
     Places,
+    as_object,
     as_objects,
     report,
 )
@@ -225,6 +233,8 @@ class AutomaticBackup:
         data["keep_last"] = max(data["keep_last"], 1)
         if not isinstance(data["gateways"], dict):
             data["gateways"] = {}
+        for known in data["gateways"].values():
+            forget_no_room(as_object(known).get("fingerprint"))
 
     async def async_info(self) -> dict[str, Any]:
         """Return what the page shows."""
