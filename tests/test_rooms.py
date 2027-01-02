@@ -767,6 +767,20 @@ async def test_a_room_cleared_on_the_gateway_is_forgotten(
     assert (await _open_rooms(hass, entry))["reason"] == "no_rooms"
 
 
+async def test_the_name_for_no_room_makes_no_area(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    """Firmware 1.21.31 gives it to every device without a room."""
+    rooms_ = {"01000001": "Raum<unbenannt>", "01000002": " Raum<unbenannt> "}
+    entry = await _setup(hass, gateway, rooms_)
+    assert {d.location for d in entry.runtime_data.coordinator.devices.values()} == {""}
+    assert (await _open_rooms(hass, entry))["reason"] == "no_rooms"
+
+    gateway.devices[0]["location"] = "Flur"
+    flow = await _open_rooms(hass, entry)
+    assert _labels(flow, "devices_without_area") == ["switch_1 → + Flur"]
+
+
 async def test_rooms_only_of_devices_home_assistant_does_not_have(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
