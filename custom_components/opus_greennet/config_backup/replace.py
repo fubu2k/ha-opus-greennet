@@ -19,6 +19,7 @@ from typing import Any
 
 from homeassistant.core import callback
 
+from ..protocol import room_text
 from . import gateway_engine, gateway_restore, undo
 from .errors import JobError, sendable
 from .gateway_engine import (
@@ -86,7 +87,7 @@ def _label(device: Device, places: Places) -> str:
     key = str(device_id(device))
     here, area = places.get(key, (None, None))
     name = name_text(device.get("friendlyId")) or here
-    label = place_text(name, name_text(device.get("location")) or area)
+    label = place_text(name, room_text(device.get("location")) or area)
     return f"{label}, {key}" if label and name != key else key
 
 
@@ -339,7 +340,7 @@ def async_replace_check(
         )
         # The name and room the gateway has for the new device, not those of a backup.
         labels[new] = place_text(
-            name_text(device.get("friendlyId")), name_text(device.get("location"))
+            name_text(device.get("friendlyId")), room_text(device.get("location"))
         ) or labels.get(new, "")
         tables = [
             *(links_of(d) for d in present.values()),
