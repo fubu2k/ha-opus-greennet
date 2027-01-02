@@ -617,7 +617,8 @@ async def test_a_backup_from_a_wrong_clock_is_followed_by_another(
     gateway: FakeGateway, ready: BackupManager
 ) -> None:
     """Else the last one would have a date in the future for years."""
-    future = dt_util.now() + timedelta(days=3000)
+    # Noon, because there is no backup in the hour the gateway needs for itself.
+    future = dt_util.now().replace(hour=12) + timedelta(days=3000)
     with patch.object(dt_util, "now", return_value=future):
         await ready.automatic.async_set(True, **KEEP)
 
