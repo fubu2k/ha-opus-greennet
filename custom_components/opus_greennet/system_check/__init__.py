@@ -32,7 +32,7 @@ from ..device_notes import (
 )
 from ..find_actuator import supports_finding
 from ..page_log import error_text, logged, logged_async
-from ..protocol import device_name, metadata_text
+from ..protocol import device_name, room_text
 from ..wire import JsonObject, sendable
 from .accepted import ACCEPTABLE, async_register_accept, is_accepted
 from .checks import (
@@ -446,7 +446,7 @@ def _device_result(
         "name": name or gateway_name or device_id,
         "gateway_name": gateway_name,
         "note": device_notes(entry).get(device_id.upper(), ""),
-        "room": area.name if area else metadata_text(data.get("location")),
+        "room": area.name if area else room_text(data.get("location")),
         "has_area": area is not None,
         "status": status,
         "findings": findings,
