@@ -32,7 +32,7 @@ from ..const import (
     KEY_RECOM_READY_TIME,
 )
 from ..coordinator import gateway_mask
-from ..protocol import MASKED_GATEWAY_ID
+from ..protocol import MASKED_GATEWAY_ID, room_text
 from .errors import JobError, sendable
 from .gateway_engine import DEVICE_ID_RE, GatewayError
 from .gateway_history import (
@@ -293,7 +293,7 @@ def _file_state(
     state = DeviceState(
         device_id=now.device_id,
         name=device["name"].strip() or None,
-        location=device["room"].strip() or None,
+        location=room_text(device["room"]) or None,
         # The file does not name the profiles.
         eeps=now.eeps,
         # The gateway may have nothing stored that shows it.
