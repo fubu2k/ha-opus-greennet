@@ -7,10 +7,12 @@
 
 ## Installing and leaving the Roadmap Preview
 
-The preview has no releases of its own. The Marketplace always installs the
-current state of its `main` branch, so **Install other version** offers no older
-state to return to. Its version ends in `.post1`, which tells it apart from the
-beta of the original project with the same number.
+The preview is published as
+[prereleases of this fork](https://github.com/fubu2k/ha-opus-greennet/releases).
+In the Marketplace choose one under **Install other version**. The first is
+v1.4.0b4.post1, so there is no older release of the preview to return to. Its
+version ends in `.post1`, which tells it apart from the beta of the original
+project with the same number.
 
 Before you install or update it:
 
