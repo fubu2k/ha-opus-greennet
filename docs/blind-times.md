@@ -76,7 +76,7 @@ same distance.
 | Blind | Result |
 |-------|--------|
 | D2-05-02 with a stored travel time | Written to the blind. Needs [write access](devices.md#settings-entities-by-device-type) |
-| Motors without a stored travel time, for example Becker | Kept in Home Assistant only, like the [time entered by hand](devices.md#travel-time-entered-in-home-assistant). Nothing is written to the blind. Becker motors can also be measured when the gateway cannot read their settings (`WrongSecureCode`) |
+| Motors without a stored travel time, for example Becker | Kept in Home Assistant only, like the [time entered by hand](devices.md#travel-time-entered-in-home-assistant). Nothing is written to the blind. Becker motors can also be measured when the gateway cannot read their settings (`WrongSecureCode`). The number **Travel time (Home Assistant)** stays disabled, it is only needed to change or clear the time by hand |
 | Other types that report a travel time | Shown, but cannot be changed |
 
 **The turning time of slats is not measured.** Writing it has never been tried on
@@ -84,7 +84,12 @@ hardware, and the end of the turn is hard to see. It stays as it is.
 
 ## Tested on hardware
 
-Becker motors were only measured with a simulated gateway so far.
+A tester measured three Becker roller shutters (D2-05-02 with D1-6C-00, firmware
+1.21.31, write access off). In all nine runs the page went on by itself when the motor
+reported its arrival. The saved times, 17.3 to 18.2 seconds, fitted the real runs. A
+command to 50 % afterwards ended at the reported 50 %, and the two shutters that were
+compared stopped at the same height. 50 % is half of the run, so a roller shutter then
+covers more than half of the window.
 
 On one blind (D2-05-02, firmware 1.21.30): raising both times in one request,
 a full run down and up with the wait after each tap, and putting the earlier
