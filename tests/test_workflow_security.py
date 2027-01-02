@@ -55,6 +55,14 @@ def test_only_the_release_upload_job_can_write() -> None:
     assert re.search(r"^    permissions:\n      contents: write\n", release, re.M)
 
 
+def test_the_release_workflow_only_prepares_a_draft() -> None:
+    """A published release is locked: the zip has to be there before."""
+    release = (ROOT / ".github/workflows/release-asset.yml").read_text(encoding="utf-8")
+    assert "on:\n  workflow_dispatch:\n\n" in release
+    assert "options=(--draft " in release
+    assert "--draft=false" not in release
+
+
 def test_dependabot_keeps_the_pinned_actions_current() -> None:
     config = (ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
     assert "package-ecosystem: github-actions" in config
