@@ -27,7 +27,14 @@ from ..const import DOMAIN
 from ..page_log import device_text, safe_text
 from ..stores import Store
 from .errors import JobError
-from .fingerprint import OWN, Fingerprint, fingerprint, hashed, merge
+from .fingerprint import (
+    OWN,
+    Fingerprint,
+    fingerprint,
+    forget_no_room,
+    hashed,
+    merge,
+)
 from .gateway_restore import DevicePlan, part_of, unexpected_links
 from .saved_device import SIDES, parameter_name
 from .texts import LANGUAGE, set_language, tr
@@ -292,6 +299,8 @@ class DeviationWarning:
                 # Files from before there was a guide for new devices lack it.
                 known.setdefault("adopted", {})
             if _is_usable(known):
+                forget_no_room(known["confirmed"])
+                forget_no_room(known["seen"])
                 usable[entry_id] = known
             else:
                 _LOGGER.warning(
