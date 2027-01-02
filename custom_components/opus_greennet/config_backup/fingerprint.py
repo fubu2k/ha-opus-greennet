@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from ..protocol import NO_ROOM
 from .errors import sendable
 from .gateway_engine import (
     CLOCK_TOLERANCE,
@@ -192,6 +193,18 @@ def fingerprint(
             if key != source_eurid(backup)
         },
     }
+
+
+def forget_no_room(state: object) -> None:
+    """Correct a stored fingerprint that has the name for no room as a room.
+
+    Earlier versions took it for one. Without this, every such device would look
+    changed once.
+    """
+    for device in as_object(as_object(state).get("devices")).values():
+        own = as_object(as_object(as_object(device).get("parts")).get(OWN))
+        if own.get("room") == hashed(NO_ROOM):
+            own["room"] = hashed(None)
 
 
 def _is_older(before: Mapping[str, Any], now: Mapping[str, Any], part: str) -> bool:
