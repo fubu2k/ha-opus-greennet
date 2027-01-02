@@ -259,7 +259,7 @@ def device_room(data: WireMapping) -> str | None:
 
     An empty text means that the gateway says there is no room.
     """
-    return _name(data["location"]) if "location" in data else None
+    return _name(room_text(data["location"])) if "location" in data else None
 
 
 def telegram_timestamp(value: object) -> float | None:
