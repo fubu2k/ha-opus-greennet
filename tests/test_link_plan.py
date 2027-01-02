@@ -307,6 +307,15 @@ async def test_room_of_the_gateway_counts_until_there_is_an_area(
     assert devices[TWO_CHANNELS]["area"] is None
 
 
+async def test_the_name_for_no_room_is_no_group(
+    hass: HomeAssistant, gateway: FakeGateway
+) -> None:
+    devices, _ = await _plan(
+        hass, gateway, {**_actuator(), "location": "Raum<unbenannt>"}
+    )
+    assert devices[ACTUATOR]["area"] is None
+
+
 async def test_missing_tables_and_their_age_are_told_apart(
     hass: HomeAssistant, gateway: FakeGateway
 ) -> None:
