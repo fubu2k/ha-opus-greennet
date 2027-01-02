@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from custom_components.opus_greennet import protocol
 from custom_components.opus_greennet.blind_times import DATA_BLIND_TIMES
 from custom_components.opus_greennet.config_backup import device_setup
 from custom_components.opus_greennet.config_backup.deviations import (
@@ -673,6 +674,24 @@ async def test_a_failure_does_not_stop_the_backup(
     with patch.object(watched.deviations._store, "async_save", side_effect=OSError):
         assert (await _night(watched))["outcome"] == "saved"
     assert "cannot be compared" in caplog.text
+
+
+async def test_the_name_for_no_room_is_no_change_after_an_update(
+    hass: HomeAssistant, gateway: FakeGateway, watched: BackupManager
+) -> None:
+    """Earlier versions noted the name firmware 1.21.31 sends as a room."""
+    gateway.devices[0]["location"] = protocol.NO_ROOM
+    with patch.object(protocol, "NO_ROOM", None):
+        await _night(watched)
+        await _confirm(watched, "Light 1")
+    again = BackupManager(hass)
+    await again.deviations.async_start()
+    assert (await _night(again))["outcome"] == "unchanged"
+    assert await _found(again) == {}
+
+    gateway.devices[0]["location"] = "Bath"
+    assert (await _night(again))["outcome"] == "saved"
+    assert list(await _found(again)) == ["Light 1"]
 
 
 async def test_it_survives_a_restart(
