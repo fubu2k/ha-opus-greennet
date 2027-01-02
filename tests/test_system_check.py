@@ -856,3 +856,16 @@ def test_a_disabled_device_is_struck_through_in_the_list() -> None:
     assert 'return ["disabled", 1, null, texts.disabled, false];' in script
     assert ".tile.disabled::after {" in script
     assert 'tile.classList.remove("lit", "on", "off", "disabled",' in script
+
+
+async def test_the_name_for_no_room_is_not_shown(
+    hass: HomeAssistant, gateway: FakeGateway, page: Any
+) -> None:
+    gateway.devices = [
+        device_object("0511A001", "D2-01-01", location="Raum<unbenannt>")
+    ]
+    await setup_bridge(hass, gateway)
+    async with page() as call:
+        answer = await call()
+    [result] = answer["result"]["gateways"]
+    assert [device["room"] for device in result["devices"]] == [""]
