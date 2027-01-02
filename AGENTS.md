@@ -50,7 +50,7 @@ See the [Home Assistant entity guidance](https://developers.home-assistant.io/do
 
 - Keep release preparation separate from feature and fix PRs. Use patch versions for fixes, minor versions for features and major versions for breaking changes. Match the manifest version to the tag without the leading `v`, for example `1.3.0b8` and `v1.3.0b8`.
 - Confirm the intended commits, stable backports and excluded experiments. Review the diff against the previous stable and final beta. Test the actual candidate. Keep beta releases marked as prereleases, describe what to test and leave the stable release as latest.
-- **Publish only with explicit authorization.** Verify the final commit, checks and notes. After the [release workflow](.github/workflows/release-asset.yml) completes, download the public ZIP, check its manifest and compare every file under `opus_greennet/` with the tagged component.
+- **Publish only with explicit authorization.** Verify the final commit, checks and notes. Run the [release workflow](.github/workflows/release-asset.yml) on `main` first. It prepares a draft with the ZIP, because a published release is locked. Complete the notes and publish the draft. Then download the public ZIP, check its manifest and compare every file under `opus_greennet/` with the tagged component.
 - Keep beta cleanup separate. When requested, archive and verify the superseded prerelease notes and assets first. Remove only the requested prereleases and preserve tags, branches, stable releases and active beta series.
 
 ## Stable release notes

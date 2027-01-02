@@ -1,45 +1,69 @@
 name: Release asset
 
+# Published releases are locked in this repository, so the zip has to be there
+# before. Run this by hand on main: it prepares a draft with the zip, and a
+# person checks and publishes it.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag to attach the integration zip to"
-        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-asset-${{ github.event.release.tag_name || inputs.tag }}
-  cancel-in-progress: true
+  group: release-asset
+  cancel-in-progress: false
 
 jobs:
   attach-integration-zip:
     runs-on: ubuntu-latest
-    name: Attach integration zip
-    # Only this job uploads the asset; the workflow default stays read-only.
+    name: Prepare the release draft
+    # Only this job writes a release; the workflow default stays read-only.
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
           persist-credentials: false
 
+      - name: Read the version
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::Run this workflow on main."
+            exit 1
+          fi
+          version="$(jq -er .version custom_components/opus_greennet/manifest.json)"
+          if ! [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?(\.post[0-9]+)?$ ]]; then
+            echo "::error::The manifest holds no valid version."
+            exit 1
+          fi
+          echo "RELEASE_TAG=v${version}" >> "${GITHUB_ENV}"
+
       - name: Pack integration
-        env:
-          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           cd custom_components
           zip -r "../opus-greennet-${RELEASE_TAG}.zip" opus_greennet
 
-      - name: Attach to release
+      - name: Prepare the draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release upload "${RELEASE_TAG}" "opus-greennet-${RELEASE_TAG}.zip" \
-            --repo "${GITHUB_REPOSITORY}" --clobber
+          releases="$(gh api --paginate "repos/${GH_REPO}/releases?per_page=100" \
+            --jq '.[] | "\(.tag_name) \(.draft)"')"
+          if grep -Fxq "${RELEASE_TAG} false" <<< "${releases}"; then
+            echo "::error::${RELEASE_TAG} is published already. Raise the version first."
+            exit 1
+          fi
+          if grep -Fxq "${RELEASE_TAG} true" <<< "${releases}"; then
+            # Keep the text of the draft, but not an older commit.
+            gh release edit "${RELEASE_TAG}" --target "${GITHUB_SHA}"
+          else
+            options=(--draft --target "${GITHUB_SHA}" --title "${RELEASE_TAG}")
+            if ! [[ "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              options+=(--prerelease)
+            fi
+            gh release create "${RELEASE_TAG}" "${options[@]}" \
+              --notes "Write the release notes here before you publish."
+          fi
+          gh release upload "${RELEASE_TAG}" "opus-greennet-${RELEASE_TAG}.zip" --clobber
+          echo "The draft ${RELEASE_TAG} is ready under Releases." >> "${GITHUB_STEP_SUMMARY}"
