@@ -241,12 +241,22 @@ def metadata_text(value: object) -> str:
     return ""
 
 
+# Firmware 1.21.31 names this room for a device that is in none.
+NO_ROOM: Final = "Raum<unbenannt>"
+
+
+def room_text(value: object) -> str:
+    """Return the room a gateway names, an empty text when it stands for none."""
+    room = metadata_text(value).strip()
+    return "" if room == NO_ROOM else room
+
+
 def device_room(data: WireMapping) -> str | None:
     """Return the room of a device object; None when it has no such field.
 
     An empty text means that the gateway says there is no room.
     """
-    return _name(data["location"]) if "location" in data else None
+    return _name(room_text(data["location"])) if "location" in data else None
 
 
 def product_names(document: WireMapping) -> dict[str, str]:
