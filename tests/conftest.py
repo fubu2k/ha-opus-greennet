@@ -63,10 +63,7 @@ class _NotBusy:
 
 @pytest.fixture(autouse=True)
 def _not_the_busy_hour() -> Iterator[None]:
-    """Make it noon for it if the tests run in the hour without backups."""
-    if dt_util.now().hour != automatic.BUSY_HOUR:
-        yield
-        return
+    """Make it noon for it in the hour without backups, whenever that begins."""
     with patch.object(automatic, "dt_util", _NotBusy()):
         yield
 
