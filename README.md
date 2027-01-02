@@ -18,7 +18,7 @@ Works with both OPUS gateways, the black **OPUS greenNet gateway** and the newer
 </div>
 
 > [!WARNING]
-> **Roadmap Preview, unofficial.** This fork bundles 1.4.0 Beta 4 with new
+> **Roadmap Preview, unofficial.** This fork bundles version 1.4.0 with new
 > functions that are not part of the original project yet. It is not a release of
 > [kegelmeier/ha-opus-greennet](https://github.com/kegelmeier/ha-opus-greennet),
 > which is the place for stable versions and betas.
