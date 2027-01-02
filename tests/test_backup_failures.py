@@ -55,6 +55,7 @@ from custom_components.opus_greennet.config_backup import (
 )
 from custom_components.opus_greennet.config_backup.client import InternalClient
 from custom_components.opus_greennet.config_backup.errors import async_error_text
+from custom_components.opus_greennet.config_backup.gateway_history import device_states
 from custom_components.opus_greennet.config_backup.gateway_restore import DevicePlan
 from custom_components.opus_greennet.config_backup.ha_engine import HAError
 from custom_components.opus_greennet.config_backup.manager import (
@@ -1345,6 +1346,7 @@ def test_the_name_for_no_room_is_no_room_in_a_backup() -> None:
     """The file keeps what the gateway sent, only the page does not show it."""
     backup = {"devices": [NO_ROOM]}
     assert saved_devices(backup)[DEVICE].location is None
+    assert device_states(backup)[DEVICE].location is None
     assert gateway_engine.device_label(NO_ROOM) == "Lamp"
     for device, count in ((PRESENT, 1), (NO_ROOM, 0)):
         text = "\n".join(gateway_engine.summary({"devices": [device]}))
