@@ -846,3 +846,16 @@ def test_the_page_reads_the_heating_circuits_by_their_real_names() -> None:
     for name in ("channel_circuit_state", "heater_mode", "valve_position"):
         assert name in sensors
         assert f'"{name}"' in page
+
+
+async def test_the_name_for_no_room_is_not_shown(
+    hass: HomeAssistant, gateway: FakeGateway, page: Any
+) -> None:
+    gateway.devices = [
+        device_object("0511A001", "D2-01-01", location="Raum<unbenannt>")
+    ]
+    await setup_bridge(hass, gateway)
+    async with page() as call:
+        answer = await call()
+    [result] = answer["result"]["gateways"]
+    assert [device["room"] for device in result["devices"]] == [""]
