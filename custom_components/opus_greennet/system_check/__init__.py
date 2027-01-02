@@ -23,7 +23,7 @@ from ..api import OpusApiError
 from ..bridge_page import Tab, async_add_tab, async_serve_module
 from ..const import CONF_EAG_ID, DOMAIN
 from ..find_actuator import supports_finding
-from ..protocol import device_name, metadata_text
+from ..protocol import device_name, room_text
 from ..wire import JsonObject, sendable
 from .checks import (
     CLOCK_TOLERANCE,
@@ -314,7 +314,7 @@ def _device_result(
         "registry_id": registered.id if registered else None,
         "name": name or gateway_name or device_id,
         "gateway_name": gateway_name,
-        "room": area.name if area else metadata_text(data.get("location")),
+        "room": area.name if area else room_text(data.get("location")),
         "status": check.status,
         "findings": [finding.as_dict() for finding in check.findings],
         "unknown": list(check.unknown),
