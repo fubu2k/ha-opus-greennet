@@ -237,6 +237,16 @@ def metadata_text(value: object) -> str:
     return ""
 
 
+# Firmware 1.21.31 names this room for a device that is in none.
+NO_ROOM: Final = "Raum<unbenannt>"
+
+
+def room_text(value: object) -> str:
+    """Return the room a gateway names, an empty text when it stands for none."""
+    room = metadata_text(value).strip()
+    return "" if room == NO_ROOM else room
+
+
 def clean_text(text: str) -> str:
     """Return a text on one line without control characters."""
     return " ".join(
