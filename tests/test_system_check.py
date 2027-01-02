@@ -830,3 +830,16 @@ async def test_only_administrators_may_check(
         answer = await call()
     assert answer["error"]["code"] == "unauthorized"
     assert gateway.request_queries == []
+
+
+async def test_the_name_for_no_room_is_not_shown(
+    hass: HomeAssistant, gateway: FakeGateway, page: Any
+) -> None:
+    gateway.devices = [
+        device_object("0511A001", "D2-01-01", location="Raum<unbenannt>")
+    ]
+    await setup_bridge(hass, gateway)
+    async with page() as call:
+        answer = await call()
+    [result] = answer["result"]["gateways"]
+    assert [device["room"] for device in result["devices"]] == [""]
