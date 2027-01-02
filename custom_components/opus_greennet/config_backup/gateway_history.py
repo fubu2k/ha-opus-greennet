@@ -19,7 +19,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from ..const import KEY_CHANNEL
-from ..protocol import MASKED_GATEWAY_ID
+from ..protocol import MASKED_GATEWAY_ID, room_text
 from .gateway_engine import (
     CLOCK_TOLERANCE,
     STORED_MAX_AGE,
@@ -213,7 +213,7 @@ def device_states(backup: Mapping[str, Any]) -> dict[str, DeviceState]:
         state = states[key] = DeviceState(
             device_id=key,
             name=name_text(device.get("friendlyId")),
-            location=name_text(device.get("location")),
+            location=room_text(device.get("location")) or None,
             eeps=tuple(sorted({eep for eep in profiles if eep})),
             actuator=is_actuator(device),
         )

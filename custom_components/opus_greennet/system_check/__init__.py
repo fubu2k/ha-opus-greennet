@@ -35,7 +35,7 @@ from ..floor_plan.alarm import async_alarm_choice, shown_symbol
 from ..floor_plan.heating import heating_state
 from ..floor_plan.symbols import UNKNOWN as UNKNOWN_SYMBOL
 from ..page_log import error_text, logged, logged_async
-from ..protocol import device_name, metadata_text
+from ..protocol import device_name, room_text
 from ..told_apart import output_names
 from ..wire import JsonObject, sendable
 from .accepted import ACCEPTABLE, async_register_accept, is_accepted
@@ -457,7 +457,7 @@ def _device_result(
         "name": name or gateway_name or device_id,
         "gateway_name": gateway_name,
         "note": device_notes(entry).get(device_id.upper(), ""),
-        "room": area.name if area else metadata_text(data.get("location")),
+        "room": area.name if area else room_text(data.get("location")),
         "has_area": area is not None,
         "status": status,
         "findings": findings,
