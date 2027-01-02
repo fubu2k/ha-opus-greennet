@@ -9,10 +9,9 @@
 
 The preview is published as
 [prereleases of this fork](https://github.com/fubu2k/ha-opus-greennet/releases).
-In the Marketplace choose one under **Install other version**. The first was
-v1.4.0b4.post1. The version ends in `.post` and a number, which tells it apart
-from the release of the original project it is based on. The preview now holds
-everything from 1.4.0 of the original.
+In the Marketplace choose one under **Install other version**. The version ends
+in `.post` and a number, which tells it apart from the release of the original
+project it is based on. v1.4.0.post2 holds everything from 1.4.0 of the original.
 
 Before you install or update it:
 
